@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 
 | 仓库里的路径 | 安装到 | 生效方式 |
 |---|---|---|
-| `preset/`（preset 的源文件） | 先由 `tools/gen-preset-bundle.mjs` 生成 bundle（生成物落在被 `.gitignore` 排除的 `bundle/adg-<味道>/`，**产物不入库、不许手改**），再按味道拷到它的稳定目录 `${DSH_HOME:-~/.dsh}/bundles/dsh-adg-ptc`（以及 `...-bili` / `...-save-token` / `...-bili-save-token`），并把包名 `dsh-adg-ptc` 写进目标 profile 的 `dsh.profile.bundles` | **重启 dsh** + 新会话 |
+| `preset/`（preset 的源文件） | 先由 `tools/gen-preset-bundle.mjs` 生成 bundle（生成物落在被 `.gitignore` 排除的 `bundle/adg-<味道>/`，**产物不入库、不许手改**），再按味道拷到它的稳定目录 `${DSH_HOME:-~/.dsh}/bundles/dsh-adg-ptc`（以及按味道加后缀的其余目录，如 `...-bili` / `...-weave` / `...-bili-save-token-weave`；完整清单用 `node tools/resolve-flavor.mjs --list` 现取），并把包名 `dsh-adg-ptc` 写进目标 profile 的 `dsh.profile.bundles` | **重启 dsh** + 新会话 |
 | `skills/`（`skills/<名字>/` 整目录：`SKILL.md` + 附属的 `scripts/`、`review-prompt.md` 等） | `${DSH_HOME:-~/.dsh}/skills/<名字>/`（整目录拷贝） | 用户技能根是热加载的，立即生效 |
 | `browser/` | `${DSH_HOME:-~/.dsh}/browser/` | 重跑安装脚本即生效，**不用重启** |
 | `desktop/` | `${DSH_HOME:-~/.dsh}/desktop/` | 重跑安装脚本即生效，**不用重启**（但**调用它的那一次会话**要驱动普通用户窗口必须是完全权限） |
@@ -82,23 +82,21 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `harness-identity/` | 稳定副本（`plugins/adg-harness-identity/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-8 / 4c-16 / 4c-17 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后系统提示词开头才没有 `You are an AI agent, powered by DeepSeek Harness.` 一行 |
 | `sandbox-notice/` | 稳定副本（`plugins/adg-sandbox-notice/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后跑 `run_code`，结果末尾才不再有那句状态声明 |
 
-## 味道：一份源文件，四种生成物
+## 味道：一份源文件，按注入组组合生成多份
 
-有**两个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以本 preset 必须按"这个 profile 到底装没装它"决定要不要那段注入说明（也就是委派时给不给子代理那几个名字）。这样一组东西在仓库里叫**构建期注入组**（清单只有一份，写在 `tools/flavors.mjs`）：
+有**三个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以本 preset 必须按"这个 profile 到底装没装它"决定要不要那段注入说明（也就是委派时给不给子代理那几个名字）。这样一组东西在仓库里叫**构建期注入组**（清单只有一份，写在 `tools/flavors.mjs`）。三组彼此独立：各探各的、各注入各的，互不影响。
 
-- **billion-context**：把会话上下文折叠进 pack，注册 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` **故意不注入** —— 它是给调度者做诊断用的，给每个子代理只会加长它们每次请求的固定前缀）。它激活时还要关掉 preset 自己的自动压缩（给 `compaction-basic` 注入 `config: {auto: false}`）：有 bili 在折叠上下文时，让 dsh 自带的自动压缩同时上工会两套压缩抢同一段历史。`auto: false` 的语义是「关掉自动压缩与溢出恢复，手动 `/compact` 仍可用」，**不是**把这一行禁用。
-- **save-token**（`dsh-plugin-save-token`）：在**工具结果进入历史的那一刻**把大输出换成 `[save-token #id] …` 通知，并注册 `save_token_expand` 让人把原文取回来。通知正文会直接点名那个工具，而被委派的子代理确实收得到它，所以**装了就必须注入**，否则子代理会去调一个不存在的工具。
+| 注入组（包名） | 注入说明里点名的工具（调度者要写进 `tools`） | 对 `compaction-basic` 的要求 |
+|---|---|---|
+| billion-context（`billion-context`） | `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` **故意不注入** —— 它是给调度者做诊断用的，给每个子代理只会加长固定前缀） | `config.auto: false`：有 bili 在折叠上下文时，让 dsh 自带的自动压缩同时上工会两套压缩抢同一段历史；`auto: false` 的语义是「关掉自动压缩与溢出恢复，手动 `/compact` 仍可用」，**不是**把这一行禁用 |
+| save-token（`dsh-plugin-save-token`） | `save_token_expand` | 不写（留着 dsh 自带的自动压缩） |
+| compaction-weave（`dsh-compaction-weave`） | `context_compact` / `history_list` / `history_search` / `history_read` | 不写：weave 替换掉 dsh 自带的压缩引擎，它自己就是那个自动压缩；关掉只剩手动 `/compact` |
 
-所以口径是"**源文件中立、生成物按探测决定**"：
+save-token 在**工具结果进入历史的那一刻**把大输出换成 `[save-token #id] …` 通知、通知正文点名 `save_token_expand`；compaction-weave 的压缩回执与归档提示直接点名 `history_*` —— 子代理手上没有这些名字就只能对着摘要猜原文，所以**装了就必须注入**。
 
-| 味道键 | 稳定目录（`$DSH_HOME/bundles/`） | 注入说明里点名的工具（调度者要写进 `tools`） | `compaction-basic` 的 `config.auto` |
-|---|---|---|---|
-| `plain` | `dsh-adg-ptc` | 无 | 不写（这些 profile 里 dsh 自带的自动压缩是唯一的压缩手段） |
-| `bili` | `dsh-adg-ptc-bili` | `compress` / `decompress` / `search_context` / `acp_status` | `false` |
-| `save-token` | `dsh-adg-ptc-save-token` | `save_token_expand` | 不写 |
-| `bili+save-token` | `dsh-adg-ptc-bili-save-token` | 上面五个名字 | `false` |
+**味道键**是"这个 profile 需要哪几组"：组的记号（`bili` / `save-token` / `weave`）按固定顺序用 `+` 连起来，空集叫 `plain`；**稳定目录名**是 `dsh-adg-ptc` 加上这些记号（`+` 换成 `-`）。三组共 **8 种**，完整清单不要手抄 —— `node tools/resolve-flavor.mjs --list` 会逐行打印"味道键 / 稳定目录名 / 生成旗标"。
 
-四份生成物的 `package.json` 逐字节相同、**包名都是 `dsh-adg-ptc`**（所以 `dsh.profile.bundles` 那一行四种味道通用），只有 `cordis.patch.yml` 不同；每个 profile 的 `node_modules/dsh-adg-ptc` 只链接它该拿的那一份。**目录名不要写死**，以 `tools/flavors.mjs` 的 `dirNameFor(key)` 为准（味道键里的 `+` 换成 `-`）。手动生成不带旗标 = plain：忘带旗标只是少个能力，不会装坏。
+八份生成物的 `package.json` 逐字节相同、**包名都是 `dsh-adg-ptc`**（所以 `dsh.profile.bundles` 那一行八种味道通用），只有 `cordis.patch.yml` 不同；每个 profile 的 `node_modules/dsh-adg-ptc` 只链接它该拿的那一份。**目录名不要写死**，以 `tools/flavors.mjs` 的 `dirNameFor(key)` 为准。手动生成不带旗标 = plain：忘带旗标只是少个能力，不会装坏。
 
 ## 真实挂载验证
 
@@ -268,8 +266,8 @@ node tools/check-preset.mjs
 |---|---|
 | 装完没有「Adg PTC 模式」可选 | 重启 dsh 了吗？装的是**能装 preset 的 profile** 吗（判据：该 profile 的 `dsh.profile.bundles` 含 `@deepseek-ai/dsh-web-app`）？ |
 | 调度者手上根本没有 `delegate` 工具（开不了任何子代理） | 那个 profile 没装 `adg-delegate` 子插件。重跑 `install.*`，读回时确认 `adg-delegate` 三格齐；它是全局层工具，不在 preset 源文件里 |
-| 某次委派里子代理没拿到注入的那几个上下文工具（`tools_note` 里逐条写着未生效） | 那个 profile 拿错了味道：生成物那段注入说明点名了它实际没装的插件。**这是该 profile 自己的味道选错，不是全局配置问题 —— 四种味道本来就允许共存**；重跑 `install.*` 让它按探测重选，或显式用 `--<组>=on\|off` 覆盖 |
-| 子代理收到"去调 `compress` / `save_token_expand`"却没有这个工具 | 同上，反方向：该 profile 装了那个插件，却拿了 plain 味道。重跑 `install.*` 并确认 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录 |
+| 某次委派里子代理没拿到注入的那几个上下文工具（`tools_note` 里逐条写着未生效） | 那个 profile 拿错了味道：生成物那段注入说明点名了它实际没装的插件。**这是该 profile 自己的味道选错，不是全局配置问题 —— 多种味道本来就允许共存**；重跑 `install.*` 让它按探测重选，或显式用 `--<组>=on\|off` 覆盖 |
+| 子代理收到"去调 `compress` / `save_token_expand` / `history_*`"却没有这个工具 | 同上，反方向：该 profile 装了那个插件，却拿了 plain 味道。重跑 `install.*` 并确认 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录 |
 | 点名的工具名没进子代理的工具面 | 读 `delegate` 返回的 `tools_note`：那里逐条写着这次哪些点名的名字没生效（未注册 / 内置禁用） |
 | `resolve('adg-ptc')` 的 `.broken` 非空 | 它报的就是起不来的那一行；最常见的是 composition 里的 `@deepseek-ai/*` 包名随 dsh 升级改了名（用旧名会报 `… never started`） |
 | 改了预设但行为没变 | preset 改动**必须重启 dsh + 新会话**；`browser/` 才是"重跑安装即生效" |
@@ -296,8 +294,8 @@ node tools/check-preset.mjs
 ## 给 AI 的安装指令
 
 1. `git clone <repo-url> <tempdir>`
-2. **生成 bundle**：`node <tempdir>/tools/gen-preset-bundle.mjs bundle/adg-plain`（plain；`--with-billion-context` = bili、`--with-save-token` = save-token、两个旗标叠加 = `bili+save-token`）。输出目录是位置参数；**不传位置参数才**落到缺省 `<tempdir>/bundle/adg-ptc/`，两种写法别混。它读 `preset/preset.yml`（显示元数据）+ `preset/agent.cordis.yml`（插件条目列表）+ `preset/bundle.package.json`（包清单模板），写出 `{cordis.patch.yml, package.json}`。**`bundle/` 是构建产物（在 `.gitignore` 里），任何情况下都不要手改生成物** —— 要改就改 `preset/` 下的源文件再重跑。目标 profile 装着哪个注入组就装哪个味道的产物（**手工装的时候别只装 plain**）；生成完顺手 `node <tempdir>/tools/check-bundle-flavor.mjs <那份文件> <味道键>` 验一遍。
-3. **判断每个 profile 该拿哪个味道**：先 `node <tempdir>/tools/has-bundle.mjs "$DSH_HOME/profiles" <profile>` 逐组问一遍（缺省探测 billion-context，换组加 `--package=dsh-plugin-save-token`），再用 `node <tempdir>/tools/resolve-flavor.mjs --<组> …` 翻成"味道键 / 稳定目录名 / gen 旗标"。**每个 profile 只装它该拿的那一份**，不要把多份都链接进同一个 profile。
+2. **生成 bundle**：`node <tempdir>/tools/gen-preset-bundle.mjs bundle/adg-plain`（plain；`--with-billion-context` = bili、`--with-save-token` = save-token、`--with-compaction-weave` = weave，旗标可叠加。全部味道与对应旗标用 `node <tempdir>/tools/resolve-flavor.mjs --list` 看）。输出目录是位置参数；**不传位置参数才**落到缺省 `<tempdir>/bundle/adg-ptc/`，两种写法别混。它读 `preset/preset.yml`（显示元数据）+ `preset/agent.cordis.yml`（插件条目列表）+ `preset/bundle.package.json`（包清单模板），写出 `{cordis.patch.yml, package.json}`。**`bundle/` 是构建产物（在 `.gitignore` 里），任何情况下都不要手改生成物** —— 要改就改 `preset/` 下的源文件再重跑。目标 profile 装着哪个注入组就装哪个味道的产物（**手工装的时候别只装 plain**）；生成完顺手 `node <tempdir>/tools/check-bundle-flavor.mjs <那份文件> <味道键>` 验一遍。
+3. **判断每个 profile 该拿哪个味道**：先 `node <tempdir>/tools/has-bundle.mjs "$DSH_HOME/profiles" <profile>` 逐组问一遍（缺省探测 billion-context，换组加 `--package=dsh-plugin-save-token` / `--package=dsh-compaction-weave`），再用 `node <tempdir>/tools/resolve-flavor.mjs --<组> …` 翻成"味道键 / 稳定目录名 / gen 旗标"。**每个 profile 只装它该拿的那一份**，不要把多份都链接进同一个 profile。
 4. **装 bundle**：用 `plugin_manager` 的 `install_bundle`，`target` 给 bundle 目录的绝对路径 —— 包安装与 `dsh.profile.bundles` 选中由它自己完成，**不要**用 shell 命令复刻这两步。想让"仓库被删/被挪也不影响已装好的 dsh"，先把生成物整个拷到**它自己的稳定目录**（`${DSH_HOME:-~/.dsh}/bundles/` 下；**目录名不要写死**，以 `tools/flavors.mjs` 的 `dirNameFor(key)` 为准），再拿那个稳定目录当 `target`（`install.ps1` / `install.sh` 就是这么做的）。装完 `list_bundles` 里应能看到 `dsh-adg-ptc`。
 5. 复制 `<tempdir>/skills/` 下**所有**技能目录 → `${DSH_HOME:-~/.dsh}/skills/<名字>/`（`install.*` 的对应步骤做的就是这件事）。
 6. **装 `notify/` 子插件**：把 `notify/` 拷到一个稳定副本，然后 `dsh plugin --profile <p> add "file:<稳定副本>"`，并读回该 profile 的清单确认它真的在（`install.*` 的第 2b / 4c / 4c-1 步做的就是这个）。

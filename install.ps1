@@ -12,15 +12,17 @@
 # 装出来的东西没有任何组件会去读。本脚本：生成 bundle → 放到 $DSH_HOME\bundles\ →
 # 装进目标 profile 的 node_modules 并写进该 profile 的 dsh.profile.bundles。
 #
-# preset 的生成物有**四种味道**（两个注入组的四种组合），每种占一个稳定目录 ——
+# preset 的生成物有**八种味道**（三个注入组的所有组合），每种占一个稳定目录 ——
 #   $DSH_HOME\bundles\dsh-adg-ptc                 plain（generate 不带旗标）
-#   $DSH_HOME\bundles\dsh-adg-ptc-bili            bili（调度 persona 里带 bili 的四个上下文工具）
+#   $DSH_HOME\bundles\dsh-adg-ptc-bili            bili（调度 persona 里带 compress 那四个）
 #   $DSH_HOME\bundles\dsh-adg-ptc-save-token      save-token（带 save_token_expand）
-#   $DSH_HOME\bundles\dsh-adg-ptc-bili-save-token 两组都带
-# 四种的**包名都是 `dsh-adg-ptc`**，所以 profile 的 `dsh.profile.bundles` 那一行四种味道通用，
+#   $DSH_HOME\bundles\dsh-adg-ptc-weave           compaction-weave（带 context_compact / history_*）
+#   …（其余是上述三组的组合，例如 …-bili-save-token-weave）
+# 八种味道的**包名都是 `dsh-adg-ptc`**，所以 profile 的 `dsh.profile.bundles` 那一行八种味道通用，
 # 差别只在它 node_modules 里的那个 link 指向哪一个目录。每个 profile 按**自己的**探测结果选，
-# 于是混装（一个 profile 挂 bili、另一个没挂）也能各拿对的形状。味道键、稳定目录名与 gen 旗标都在
-# 第 0 / 3 节问 `node tools\resolve-flavor.mjs`（拼法只写在 tools\flavors.mjs，本脚本不重拼）。
+# 于是混装（一个 profile 挂 bili、另一个没挂）也能各拿对的形状。味道表不在本脚本里手抄：第 0 节按组
+# 探测、第 3 节让 `node tools\resolve-flavor.mjs --list` 把"全部味道 / 稳定目录名 / gen 旗标"一次给齐
+# （拼法只写在 tools\flavors.mjs）。
 # **不要再退回"生成物全机共用一份 + 每个目标 profile 都挂着才注入"那套口径**：那种做法在混装机器上
 # 必然给挂着 bili 的那个 profile 装 plain —— 子代理收到 bili 的压缩指令却没有工具可调（本机复现过：
 # web 挂 bili、desktop 没挂 ⇒ auto 选中 plain ⇒ web 的子代理报 `unknown tool compress`）。
@@ -40,7 +42,13 @@ param(
   #   给没装的 profile 注入 = 调度者照说明把 `save_token_expand` 写进某次委派，而那个名字在本次会话里
   #   根本不存在 —— `delegate` 会把它剔掉并逐条写进 `tools_note`（那次委派不会失败，但名字等于白给）；
   #   给装了的不注入 = 子代理收到 `[save-token #id] … Call the save_token_expand tool` 的通知却没有工具可调。
-  [ValidateSet('auto', 'on', 'off')] [string]$SaveToken = 'auto'
+  [ValidateSet('auto', 'on', 'off')] [string]$SaveToken = 'auto',
+  # compaction-weave 协同开关，与上两项**完全并列、语义相同**（同一套 auto/on/off）：
+  #   auto（默认）= 按每个 profile 自己的探测结果决定它装哪一份生成物：装了 dsh-compaction-weave 的
+  #                 才把 context_compact / history_list / history_search / history_read 写进那段说明；
+  #   on / off 是整体覆盖。给没装的 profile 注入 = 调度者照说明写进委派时被 delegate 逐条剔掉
+  #   （tools_note 里点明"这次没有这个工具名"）；给装了的不注入 = 子代理只剩压缩摘要，回不到逐字原文。
+  [ValidateSet('auto', 'on', 'off')] [string]$CompactionWeave = 'auto'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -54,7 +62,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $skillsRoot = Join-Path $root 'skills'
 $bundleName = 'dsh-adg-ptc'
-# 四个稳定落点（包名都是 $bundleName，见文件头）：名字不在本脚本里拼 —— 第 3 节问
+# 各味道的稳定落点（包名都是 $bundleName，见文件头）：名字不在本脚本里拼 —— 第 3 节问
 # `node tools\resolve-flavor.mjs` 拿（拼法只写在 tools\flavors.mjs）。每个 profile 的 node_modules 里只 link 其中一个。
 
 # ── 目标 profile ────────────────────────────────────────────────────────────────
@@ -78,18 +86,21 @@ if (-not $Profiles -or $Profiles.Count -eq 0) {
 }
 if ($Profiles.Count -eq 0) { throw "在 $profilesDir 下没找到可装 preset 的 profile（判据：dsh.profile.bundles 含 @deepseek-ai/dsh-web-app）" }
 
-# ── 0. 注入组探测（billion-context / save-token；两组各探一次）─────────────────────
+# ── 0. 注入组探测（billion-context / save-token / compaction-weave；三组各探一次）────
 # 口径：**先探测该环境下是否装有对应插件；装了才注入它的工具名**（这正是 auto 的语义）。
 # 判据只有一条，决定这个 profile 的子代理能看见哪些全局层工具：
 #   子代理要不要看见某个插件的全局层工具（bili 的 compress / decompress / search_context / acp_status；
-#      save-token 的 save_token_expand）。这决定该 profile 链接哪一种味道的生成物（四个稳定目录，见文件头）。
-#      **按 profile 决定**：给没装的 profile 注入，它每一次委派都会抛 `names unknown global tool "<名字>"`
-#      （restrict() 的真行为，AGENTS.md 红线 7）；反过来给装了的不注入，子代理就收到该插件的指令却没有工具可调
-#      （bili 的压缩指令 / save-token 的 `[save-token #id] … Call the save_token_expand tool` 通知）——
-#      两头都是缺陷，所以不能再用"宁可少给"一刀切。
-#      `-BillionContext on|off` / `-SaveToken on|off` 是**整体覆盖**（所有目标 profile 同一味道），
-#      auto 才是按 profile 选。
-# 判据在 tools\has-bundle.mjs（bili 用缺省包名，save-token 加 --package=dsh-plugin-save-token）：
+#      save-token 的 save_token_expand；compaction-weave 的 context_compact / history_list / history_search /
+#      history_read）。这决定该 profile 链接哪一种味道的生成物（八种味道、各一个稳定目录，见文件头）。
+#      **按 profile 决定**：给没装的 profile 注入，调度者照那段说明把它们写进委派时会被 delegate 逐条
+#      剔掉（tools_note 里写明"这次没有这个工具名"，子代理拿不到）；反过来给装了的不注入，子代理就收到该
+#      插件的指令却没有工具可调（bili 的压缩指令 / save-token 的 `[save-token #id] … Call the
+#      save_token_expand tool` 通知 / weave 的压缩回执与归档提示里点名的 history_*）—— 两头都是缺陷，
+#      所以不能再用"宁可少给"一刀切。
+#      `-BillionContext on|off` / `-SaveToken on|off` / `-CompactionWeave on|off` 是**整体覆盖**
+#      （所有目标 profile 同一味道），auto 才是按 profile 选；三组彼此独立，各探各的、各注入各的。
+# 判据在 tools\has-bundle.mjs（bili 用缺省包名，save-token 加 --package=dsh-plugin-save-token，
+# compaction-weave 加 --package=dsh-compaction-weave）：
 # 每个组两条判据都要成立才算"装着"，两处安装脚本共用一份实现，不要在这里重写。
 # 探测结果不能靠 `@(& node ...)` 收（见下面 4b-1 里同一条实测）：把原生命令的 stdout 收进变量时，
 # 拿不到输出、$LASTEXITCODE 还是上一条命令留下的值 —— 判据会静默变成"全都没装"，于是装着的 profile 也被
@@ -117,6 +128,7 @@ function Get-BundleMounts {
 }
 $biliMounts = Get-BundleMounts -PackageArg '' -LogName 'adg-bili-probe.log'
 $saveTokenMounts = Get-BundleMounts -PackageArg '--package=dsh-plugin-save-token' -LogName 'adg-save-token-probe.log'
+$weaveMounts = Get-BundleMounts -PackageArg '--package=dsh-compaction-weave' -LogName 'adg-weave-probe.log'
 
 # 一组按 auto/on/off 解析：auto = 这个 profile 自己的探测值；on / off = 强制。
 function Resolve-GroupWanted {
@@ -131,17 +143,21 @@ function Resolve-GroupWanted {
 # （味道键 / 稳定目录名 / gen 旗标）。探测与 auto/on/off 的判定在上面，resolve-flavor 只做映射。
 $biliWanted = [ordered]@{}
 $saveTokenWanted = [ordered]@{}
+$weaveWanted = [ordered]@{}
 $flavorOf = [ordered]@{}
 $bundleDirOf = [ordered]@{}
 $flavorResolveLog = Join-Path $root 'adg-resolve-flavor.log'
 foreach ($name in @($Profiles)) {
   $wantBili = Resolve-GroupWanted -Mode $BillionContext -Probed ([bool]$biliMounts[[string]$name])
   $wantSaveToken = Resolve-GroupWanted -Mode $SaveToken -Probed ([bool]$saveTokenMounts[[string]$name])
+  $wantWeave = Resolve-GroupWanted -Mode $CompactionWeave -Probed ([bool]$weaveMounts[[string]$name])
   $biliWanted[[string]$name] = $wantBili
   $saveTokenWanted[[string]$name] = $wantSaveToken
+  $weaveWanted[[string]$name] = $wantWeave
   $groupFlags = @()
   if ($wantBili) { $groupFlags += '--billion-context' }
   if ($wantSaveToken) { $groupFlags += '--save-token' }
+  if ($wantWeave) { $groupFlags += '--compaction-weave' }
   cmd /c "node `"$here\tools\resolve-flavor.mjs`" $($groupFlags -join ' ') > `"$flavorResolveLog`" 2>&1"
   if ($LASTEXITCODE -ne 0) { throw "tools\resolve-flavor.mjs $($groupFlags -join ' ') 失败（exit $LASTEXITCODE）" }
   $resolvedLines = @(Get-Content -LiteralPath $flavorResolveLog -Encoding UTF8)
@@ -158,17 +174,23 @@ $biliOnProfiles = @($Profiles | Where-Object { $biliMounts[[string]$_] })
 $biliOffProfiles = @($Profiles | Where-Object { -not $biliMounts[[string]$_] })
 $saveTokenOnProfiles = @($Profiles | Where-Object { $saveTokenMounts[[string]$_] })
 $saveTokenOffProfiles = @($Profiles | Where-Object { -not $saveTokenMounts[[string]$_] })
+$weaveOnProfiles = @($Profiles | Where-Object { $weaveMounts[[string]$_] })
+$weaveOffProfiles = @($Profiles | Where-Object { -not $weaveMounts[[string]$_] })
 $biliOnText = $(if ($biliOnProfiles.Count -gt 0) { "已挂载 [$($biliOnProfiles -join ', ')]" } else { '没有任何目标 profile 挂载' })
 $biliOffText = $(if ($biliOffProfiles.Count -gt 0) { "[$($biliOffProfiles -join ', ')]" } else { '无' })
 $saveTokenOnText = $(if ($saveTokenOnProfiles.Count -gt 0) { "已挂载 [$($saveTokenOnProfiles -join ', ')]" } else { '没有任何目标 profile 挂载' })
 $saveTokenOffText = $(if ($saveTokenOffProfiles.Count -gt 0) { "[$($saveTokenOffProfiles -join ', ')]" } else { '无' })
+$weaveOnText = $(if ($weaveOnProfiles.Count -gt 0) { "已挂载 [$($weaveOnProfiles -join ', ')]" } else { '没有任何目标 profile 挂载' })
+$weaveOffText = $(if ($weaveOffProfiles.Count -gt 0) { "[$($weaveOffProfiles -join ', ')]" } else { '无' })
 Write-Host "billion-context 探测：$biliOnText / 未挂载 $biliOffText"
 Write-Host "save-token 探测：$saveTokenOnText / 未挂载 $saveTokenOffText"
+Write-Host "compaction-weave 探测：$weaveOnText / 未挂载 $weaveOffText"
 foreach ($name in @($Profiles)) {
   $flavor = [string]$flavorOf[[string]$name]
   $flavorNoteParts = @()
   if ($biliWanted[[string]$name]) { $flavorNoteParts += 'bili 的四个上下文工具' }
   if ($saveTokenWanted[[string]$name]) { $flavorNoteParts += 'save-token 的 save_token_expand' }
+  if ($weaveWanted[[string]$name]) { $flavorNoteParts += 'compaction-weave 的 context_compact + history_*' }
   $flavorNote = $(if ($flavorNoteParts.Count -gt 0) { "调度 persona 里带 $($flavorNoteParts -join ' + ')" } else { '不带任何注入的上下文工具' })
   Write-Host "  味道 -> $name : $flavor（$flavorNote）"
 }
@@ -179,9 +201,9 @@ $biliUnwantedProfiles = @($Profiles | Where-Object { -not $biliWanted[[string]$_
 $biliForcedOntoOff = @($biliWantedProfiles | Where-Object { -not $biliMounts[[string]$_] })
 $biliForcedOffOfOn = @($biliUnwantedProfiles | Where-Object { $biliMounts[[string]$_] })
 if ($BillionContext -eq 'on' -and $biliWantedProfiles.Count -eq 0) {
-  Write-Host "billion-context：-BillionContext on 但没有任何目标 profile 挂着它 —— 仍按 on 装带 bili 那一组的味道，请确认这些 profile 之后会装上 billion-context（否则委派会抛 unknown global tool）" -ForegroundColor Yellow
+  Write-Host "billion-context：-BillionContext on 但没有任何目标 profile 挂着它 —— 仍按 on 装带 bili 那一组的味道，请确认这些 profile 之后会装上 billion-context（否则调度者照说明点名时会被 delegate 逐条剔掉，子代理拿不到 compress 那一组）" -ForegroundColor Yellow
 } elseif ($biliForcedOntoOff.Count -gt 0) {
-  Write-Host "billion-context：-BillionContext on 强制注入，但这些目标 profile 没挂 bili：$($biliForcedOntoOff -join ', ') —— 它们每一次委派都会抛 names unknown global tool `"compress`"（要么给它们装上 bili，要么改回 auto）" -ForegroundColor Yellow
+  Write-Host "billion-context：-BillionContext on 强制注入，但这些目标 profile 没挂 bili：$($biliForcedOntoOff -join ', ') —— 那四个名字会一直出现在 tools_note 的「忽略」清单里（要么给它们装上 bili，要么改回 auto）" -ForegroundColor Yellow
 }
 if ($BillionContext -eq 'off' -and $biliForcedOffOfOn.Count -gt 0) {
   Write-Host "billion-context：-BillionContext off 强制不注入，但这些目标 profile 挂着 bili：$($biliForcedOffOfOn -join ', ') —— 它们的子代理会收到 bili 的压缩指令却没有工具可调（改回 auto 才会按 profile 选味道）" -ForegroundColor Yellow
@@ -191,12 +213,24 @@ $saveTokenUnwantedProfiles = @($Profiles | Where-Object { -not $saveTokenWanted[
 $saveTokenForcedOntoOff = @($saveTokenWantedProfiles | Where-Object { -not $saveTokenMounts[[string]$_] })
 $saveTokenForcedOffOfOn = @($saveTokenUnwantedProfiles | Where-Object { $saveTokenMounts[[string]$_] })
 if ($SaveToken -eq 'on' -and $saveTokenWantedProfiles.Count -eq 0) {
-  Write-Host "save-token：-SaveToken on 但没有任何目标 profile 装着它 —— 仍按 on 装带 save-token 那一组的味道，请确认这些 profile 之后会装上 dsh-plugin-save-token（否则委派会抛 unknown global tool）" -ForegroundColor Yellow
+  Write-Host "save-token：-SaveToken on 但没有任何目标 profile 装着它 —— 仍按 on 装带 save-token 那一组的味道，请确认这些 profile 之后会装上 dsh-plugin-save-token（否则调度者照说明点名 save_token_expand 时会被剔掉）" -ForegroundColor Yellow
 } elseif ($saveTokenForcedOntoOff.Count -gt 0) {
-  Write-Host "save-token：-SaveToken on 强制注入，但这些目标 profile 没装 dsh-plugin-save-token：$($saveTokenForcedOntoOff -join ', ') —— 它们每一次委派都会抛 names unknown global tool `"save_token_expand`"（要么给它们装上那个插件，要么改回 auto）" -ForegroundColor Yellow
+  Write-Host "save-token：-SaveToken on 强制注入，但这些目标 profile 没装 dsh-plugin-save-token：$($saveTokenForcedOntoOff -join ', ') —— save_token_expand 会一直出现在 tools_note 的「忽略」清单里（要么给它们装上那个插件，要么改回 auto）" -ForegroundColor Yellow
 }
 if ($SaveToken -eq 'off' -and $saveTokenForcedOffOfOn.Count -gt 0) {
   Write-Host "save-token：-SaveToken off 强制不注入，但这些目标 profile 装着 dsh-plugin-save-token：$($saveTokenForcedOffOfOn -join ', ') —— 它们的子代理会收到 `"[save-token #id] … Call the save_token_expand tool`" 的通知却没有工具可调（改回 auto 才会按 profile 选味道）" -ForegroundColor Yellow
+}
+$weaveWantedProfiles = @($Profiles | Where-Object { $weaveWanted[[string]$_] })
+$weaveUnwantedProfiles = @($Profiles | Where-Object { -not $weaveWanted[[string]$_] })
+$weaveForcedOntoOff = @($weaveWantedProfiles | Where-Object { -not $weaveMounts[[string]$_] })
+$weaveForcedOffOfOn = @($weaveUnwantedProfiles | Where-Object { $weaveMounts[[string]$_] })
+if ($CompactionWeave -eq 'on' -and $weaveWantedProfiles.Count -eq 0) {
+  Write-Host "compaction-weave：-CompactionWeave on 但没有任何目标 profile 装着它 —— 仍按 on 装带 weave 那一组的味道，请确认这些 profile 之后会装上 dsh-compaction-weave（否则调度者照说明点名那四个名字时会被剔掉）" -ForegroundColor Yellow
+} elseif ($weaveForcedOntoOff.Count -gt 0) {
+  Write-Host "compaction-weave：-CompactionWeave on 强制注入，但这些目标 profile 没装 dsh-compaction-weave：$($weaveForcedOntoOff -join ', ') —— context_compact / history_* 会一直出现在 tools_note 的「忽略」清单里（要么给它们装上那个插件，要么改回 auto）" -ForegroundColor Yellow
+}
+if ($CompactionWeave -eq 'off' -and $weaveForcedOffOfOn.Count -gt 0) {
+  Write-Host "compaction-weave：-CompactionWeave off 强制不注入，但这些目标 profile 装着 dsh-compaction-weave：$($weaveForcedOffOfOn -join ', ') —— 它们的子代理会收到压缩回执与归档提示里点名的 history_* 却没有工具可查（改回 auto 才会按 profile 选味道）" -ForegroundColor Yellow
 }
 
 # ── 1. 用户技能 ────────────────────────────────────────────────────────────────
@@ -650,44 +684,47 @@ if ($SkipPackages) {
   }
 }
 
-# ── 3. preset bundle：四种味道全部生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
+# ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
-# 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下的四个稳定目录。
+# 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下各味道自己的稳定目录。
 # 源文件永远只有 preset\preset.yml + preset\agent.cordis.yml；bundle\adg-*\ 是构建产物
 # （在 .gitignore 里），每次安装都重新生成，所以没有人需要手改 patch。
 # 各注入组的工具名**只进生成物**、不进源文件（见 tools\gen-preset-bundle.mjs 与 tools\flavors.mjs 的注释），
-# 所以同一份源文件要生成四份（两个注入组的四种组合）。
-# **四份都无条件生成**：省掉"这一跑要不要重建那一份"的判断，稳定目录里的形状永远等于它该有的形状。
-# 表里只写"味道键 + 输出目录 + 它含哪几组"；**稳定目录名与 gen 旗标都问 tools\resolve-flavor.mjs**
-# （拼法只写在 tools\flavors.mjs，本脚本不重拼），并当场核对它给的味道键与表里一致。
+# 所以同一份源文件要按味道各生成一份。
+# **每种味道都无条件生成**：省掉"这一跑要不要重建那一份"的判断，稳定目录里的形状永远等于它该有的形状。
+# 味道表**不在本脚本里手抄**：`node tools\resolve-flavor.mjs --list` 一次给出全部味道的
+# "味道键 / 稳定目录名 / gen 旗标"（拼法只写在 tools\flavors.mjs），以后再加入注入组不用改这里。
 # outDir 传绝对路径：gen 脚本用的是 process.cwd()，不能跟着"用户从哪个目录调用本脚本"漂。
-$genFlavors = @(
-  [ordered]@{ flavor = 'plain';           out = (Join-Path $here 'bundle\adg-plain');           groups = @();                                     note = '不带任何注入的上下文工具（源文件原样）' },
-  [ordered]@{ flavor = 'bili';            out = (Join-Path $here 'bundle\adg-bili');            groups = @('--billion-context');                  note = '调度 persona 里带 bili 的四个上下文工具 + compaction-basic auto: false' },
-  [ordered]@{ flavor = 'save-token';      out = (Join-Path $here 'bundle\adg-save-token');      groups = @('--save-token');                       note = '调度 persona 里带 save-token 的 save_token_expand' },
-  [ordered]@{ flavor = 'bili+save-token'; out = (Join-Path $here 'bundle\adg-bili-save-token'); groups = @('--billion-context', '--save-token');  note = '上述两组的并集（bili 四个上下文工具 + save_token_expand + auto: false）' }
-)
-$genResolveLog = Join-Path $root 'adg-gen-flavor.log'
-foreach ($gen in $genFlavors) {
-  cmd /c "node `"$here\tools\resolve-flavor.mjs`" $($gen.groups -join ' ') > `"$genResolveLog`" 2>&1"
-  if ($LASTEXITCODE -ne 0) { throw "tools\resolve-flavor.mjs $($gen.groups -join ' ') 失败（exit $LASTEXITCODE）" }
-  $genLines = @(Get-Content -LiteralPath $genResolveLog -Encoding UTF8)
-  Remove-Item -LiteralPath $genResolveLog -Force -ErrorAction SilentlyContinue
-  if ($genLines.Count -eq 0) { throw "tools\resolve-flavor.mjs 没写出结果（$genResolveLog 是空的）" }
-  $genParts = "$($genLines[0])".Split("`t")
-  if ($genParts.Length -lt 3) { throw "tools\resolve-flavor.mjs 的输出不是三列 TSV：$($genLines[0])" }
-  if ([string]$genParts[0] -ne [string]$gen.flavor) { throw "味道键对不上：本脚本表里是 $($gen.flavor)，tools\resolve-flavor.mjs 给的是 $($genParts[0])" }
-  $gen.dest = Join-Path $root "bundles\$($genParts[1])"
-  $gen.flags = @(([string]$genParts[2] -split ' ') | Where-Object { $_ -ne '' })
+$flavorListLog = Join-Path $root 'adg-flavor-list.log'
+cmd /c "node `"$here\tools\resolve-flavor.mjs`" --list > `"$flavorListLog`" 2>&1"
+if ($LASTEXITCODE -ne 0) { throw "tools\resolve-flavor.mjs --list 失败（exit $LASTEXITCODE）" }
+$genFlavors = @()
+foreach ($line in @(Get-Content -LiteralPath $flavorListLog -Encoding UTF8)) {
+  if ("$line".Trim() -eq '') { continue }
+  $genParts = "$line".Split("`t")
+  if ($genParts.Length -lt 3) { throw "tools\resolve-flavor.mjs --list 的输出不是三列 TSV：$line" }
+  $key = [string]$genParts[0]
+  $flags = @(([string]$genParts[2] -split ' ') | Where-Object { $_ -ne '' })
+  $autoNote = $(if ($flags -contains '--with-billion-context') { ' + compaction-basic auto: false' } else { '' })
+  $note = $(if ($flags.Count -eq 0) { '不带任何注入的上下文工具（源文件原样）' } else { "调度 persona 里带 $($flags -join ' ') 的注入说明$autoNote" })
+  $genFlavors += [ordered]@{
+    flavor = $key
+    out = (Join-Path $here ("bundle\adg-" + ($key -replace '\+', '-')))
+    flags = $flags
+    dest = (Join-Path $root "bundles\$([string]$genParts[1])")
+    note = $note
+  }
 }
+Remove-Item -LiteralPath $flavorListLog -Force -ErrorAction SilentlyContinue
+if ($genFlavors.Count -eq 0) { throw "tools\resolve-flavor.mjs --list 什么也没给出" }
 foreach ($gen in $genFlavors) {
   & node (Join-Path $here 'tools\gen-preset-bundle.mjs') $gen.out @($gen.flags)
   if ($LASTEXITCODE -ne 0) { throw "tools\gen-preset-bundle.mjs $($gen.flags -join ' ') 失败（exit $LASTEXITCODE）" }
 }
 
 # $DSH_HOME\bundles\ 是稳定位置：profile 只引用这里，仓库可以随便挪/删。
-# 四种味道的 package.json 必须**逐字节相同、包名都叫 $bundleName**（profile 的 dsh.profile.bundles 那一行
-# 四种味道通用，差别只在 link 指向哪个目录），所以拷完当场用哈希验一遍。
+# 每种味道的 package.json 必须**逐字节相同、包名都叫 $bundleName**（profile 的 dsh.profile.bundles 那一行
+# 各味道通用，差别只在 link 指向哪个目录），所以拷完当场用哈希验一遍。
 $bundlePkgHashes = [ordered]@{}
 foreach ($gen in $genFlavors) {
   $dest = $gen.dest
@@ -698,9 +735,11 @@ foreach ($gen in $genFlavors) {
   $bundlePkgHashes[[string]$gen.flavor] = (Get-FileHash -LiteralPath (Join-Path $dest 'package.json') -Algorithm SHA256).Hash
 }
 if (@($bundlePkgHashes.Values | Select-Object -Unique).Count -ne 1) {
-  throw "四种味道的 package.json 不是逐字节相同（$(($bundlePkgHashes.Keys | ForEach-Object { "$_=$($bundlePkgHashes[$_])" }) -join ' / ')）—— 包名与清单必须一致，profile 的 dsh.profile.bundles 才能四种味道通用"
+  throw "各味道的 package.json 不是逐字节相同（$(($bundlePkgHashes.Keys | ForEach-Object { "$_=$($bundlePkgHashes[$_])" }) -join ' / ')）—— 包名与清单必须一致，profile 的 dsh.profile.bundles 才能各味道通用"
 }
-$plainPkgName = "$((Get-Content -LiteralPath (Join-Path $genFlavors[0].dest 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).name)"
+$plainDest = ($genFlavors | Where-Object { $_.flavor -eq 'plain' } | Select-Object -First 1).dest
+if (-not $plainDest) { throw "tools\resolve-flavor.mjs --list 没给出 plain 味道（稳定目录里那份是基准，必须有）" }
+$plainPkgName = "$((Get-Content -LiteralPath (Join-Path $plainDest 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).name)"
 if ($plainPkgName -ne $bundleName) {
   throw "稳定目录里的包名是 $plainPkgName，期望 $bundleName（profile 的 dsh.profile.bundles 那一行按这个包名写）"
 }
@@ -718,7 +757,7 @@ foreach ($name in $Profiles) {
   # 用 link: 而不是把文件真拷进 node_modules：目标目录在 $DSH_HOME 下的稳定位置，
   # 重新生成 preset 之后不用重装就生效。
   # 这个 profile 该拿哪一种味道的稳定目录（见上面第 0 节的 $flavorOf / $bundleDirOf）。换味道也只在这一步发生：
-  # 同一个包名 `link:` 到另一个目录，profile 的 `dsh.profile.bundles` 一行都不用改（四种味道包名相同）。
+  # 同一个包名 `link:` 到另一个目录，profile 的 `dsh.profile.bundles` 一行都不用改（各味道包名相同）。
   $flavor = [string]$flavorOf[[string]$name]
   $wantBundle = Join-Path $root "bundles\$($bundleDirOf[[string]$name])"
   $pnpmFailed = $false
@@ -763,9 +802,9 @@ foreach ($name in $Profiles) {
     $installNotes += "$name : pnpm 那一步没成功，但 $bundleName 已在 node_modules 里 —— 本次安装不受影响"
   }
   # 4b-1. 断言**已经链接进去的那一份**的味道，正是这个 profile 该拿的味道。
-  # 判据不能是"包在不在"：四种味道的 package.json 逐字节相同、包名也一样，只有产物本体不同 ——
+  # 判据不能是"包在不在"：各味道的 package.json 逐字节相同、包名也一样，只有产物本体不同 ——
   # 所以让 tools\check-bundle-flavor.mjs 逐行验调度 persona 里那段注入说明与 compaction-basic 的 auto
-  # （四种味道各按自己的注入组断言：该有的全有、不该有的一个都不能出现）。
+  # （每种味道各按自己的注入组断言：该有的全有、不该有的一个都不能出现）。
   # 这一格是本缺陷的"静默失效"出口：味道换错时一切看起来都正常，只有调度 persona 少了那段说明（子代理的工具面少那四个名字）
   # （本机复现过：web 链接的是 plain，子代理报 unknown tool compress）。
   $linkedPatch = Join-Path $profileDir "node_modules\$bundleName\cordis.patch.yml"

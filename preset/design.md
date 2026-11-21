@@ -63,7 +63,7 @@ stateDiagram-v2
 
 - `drafted` —— 源文本改完、还没自检。**它不是什么**：不是"已生效"。dsh 读的是 profile 里注册的声明行（来自上一次生成的 bundle），源文件改动不会替换已挂载的 preset。
 - `validated` —— `node tools/check-preset.mjs` 退出 0。**它不是什么**：不是 YAML 可解析性的证明（它是逐行文本扫描器）、不是"已重新生成"、更不是 `mounted`。
-- `deployed` —— `install.*` 跑完：生成该 profile 该拿的那份味道、落到对应稳定落点（`${DSH_HOME:-~/.dsh}/bundles/` 下四个稳定目录之一，目录名由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导）、`link:` 进 `node_modules`、包名写进该 profile 的 `dsh.profile.bundles`，并按 2b-2 / 4c-4 / 4c-5 步把 `adg-delegate` 装进同一个 profile。**它不是什么**：不是"已挂载"；只看"包在不在"证明不了落点是哪个味道。
+- `deployed` —— `install.*` 跑完：生成该 profile 该拿的那份味道、落到对应稳定落点（`${DSH_HOME:-~/.dsh}/bundles/` 下该味道的稳定目录，目录名由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导）、`link:` 进 `node_modules`、包名写进该 profile 的 `dsh.profile.bundles`，并按 2b-2 / 4c-4 / 4c-5 步把 `adg-delegate` 装进同一个 profile。**它不是什么**：不是"已挂载"；只看"包在不在"证明不了落点是哪个味道。
 - `mounted` —— 声明行被 registry 注册且真的挂载。**唯一判据**：`agentPresets.resolve('adg-ptc')` 的 `.broken` 为空。**它不是什么**：不是"已有会话也跟着换"。
 - `live` —— 在**新对话**里选中 Adg PTC 模式。**它不是什么**：不是"已经开着的会话会跟着换" —— 预设选择在会话起步时就锁定了。
 
@@ -134,7 +134,7 @@ stateDiagram-v2
 | R6 | 禁止给委派行写 `maxDepth`，也禁止 `delegate` 给子代理传 `maxDepth`（见 I12：`subagent depth 1 exceeds maxDepth 0` 会让每次委派失败）。 | 组合文本 + `delegate/AGENTS.md` 的 R6 | `[机检]` |
 | R7 | 禁止给任何请求设 `maxTokens` / `agentOptions` / `reasoningEffort`（见 I13）。理由：输出只占账单很小一份，压它损伤质量。 | 组合文本 | `[机检]` |
 | R8 | 工具面只能写已注册的工具名（见 I9）。理由：`dsh-tools` 的 `restrict()` 遇到未知名直接抛 `names unknown global tool …`。 | `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（合法名单的唯一来源）+ `delegate/AGENTS.md` 的 R2 / R3 | `[机检]` |
-| R9 | 构建期注入组的名字只能由构建期注入，禁止手写进源文件 —— 目前两组：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入），以及 save-token 的 `save_token_expand`。理由：两头都是缺陷 —— **不给**时那两个插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件**时名字不存在，撞 R8，每次委派当场抛错。所以口径是"源文件中立、生成物按探测决定"。 | 清单唯一来源 `tools/flavors.mjs` 的 `INJECTION_GROUPS` | `[机检]` |
+| R9 | 构建期注入组的名字只能由构建期注入，禁止手写进源文件 —— 目前三组：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`；三组彼此独立，各探各的、各注入各的。理由：两头都是缺陷 —— **不给**时这些插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件**时名字不存在，经 `delegate` 的 `tools` 点名会被剔进 `tools_note`，写进静态 `allow` 则撞 R8 当场抛错。所以口径是"源文件中立、生成物按探测决定"。 | 清单唯一来源 `tools/flavors.mjs` 的 `INJECTION_GROUPS` | `[机检]` |
 | R10 | 禁止删掉或绕过浏览器任务的权限闸门。理由：浏览器驱动在受限文件策略下会失败（表现为非零退出码与 `拒绝访问` 一类错误），而子代理的权限在**委派那一刻**被捕获、子代理不能自升权 —— 所以闸门的做法是让调度者在派发前把环境交代清楚。**事后补救**只有一条路：停掉重派（新权限只对"切换之后新开的"子代理生效）；禁止把闸门写成"切完权限旧子代理就自动能用"。 | 组合文本 + 一次真实委派 | `[评]`+`[人]` |
 | R11 | 禁止把权限闸门写成"权限强制"或安全边界。理由：它是**提示级**的；写成强制会让调度者放弃如实交代环境，反而更容易在受限环境里白跑一轮。同样禁止把补救路径写成"父代理一定能给子代理升到完全权限"：子会话的权限在委派那一刻就定了，父代理升上去也改不了它，只能重派。 | 组合文本 | `[评]` |
 | R12 | 禁止给子代理平台的 `ask_user_question`（它只认 live runtime root，子代理调用拿 `DELEGATED_CALLER`），也禁止把"子代理停手 → 把未决问题写进最终结果 → 等调度者转达"当成默认做法（见 I17）：子代理要问人就给它 `ask_user` —— 那一问以**派它的调度者**为 owner，卡片落在调度者与用户对话的那个会话里，答复直接回到子代理手上，它当场接着干；`ask_user` 因此必须留在可给名单里。人工介入这件事没有次数上限。 | 组合文本 + `adg-delegate` 的 `BUILTIN_DENY` 与 `MUST_BE_AVAILABLE_TO_CHILDREN` | `[机检]`+`[评]` |

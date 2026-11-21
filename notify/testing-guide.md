@@ -94,7 +94,7 @@ node cli.mjs send --message '…' --show  # 真弹一条（与 notify_user 同�
 2. `node cli.mjs send --message …` exit 0 ⇒ **toast 通路**在这台机器上真的能用（与 `notify_user` 同一个 `sendToast`）。
 3. profile 的 `package.json` 里 `dependencies.adg-notify` 与 `dsh.profile.bundles` 都出现，且 `<profile>/node_modules/adg-notify/package.json` 存在 ⇒ **装了，且被选中**。安装脚本第 4c-1 步做的就是这三格断言。
 4. `<profile>/node_modules/adg-notify` 是**真目录**（`LinkType` 为空）、不是符号链接。
-5. **"插件与 preset 由同一个脚本同一次装上"可以当场证**（这是那些点它的 `tools` 成立的前提，I9）：一次 `install.*` 运行既做第 2b / 4c / 4c-1 步（插件）又生成四份 `bundle/adg-*` 并链接 profile 的 preset bundle；`<profile>/node_modules/dsh-adg-ptc` 是指向 `$DSH_HOME/bundles/dsh-adg-ptc-<味道>` 的 **Junction**（`LinkType: Junction`），四个稳定目录里的 `cordis.patch.yml` 与 `bundle/adg-*` 产物应当逐字节一致（判据：SHA256 比对）。
+5. **"插件与 preset 由同一个脚本同一次装上"可以当场证**（这是那些点它的 `tools` 成立的前提，I9）：一次 `install.*` 运行既做第 2b / 4c / 4c-1 步（插件）又按味道各生成一份 `bundle/adg-*` 并链接 profile 的 preset bundle；`<profile>/node_modules/dsh-adg-ptc` 是指向 `$DSH_HOME/bundles/dsh-adg-ptc-<味道>` 的 **Junction**（`LinkType: Junction`），四个稳定目录里的 `cordis.patch.yml` 与 `bundle/adg-*` 产物应当逐字节一致（判据：SHA256 比对）。
 
 **证明不了的**（必须重启）：
 

@@ -16,9 +16,9 @@ node tools/check-preset.mjs
 # 不带旗标 = plain；不传位置参数时才落到缺省目录 bundle/adg-ptc/（install.* 每次都显式传位置参数）
 node tools/gen-preset-bundle.mjs
 
-# 其余命令按模块分家：各模块的单元测试、四种味道的产物自检、探测与味道映射、首装/重装都在它自己那份
+# 其余命令按模块分家：各模块的单元测试、各味道的产物自检、探测与味道映射、首装/重装都在它自己那份
 # `AGENTS.md` 的「命令」节 —— 生成 / 味道自检 / 探测 / `install.*` 见 `preset/AGENTS.md`，生成器与校验器
-# 的全部命令与退出码见 `tools/AGENTS.md`（含四种味道的生成 + 断言四条）；人向的安装说明见 `README.md`。
+# 的全部命令与退出码见 `tools/AGENTS.md`（含"按味道清单逐条生成 + 断言"）；人向的安装说明见 `README.md`。
 ```
 
 **本仓库没有"一条命令跑完全部"的入口**：这些命令彼此独立，各自覆盖一层。验收方式是这些命令 + 一次真实挂载，见「Quality Gates」。
@@ -37,14 +37,14 @@ node tools/gen-preset-bundle.mjs
 7. **`allow` 里只能写已注册的工具名。** `dsh-tools` 的 `restrict()` 遇到未知名直接抛 `names unknown global tool ...`，那一次委派当场失败；合法名单见 `tools/design.md`。载体：`tools/check-preset.mjs` 的 `KNOWN_TOOLS`。
 8. **`install.ps1` 必须保留 UTF-8 BOM。** Windows PowerShell 5.1 没有 BOM 时会按系统 ANSI 代码页读脚本，中文乱码并直接解析失败；编辑工具会**悄悄**去掉它，改完单独确认前三个字节仍是 `EF BB BF`。载体：改完手动核前三个字节。
 9. **`browser/` 工具链的边界**：禁止引入第三方依赖（`playwright` / `puppeteer` / `ws`）；禁止把 profile 放进会话工作区、或写死任何本机绝对路径；禁止代填账号密码、读取 profile 的 cookie 库、验证码识别与指纹伪装。来源与不变量见 `browser/design.md` 与 `browser/AGENTS.md` 的「红线」一节。载体：`cd browser && node --test test` + 人工 review。
-10. **构建期注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`。** 目前两组（清单只有一份，在 `tools/flavors.mjs` 的 `INJECTION_GROUPS`）：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入），以及 save-token 的 `save_token_expand`。两头都是缺陷：**不给** —— 那两个插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件** —— 名字不存在，撞红线 7，每次委派当场抛 `names unknown global tool …`。所以口径是"源文件中立、生成物按探测决定"。载体：`tools/check-preset.mjs`（手写即 ERROR）+ 四条 `tools/check-bundle-flavor.mjs` 断言。
+10. **构建期注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`。** 目前三组（清单只有一份，在 `tools/flavors.mjs` 的 `INJECTION_GROUPS`）：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`。三组彼此独立，各探各的、各注入各的。两头都是缺陷：**不给** —— 那些插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件** —— 名字不存在：经 `delegate` 的 `tools` 点名时会被逐条剔进 `tools_note`（子代理拿不到），若写进静态 `allow` 则撞红线 7 当场抛 `names unknown global tool …`。所以口径是"源文件中立、生成物按探测决定"。载体：`tools/check-preset.mjs`（手写即 ERROR）+ `tools/check-bundle-flavor.mjs` 对清单里每个味道的断言。
 
 ## 生效方式（口径不同，别承诺错）
 
 | 改了什么 | 生效口径 | 复核指针 |
 |---|---|---|
 | `preset/` 任何文件（含改委派能力 / 工具面映射） | 重新生成 + 重装 bundle + **重启 dsh** + 在**新对话**里选「Adg PTC 模式」（前三步 `install.*` 会自动做） | `README.md` 的「真实挂载验证」一节做一次**真实挂载** —— 静态自检证明不了挂载 |
-| 只切换注入组 / 味道（同一份源文件分四种味道、四个稳定落点） | 重新生成 + 重装 bundle + **重启 dsh** + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言） |
+| 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + **重启 dsh** + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言） |
 | `notify/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（稳定副本 + `dsh plugin --profile <p> add` 的步骤号见 `notify/AGENTS.md` 的「生效方式」） | `cd notify && node --test test`；再在新会话里把 `notify_user` 写进那次委派的 `tools`、让它真调一次 |
 | `skill-inject/` 任何文件 | 重装子插件 + **重启 dsh** + **新 Adg 会话**（步骤号见 `install.ps1` / `install.sh` 的 2b-4 / 4c-8 / 4c-9；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册） | `cd skill-inject && node --test test`；再在新 Adg 会话里核对系统提示词出现下拉选中那份技能文件的正文（出厂＝执行框架正文首行「### 执行框架 BEGIN」）、派出的子代理系统提示词里默认没有它（`skillInjectSubagent` 默认关；打开后子代理也有，不需重启，判据见 `skill-inject/testing-guide.md` 的 M 系列） |
 | `ptc-parallel/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-6 / 4c-12 / 4c-13；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；子代理的 scope 同样会被判定） | `cd ptc-parallel && node --test test`；再在新 PTC 会话里核对系统提示词出现「## PTC 并行执行（一次 run_code 里多做）」段、派出的子代理系统提示词里**也有**这一段（判据见 `ptc-parallel/testing-guide.md` 的 M 系列） |
@@ -67,7 +67,7 @@ node tools/gen-preset-bundle.mjs
 | `@deepseek-ai/dsh-*`（`dsh-subagent` / `dsh-tool-subagent` / `dsh-compaction-basic` …） | `node -p "require('<该 profile 的 node_modules>/@deepseek-ai/dsh-*/package.json').version"` | 与上面同一个值 | 正文只写契约名（如 `toolFilter.allow`、`restrict()`、`auto`），要写版本时写"同 `@deepseek-ai/dsh` 的解析结果" |
 
 - **ref 的派生规则**：上游 tag 名 = `dsh-v` + `dsh --version` 的值（**不是** `v<版本>` —— 形状实测全是 `dsh-v*`）。升级后按解析命令重取，不要手抄。
-- **无仓库可引的本机插件**（`dsh-plugin-save-token`、`billion-context`）：只引契约制品或版本号，例如 `dsh-plugin-save-token` 的 `package.json` 里 `dsh.bundle.patch = ./cordis.patch.yml`、`billion-context` 注册的全局工具名 `compress` / `acp_status`。
+- **无仓库可引的本机插件**（`dsh-plugin-save-token`、`billion-context`、`dsh-compaction-weave`）：只引契约制品或版本号，例如 `dsh-plugin-save-token` 的 `package.json` 里 `dsh.bundle.patch = ./cordis.patch.yml`、`billion-context` 注册的全局工具名 `compress` / `acp_status`、`dsh-compaction-weave` 注册的 `context_compact` / `history_list` / `history_search` / `history_read`（替换官方压缩引擎的那一组，见 `tools/flavors.mjs`）。
 - 包名会随 dsh 升级**改名**，所以每次升级后按本表重核一遍 composition 里的包名 —— 改名会让整份 preset 变成 `broken` 而不可用。
 
 ## Quality Gates
@@ -75,7 +75,7 @@ node tools/gen-preset-bundle.mjs
 | 检查项 | 载体 | 期望结果 |
 |---|---|---|
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
-| 四种味道的生成物都注入正确 | 机检：四条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（完整四条见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须跑**） | 四条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
+| 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |
 | 通知子插件 | 机检：`cd notify && node --test test` | 全绿（零依赖，不弹窗） |

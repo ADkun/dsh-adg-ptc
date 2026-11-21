@@ -11,15 +11,16 @@
 // 子代理的能力面由 `delegate` 在委派时现定，preset 里没有静态 `toolFilter.allow` 可注入 —— 所以
 // 判据是"那段说明在不在、名字全不全"，与任何按行枚举的名单无关（旧形态的逐行 allow 已不存在）。
 //
-// 味道（flavor）= 生成时带了哪些注入组，四种：`plain` / `bili` / `save-token` / `bili+save-token`。
+// 味道（flavor）= 生成时带了哪些注入组：`plain` 是空集，其余键由组表推导（现役三组 = 八种；
+// 全部合法键用 `node tools/resolve-flavor.mjs --list` 看，别在这里枚举）。
 // 组表、工具名、目录名都在 tools/flavors.mjs（单一事实来源）—— 本脚本不另抄一份清单，抄了就会漂，
 // 而漂的后果正是本机制最初要修的缺陷："子代理收到'去调它'的提示却没有工具"。
 //
 // 用法：
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> plain              # 断言：一个注入名都没有，且 compaction-basic 没有 config.auto
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili               # 断言：bili 四个名字全有，且 compaction-basic 是 config.auto: false
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> save-token         # 断言：save_token_expand 全有，且没有 config.auto
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili+save-token    # 两组的并集
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> plain                        # 一个注入名都没有，且 compaction-basic 没有 config.auto
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili                         # bili 四个名字全有，且 compaction-basic 是 config.auto: false
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> weave                        # context_compact / history_* 全有，且没有 config.auto
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili+save-token+weave        # 三组的并集
 // 退出码：0 通过 / 1 不通过 / 2 用法或文件错误。零依赖（按行扫，不解析 YAML）。
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -104,8 +105,9 @@ if (groups.length > 0) {
 // 所以生成物里要再写一遍）。值必须恰好是 `false`：
 //   - 要求关的组在（bili）：`auto: false` 在 ⇒ 关掉自动压缩与溢出恢复（手动 /compact 仍可用）；
 //                缺这个键 ⇒ 子代理一边被 bili 的 nudge 催着压缩，一边 dsh 还在自己折叠同一段历史。
-//   - 不含该组（plain / save-token）：绝对不能有 ⇒ 那两种 profile 里，dsh 自带的自动压缩是**唯一**
-//                的压缩手段，关掉等于让上下文无限增长（这正是"多种味道"必须分开断言的原因）。
+//   - 不含 bili 的味道（plain / save-token / weave / save-token+weave）：绝对不能有 ⇒ 这些 profile 里，
+//                dsh 自带的（或 weave 替换后的）自动压缩是**唯一**的压缩手段，关掉等于让上下文无限增长
+//                （这正是"多种味道"必须分开断言的原因）。
 // 缩进同样自探测：源文件/生成物里这一行的列数不同，写死就是假绿。
 const compRe = /^(\s*)- id: compaction-basic\s*$/
 let compIndex = -1

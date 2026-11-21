@@ -12,23 +12,22 @@
 # 静态自检（逐行文本扫描，不是 YAML 解析器）：exit 0 通过 / 1 有 ERROR / 2 读不到目标文件
 node tools/check-preset.mjs
 
-# 生成 bundle（产物落在被 .gitignore 排除的 bundle/ 下；install.* 每次按探测结果重跑）
-node tools/gen-preset-bundle.mjs                                     # plain
-node tools/gen-preset-bundle.mjs --with-billion-context              # bili：注入上下文工具 + compaction-basic.auto=false
-node tools/gen-preset-bundle.mjs --with-save-token                   # save-token：注入 save_token_expand
-node tools/gen-preset-bundle.mjs --with-billion-context --with-save-token   # bili+save-token
+# 味道清单（味道键 / 稳定目录名 / 生成旗标）只有一份，在 tools/flavors.mjs：--list 逐行打印全部味道
+node tools/resolve-flavor.mjs --list
 
-# 产物自检（check-preset 看的是源文件，产物是它的盲区）：四种味道都要跑，判据 exit 0
-node tools/gen-preset-bundle.mjs bundle/adg-plain && node tools/check-bundle-flavor.mjs bundle/adg-plain/cordis.patch.yml plain
-node tools/gen-preset-bundle.mjs --with-billion-context bundle/adg-bili && node tools/check-bundle-flavor.mjs bundle/adg-bili/cordis.patch.yml bili
-node tools/gen-preset-bundle.mjs --with-save-token bundle/adg-save-token && node tools/check-bundle-flavor.mjs bundle/adg-save-token/cordis.patch.yml save-token
-node tools/gen-preset-bundle.mjs --with-billion-context --with-save-token bundle/adg-bili-save-token && node tools/check-bundle-flavor.mjs bundle/adg-bili-save-token/cordis.patch.yml bili+save-token
-# 味道键必须写 `bili+save-token`（写成 `bili-save-token` 会 exit 2「未知的味道键」；稳定目录名才是 …-bili-save-token）
+# 生成 bundle + 产物自检（产物是 check-preset 的盲区；判据 exit 0）。按 --list 的每一行跑一遍：
+node tools/resolve-flavor.mjs --list | while IFS="$(printf '\t')" read -r key dir flags; do
+  out="bundle/adg-$(printf '%s' "$key" | tr '+' '-')"
+  node tools/gen-preset-bundle.mjs $out $flags && node tools/check-bundle-flavor.mjs "$out/cordis.patch.yml" "$key"
+done
+# 单跑一种：node tools/gen-preset-bundle.mjs --with-billion-context --with-compaction-weave bundle/adg-bili-weave
+# 味道键的记号按固定顺序用 + 连（bili / save-token / weave），写错会 exit 2「未知的味道键」
 
 # 探测与味道映射（别在别处重写这份判定；味道键 / 稳定目录名 / 注入清单只有一份，在 tools/flavors.mjs）
 node tools/has-bundle.mjs ~/.dsh/profiles web               # 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）；正常输出 exit 0，**用法错**（参数不成对等）才 exit 2
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-plugin-save-token
-node tools/resolve-flavor.mjs --billion-context --save-token                 # → `<味道键>\t<稳定目录名>\t<gen 旗标>`
+node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-compaction-weave
+node tools/resolve-flavor.mjs --billion-context --save-token --compaction-weave   # → `<味道键>\t<稳定目录名>\t<gen 旗标>`
 
 # 首装或重装（技能 + preset bundle + browser / desktop 工具链 + notify / delegate / settings / skill-inject 四枚子插件）
 sh install.sh                                                     # macOS / Linux
@@ -94,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
 | `preset/` 任何文件（含改委派能力 / 工具面映射） | 重跑生成 + 重装 bundle（`install.*` 会自动做），再**重启 dsh**，然后在**新对话**里选 Adg PTC 模式 | 按根 `README.md` 的「真实挂载验证」一节做一次**真实挂载**；静态自检证明不了挂载 |
-| 只切换注入组 / 味道（同一份源文件分四种味道、四个稳定落点） | 重新生成 + 重装 bundle + 重启 dsh + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言）；再在新会话里用 `delegate` 派一个子代理，让它报工具目录里看得见注入的那几个名字 |
+| 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + 重启 dsh + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言）；再在新会话里用 `delegate` 派一个子代理，让它报工具目录里看得见注入的那几个名字 |
 | composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级改名，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 
 其余各类（`notify/` / `delegate/` / `settings/` / `skill-inject/` / `ptc-parallel/` / `turn-bookmarks/` / `browser/` / `desktop/` / 本仓库任何 `.md`）的生效口径与复核指针见根 `AGENTS.md` 的「生效方式」表与各自模块 `AGENTS.md` 的对应节 —— 此处不另抄。`@deepseek-ai/*` 包名那行留在本表里，因为本文件「红线」#15 指的就是它。

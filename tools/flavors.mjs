@@ -13,11 +13,13 @@
 //   要它每次委派都把那几个全局层工具名一并写进 `tools`，没装就不写。生成物按"味道"分目录落地，
 //   安装脚本逐 profile 探测后挑选对应目录，绝不把一份产物将就所有 profile。
 //
-// 味道（flavor）：一个 profile 需要的"注入组集合"。键按 GROUP_ORDER 固定顺序拼：
-//   []                              → `plain`        目录 `dsh-adg-ptc`
-//   ['billion-context']             → `bili`         目录 `dsh-adg-ptc-bili`
-//   ['save-token']                  → `save-token`   目录 `dsh-adg-ptc-save-token`
-//   ['billion-context','save-token']→ `bili+save-token` 目录 `dsh-adg-ptc-bili-save-token`
+// 味道（flavor）：一个 profile 需要的"注入组集合"。键按 GROUP_ORDER 固定顺序把各组的
+// flavorToken 用 `+` 连起来（空集 = `plain`），所以三种组一共八种味道：
+//   []                                    → `plain`      目录 `dsh-adg-ptc`
+//   ['billion-context']                   → `bili`       目录 `dsh-adg-ptc-bili`
+//   ['save-token']                        → `save-token` 目录 `dsh-adg-ptc-save-token`
+//   ['compaction-weave']                  → `weave`      目录 `dsh-adg-ptc-weave`
+//   …（其余为上述的组合）；**全部键不要手抄**，用 `node tools/resolve-flavor.mjs --list` 现取。
 //
 // 为什么不能"一份生成物兼容所有 profile"：`delegate` 的 `tools` 是真白名单 —— 调度者按那段说明
 // 写进委派的每个名字在那次会话里都得已注册；`delegate` 会把没注册的名字剔掉并逐条写进 `tools_note`
@@ -76,10 +78,32 @@ export const INJECTION_GROUPS = Object.freeze({
       '# 要不要把 pruner 行 disabled 是**宿主 profile 自己**的决定。',
     ]),
   }),
+  'compaction-weave': Object.freeze({
+    flag: '--with-compaction-weave',
+    package: 'dsh-compaction-weave',
+    // 四个都取：weave 用自己的引擎替换掉 dsh 带的那份压缩（profile 层与本 preset 的 realm 层都会
+    // 被它改名接管），压缩回执 / 归档提示的正文直接点名这几个名字。
+    // 注：`context_compact` 只在 weave 的 `proactiveEnabled` 没被显式关掉时注册；关掉时 delegate
+    // 会把它逐条写进 `tools_note`（不致命，子代理仍拿得到 history 三个检索工具）。
+    tools: Object.freeze(['context_compact', 'history_list', 'history_search', 'history_read']),
+    notInjected: Object.freeze([]),
+    autoCompactionOff: false,
+    flavorToken: 'weave',
+    sourceReason: 'compaction-weave 的压缩请求与历史回查工具，只在挂了该 bundle 的 profile 里存在',
+    missingHint:
+      '装了该 bundle 的 profile 要用 --with-compaction-weave 重新生成，否则调度者不知道要把 context_compact / history_list / history_search / history_read 一并写进委派，子代理就只能在压缩摘要上猜原文（回执与归档提示都直接点名这几个工具）。',
+    artifactNotes: Object.freeze([
+      '# 为什么这四个也要写进那段说明：compaction-weave 替换掉 dsh 自带的压缩引擎后注册',
+      '# context_compact，并在压缩回执 / 归档提示里直接点名 history_list / history_search / history_read；',
+      '# 子代理手上没有这些名字，就只剩摘要可读，回不到逐字原文。',
+      '# 它与 bili / save-token 的两段说明互不影响：本组**不**要求关 compaction-basic 的 auto ——',
+      '# weave 自己就是替换后的那个引擎（关掉自动压缩等于只剩手动 /compact）。',
+    ]),
+  }),
 })
 
 /** 味道键里的固定顺序：决定说明里名字的次序，必须可复现（不要依赖 Object.keys 的顺序）。 */
-export const GROUP_ORDER = Object.freeze(['billion-context', 'save-token'])
+export const GROUP_ORDER = Object.freeze(['billion-context', 'save-token', 'compaction-weave'])
 
 /** 没挂任何注入组时的味道键。 */
 export const PLAIN_FLAVOR = 'plain'

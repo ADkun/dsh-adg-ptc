@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 # 安装 Adg PTC 模式 preset + 配套技能到本机 dsh 用户根。
-# 用法： sh install.sh [--billion-context=auto|on|off] [--save-token=auto|on|off] [profile ...]
-#        不带 profile 参数 = 所有能装 preset 的 profile；两个开关默认 auto（也可以用环境变量
-#        ADG_BILLION_CONTEXT / ADG_SAVE_TOKEN 给默认值）。
+# 用法： sh install.sh [--billion-context=auto|on|off] [--save-token=auto|on|off] [--compaction-weave=auto|on|off] [profile ...]
+#        不带 profile 参数 = 所有能装 preset 的 profile；三个开关默认 auto（也可以用环境变量
+#        ADG_BILLION_CONTEXT / ADG_SAVE_TOKEN / ADG_COMPACTION_WEAVE 给默认值）。
 #
 # preset 现在的形状是一个 bundle：包清单声明 dsh.bundle.patch，patch 里 insert 一行
 # @deepseek-ai/dsh-agent-preset 声明（id/name/description/order/plugins）。
@@ -10,15 +10,16 @@
 # 装出来的东西没有任何组件会去读。本脚本：生成 bundle → 放到 $DSH_HOME/bundles/ →
 # 装进目标 profile 的 node_modules 并写进该 profile 的 dsh.profile.bundles。
 #
-# preset 的生成物有**四种味道**（两个注入组的四种组合），每种占一个稳定目录 ——
+# preset 的生成物有**八种味道**（三个注入组的所有组合），每种占一个稳定目录 ——
 #   $DSH_HOME/bundles/dsh-adg-ptc                 plain（gen 不带旗标）
-#   $DSH_HOME/bundles/dsh-adg-ptc-bili            bili（调度 persona 里带 bili 的四个上下文工具）
+#   $DSH_HOME/bundles/dsh-adg-ptc-bili            bili（调度 persona 里带 compress 那四个）
 #   $DSH_HOME/bundles/dsh-adg-ptc-save-token      save-token（带 save_token_expand）
-#   $DSH_HOME/bundles/dsh-adg-ptc-bili-save-token 两组都带
-# 四种的**包名都是 dsh-adg-ptc**，所以 profile 的 dsh.profile.bundles 那一行四种味道通用，
+#   $DSH_HOME/bundles/dsh-adg-ptc-weave           compaction-weave（带 context_compact / history_*）
+#   …（其余是上述三组的组合，例如 …-bili-save-token-weave）
+# 八种味道的**包名都是 dsh-adg-ptc**，所以 profile 的 dsh.profile.bundles 那一行八种味道通用，
 # 差别只在它 node_modules 里的那个 link 指向哪一个目录。每个 profile 按**自己的**探测结果选，
-# 于是混装（一个 profile 挂 bili、另一个没挂）也能各拿对的形状。味道键、稳定目录名与 gen 旗标都在
-# 第 0 / 3 节问 `node tools/resolve-flavor.mjs`（拼法只写在 tools/flavors.mjs，本脚本不重拼）。
+# 于是混装（一个 profile 挂 bili、另一个没挂）也能各拿对的形状。味道表不在本脚本里手抄：第 0 节按组
+# 探测、第 3 节让 `node tools/resolve-flavor.mjs --list` 把"全部味道 / 稳定目录名 / gen 旗标"一次给齐。
 # **不要再退回"生成物全机共用一份 + 每个目标 profile 都挂着才注入"那套口径**：那种做法在混装机器上
 # 必然给挂着 bili 的那个 profile 装 plain —— 子代理收到 bili 的压缩指令却没有工具可调（本机复现过：
 # web 挂 bili、desktop 没挂 ⇒ auto 选中 plain ⇒ web 的子代理报 `unknown tool compress`）。
@@ -27,7 +28,7 @@ set -eu
 root="${DSH_HOME:-$HOME/.dsh}"
 here="$(cd "$(dirname "$0")" && pwd)"
 bundle_name='dsh-adg-ptc'
-# 四个稳定落点（包名都是 $bundle_name，见文件头）：名字不在本脚本里拼 —— 第 3 节问
+# 各味道的稳定落点（包名都是 $bundle_name，见文件头）：名字不在本脚本里拼 —— 第 3 节问
 # `node tools/resolve-flavor.mjs` 拿（拼法只写在 tools/flavors.mjs）。每个 profile 只 link 其中一个。
 
 # 先把 DSH_HOME 归一成绝对路径：稳定落点、探测与生成日志都按绝对路径用。
@@ -48,18 +49,20 @@ esac
 # 因为 agent-preset-registry（agentPresets 服务）正是这个 bundle 声明的（实测：dsh-base 和
 # dsh-headless 都不声明它）。往缺 registry 的 profile 里塞声明行会让该 profile 启动失败。
 #
-# 注入组探测（bili / save-token 两组各探一次，与 install.ps1 同一份实现 tools/has-bundle.mjs）：
+# 注入组探测（bili / save-token / compaction-weave 三组各探一次，与 install.ps1 同一份实现 tools/has-bundle.mjs）：
 #   口径是"**先探测该环境下是否装有对应插件；装了才注入它的工具名**"（这正是 auto 的语义）。
-#      每个 profile 链接**自己该拿的**那份味道的生成物（四个稳定目录，见文件头）：装着 bili 的拿带 bili
-#      那一组的味道（调度 persona 里多一段"委派时要带上那四个上下文工具"的说明）、装着 save-token 的拿带
-#      save_token_expand 的那一组；两组都装 / 都不装各有一种味道。不注入 = 子代理收到该插件的指令或
-#      `[save-token #id] … Call the save_token_expand tool` 通知却没工具可调；给没装的 profile 注入 =
-#      每一次委派抛 names unknown global tool —— 所以每种组合必须分开装，不能"宁可少给"一刀切。
-#      `--billion-context=on|off` / `--save-token=on|off` 是整体覆盖。
+#      每个 profile 链接**自己该拿的**那份味道的生成物（八种味道、各一个稳定目录，见文件头）：装着哪组
+#      就注入哪组的名字。不注入 = 子代理收到该插件的指令或 `[save-token #id] … Call the
+#      save_token_expand tool` / weave 的 history_* 提示却没工具可调；给没装的 profile 注入 = 调度者照
+#      说明点名时被 delegate 逐条剔掉（tools_note 里点明）—— 所以每种组合必须分开装，不能"宁可少给"
+#      一刀切。`--billion-context=on|off` / `--save-token=on|off` / `--compaction-weave=on|off` 是整体覆盖。
 # 覆盖：--billion-context=auto|on|off，或环境变量 ADG_BILLION_CONTEXT（默认 auto）；
-#       --save-token=auto|on|off，或环境变量 ADG_SAVE_TOKEN（默认 auto）。两者完全并列、语义相同。
+#       --save-token=auto|on|off，或环境变量 ADG_SAVE_TOKEN（默认 auto）；
+#       --compaction-weave=auto|on|off，或环境变量 ADG_COMPACTION_WEAVE（默认 auto）。三者完全并列、
+#       语义相同，且彼此独立：各探各的、各注入各的。
 billion_context_mode="${ADG_BILLION_CONTEXT:-auto}"
 save_token_mode="${ADG_SAVE_TOKEN:-auto}"
+compaction_weave_mode="${ADG_COMPACTION_WEAVE:-auto}"
 positional=""
 has_positional=0
 for arg in "$@"; do
@@ -72,6 +75,11 @@ for arg in "$@"; do
     --save-token=*) save_token_mode="${arg#--save-token=}" ;;
     --save-token)
       echo "--save-token 需要值：--save-token=auto|on|off" >&2
+      exit 1
+      ;;
+    --compaction-weave=*) compaction_weave_mode="${arg#--compaction-weave=}" ;;
+    --compaction-weave)
+      echo "--compaction-weave 需要值：--compaction-weave=auto|on|off" >&2
       exit 1
       ;;
     *)
@@ -91,6 +99,13 @@ case "$save_token_mode" in
   auto | on | off) ;;
   *)
     echo "save-token 模式只认 auto|on|off，给的是：$save_token_mode" >&2
+    exit 1
+    ;;
+esac
+case "$compaction_weave_mode" in
+  auto | on | off) ;;
+  *)
+    echo "compaction-weave 模式只认 auto|on|off，给的是：$compaction_weave_mode" >&2
     exit 1
     ;;
 esac
@@ -119,15 +134,17 @@ if [ -z "$profiles" ]; then
   exit 1
 fi
 
-# ── 0. 注入组探测（billion-context / save-token；两组各探一次，共用 tools/has-bundle.mjs）────
+# ── 0. 注入组探测（billion-context / save-token / compaction-weave；三组各探一次，共用 tools/has-bundle.mjs）────
 # 口径：**先探测该环境下是否装有对应插件；装了才注入它的工具名**（这正是 auto 的语义）。
 # 每组两张名单：
-#   bili_on / save_token_on  = 装着该组的 profile —— 它拿含该组的生成物
+#   bili_on / save_token_on / weave_on = 装着该组的 profile —— 它拿含该组的生成物
 #   *_off                    = 没装的 profile —— 它拿不含该组的生成物
 # shellcheck disable=SC2086
 bili_map="$(node "$here/tools/has-bundle.mjs" "$root/profiles" $profiles)"
 # shellcheck disable=SC2086
 save_token_map="$(node "$here/tools/has-bundle.mjs" "$root/profiles" $profiles --package=dsh-plugin-save-token)"
+# shellcheck disable=SC2086
+compaction_weave_map="$(node "$here/tools/has-bundle.mjs" "$root/profiles" $profiles --package=dsh-compaction-weave)"
 tab="$(printf '\t')"
 bili_on=""
 bili_off=""
@@ -145,12 +162,23 @@ while IFS="$tab" read -r st_name st_flag; do
 done <<EOF
 $save_token_map
 EOF
+weave_on=""
+weave_off=""
+while IFS="$tab" read -r wv_name wv_flag; do
+  [ -n "$wv_name" ] || continue
+  if [ "$wv_flag" = "1" ]; then weave_on="$weave_on $wv_name"; else weave_off="$weave_off $wv_name"; fi
+done <<EOF
+$compaction_weave_map
+EOF
 # has_bili / has_save_token <profile> → 打印 0/1（auto 判定与覆盖提醒都问它）
 has_bili() {
   printf '%s\n' "$bili_map" | awk -F'\t' -v want="$1" '$1 == want { print $2 }'
 }
 has_save_token() {
   printf '%s\n' "$save_token_map" | awk -F'\t' -v want="$1" '$1 == want { print $2 }'
+}
+has_compaction_weave() {
+  printf '%s\n' "$compaction_weave_map" | awk -F'\t' -v want="$1" '$1 == want { print $2 }'
 }
 # 每组按 auto/on/off 解析：auto = 这个 profile 自己的探测值；on / off 强制。
 want_bili_of() {
@@ -167,6 +195,13 @@ want_save_token_of() {
     *) if [ "$(has_save_token "$1")" = "1" ]; then echo 1; else echo 0; fi ;;
   esac
 }
+want_compaction_weave_of() {
+  case "$compaction_weave_mode" in
+    on) echo 1 ;;
+    off) echo 0 ;;
+    *) if [ "$(has_compaction_weave "$1")" = "1" ]; then echo 1; else echo 0; fi ;;
+  esac
+}
 # 每个目标 profile 的三列解析结果（每个 profile 只起一次 node），一行一个：
 #   `<profile>\t<味道键>\t<稳定目录名>\t<gen 旗标>`；三列都由 tools/resolve-flavor.mjs 给
 #   （拼法只写在 tools/flavors.mjs，本脚本不重拼）。它只做映射、**不做探测**。
@@ -175,6 +210,7 @@ for name in $profiles; do
   group_flags=""
   if [ "$(want_bili_of "$name")" = "1" ]; then group_flags="$group_flags --billion-context"; fi
   if [ "$(want_save_token_of "$name")" = "1" ]; then group_flags="$group_flags --save-token"; fi
+  if [ "$(want_compaction_weave_of "$name")" = "1" ]; then group_flags="$group_flags --compaction-weave"; fi
   # shellcheck disable=SC2086
   resolved="$(node "$here/tools/resolve-flavor.mjs" $group_flags)"
   # 行用 printf 的格式串拼：`$(printf '\n')` 会被命令替换吞掉末尾的换行（值变成空串），几行就会挤成一行，
@@ -188,6 +224,8 @@ bili_wanted_profiles=""
 bili_unwanted_profiles=""
 save_token_wanted_profiles=""
 save_token_unwanted_profiles=""
+weave_wanted_profiles=""
+weave_unwanted_profiles=""
 for name in $profiles; do
   if [ "$(want_bili_of "$name")" = "1" ]; then
     bili_wanted_profiles="$bili_wanted_profiles $name"
@@ -199,18 +237,40 @@ for name in $profiles; do
   else
     save_token_unwanted_profiles="$save_token_unwanted_profiles $name"
   fi
+  if [ "$(want_compaction_weave_of "$name")" = "1" ]; then
+    weave_wanted_profiles="$weave_wanted_profiles $name"
+  else
+    weave_unwanted_profiles="$weave_unwanted_profiles $name"
+  fi
 done
 echo "billion-context 探测：$([ -n "$bili_on" ] && echo "已挂载 [${bili_on# }]" || echo "没有任何目标 profile 挂载") / 未挂载 $([ -n "$bili_off" ] && echo "[${bili_off# }]" || echo "无")"
 echo "save-token 探测：$([ -n "$save_token_on" ] && echo "已挂载 [${save_token_on# }]" || echo "没有任何目标 profile 挂载") / 未挂载 $([ -n "$save_token_off" ] && echo "[${save_token_off# }]" || echo "无")"
+echo "compaction-weave 探测：$([ -n "$weave_on" ] && echo "已挂载 [${weave_on# }]" || echo "没有任何目标 profile 挂载") / 未挂载 $([ -n "$weave_off" ] && echo "[${weave_off# }]" || echo "无")"
+# 味道键 → 一句人读的说明：按 + 切分后逐组取标签。**不手抄味道表** —— 组标签只跟"哪一组"有关，
+# 与味道键怎么组合无关，所以加入注入组时这里只多一行 case。
+group_label() {
+  case "$1" in
+    bili) printf 'bili 的四个上下文工具' ;;
+    save-token) printf 'save-token 的 save_token_expand' ;;
+    weave) printf 'compaction-weave 的 context_compact + history_*' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+flavor_note_of() {
+  if [ "$1" = "plain" ]; then printf '不带任何注入的上下文工具'; return 0; fi
+  note=""
+  old_ifs="$IFS"
+  IFS='+'
+  for token in $1; do
+    label="$(group_label "$token")"
+    note="${note:+$note + }$label"
+  done
+  IFS="$old_ifs"
+  printf '调度 persona 里带 %s' "$note"
+}
 for name in $profiles; do
   flavor="$(flavor_of "$name")"
-  case "$flavor" in
-    plain) flavor_note="不带任何注入的上下文工具" ;;
-    bili) flavor_note="调度 persona 里带 bili 的四个上下文工具说明" ;;
-    save-token) flavor_note="调度 persona 里带 save-token 的 save_token_expand 说明" ;;
-    bili+save-token) flavor_note="调度 persona 里带 bili 的四个上下文工具 + save-token 的 save_token_expand 说明" ;;
-    *) flavor_note="" ;;
-  esac
+  flavor_note="$(flavor_note_of "$flavor")"
   echo "  味道 -> $name : $flavor（$flavor_note）"
 done
 # 覆盖开关与探测结果对不上时必须明说：判断错的那一方不是少个能力就是每次委派都挂（红线 7）。
@@ -231,13 +291,21 @@ done
 for name in $save_token_unwanted_profiles; do
   if [ "$(has_save_token "$name")" = "1" ]; then save_token_forced_off_of_on="$save_token_forced_off_of_on $name"; fi
 done
+weave_forced_onto_off=""
+weave_forced_off_of_on=""
+for name in $weave_wanted_profiles; do
+  if [ "$(has_compaction_weave "$name")" != "1" ]; then weave_forced_onto_off="$weave_forced_onto_off $name"; fi
+done
+for name in $weave_unwanted_profiles; do
+  if [ "$(has_compaction_weave "$name")" = "1" ]; then weave_forced_off_of_on="$weave_forced_off_of_on $name"; fi
+done
 if [ "$billion_context_mode" = "on" ] && [ -z "$bili_wanted_profiles" ]; then
   echo "  注意：--billion-context=on 但按名单没有任何 profile 挂着 billion-context —— 仍按 on 装带 bili 那一组的味道，" >&2
-  echo "    请确认这些 profile 之后会装上 billion-context（否则调度者把那四个名字写进委派时一个都不生效 —— delegate 会逐条写进 tools_note）。" >&2
+  echo "    请确认这些 profile 之后会装上 billion-context（否则调度者照说明把那四个名字写进委派时，delegate 会逐条写进 tools_note 的「忽略」清单）。" >&2
 fi
 if [ -n "$bili_forced_onto_off" ]; then
   echo "  注意：--billion-context=on 强制注入，但这些目标 profile 没挂 bili：${bili_forced_onto_off# } ——" >&2
-  echo "    它们每一次委派都会抛 names unknown global tool \"compress\"（要么装上 bili，要么改回 auto）。" >&2
+  echo "    那四个名字会一直出现在 tools_note 的「忽略」清单里（要么装上 bili，要么改回 auto）。" >&2
 fi
 if [ -n "$bili_forced_off_of_on" ]; then
   echo "  注意：--billion-context=off 强制不注入，但这些目标 profile 挂着 bili：${bili_forced_off_of_on# } ——" >&2
@@ -249,7 +317,19 @@ if [ "$save_token_mode" = "on" ] && [ -z "$save_token_wanted_profiles" ]; then
 fi
 if [ -n "$save_token_forced_onto_off" ]; then
   echo "  注意：--save-token=on 强制注入，但这些目标 profile 没装 dsh-plugin-save-token：${save_token_forced_onto_off# } ——" >&2
-  echo "    它们每一次委派都会抛 names unknown global tool \"save_token_expand\"（要么给它们装上那个插件，要么改回 auto）。" >&2
+  echo "    save_token_expand 会一直出现在 tools_note 的「忽略」清单里（要么给它们装上那个插件，要么改回 auto）。" >&2
+fi
+if [ "$compaction_weave_mode" = "on" ] && [ -z "$weave_wanted_profiles" ]; then
+  echo "  注意：--compaction-weave=on 但按名单没有任何 profile 装着 dsh-compaction-weave —— 仍按 on 装带 weave 那一组的味道，" >&2
+  echo "    请确认这些 profile 之后会装上 dsh-compaction-weave（否则调度者照说明点名那四个名字时会被剔掉）。" >&2
+fi
+if [ -n "$weave_forced_onto_off" ]; then
+  echo "  注意：--compaction-weave=on 强制注入，但这些目标 profile 没装 dsh-compaction-weave：${weave_forced_onto_off# } ——" >&2
+  echo "    context_compact / history_* 会一直出现在 tools_note 的「忽略」清单里（要么给它们装上那个插件，要么改回 auto）。" >&2
+fi
+if [ -n "$weave_forced_off_of_on" ]; then
+  echo "  注意：--compaction-weave=off 强制不注入，但这些目标 profile 装着 dsh-compaction-weave：${weave_forced_off_of_on# } ——" >&2
+  echo "    它们的子代理会收到压缩回执与归档提示里点名的 history_* 却没有工具可查（改回 auto 才会按 profile 选味道）。" >&2
 fi
 if [ -n "$save_token_forced_off_of_on" ]; then
   echo "  注意：--save-token=off 强制不注入，但这些目标 profile 装着 dsh-plugin-save-token：${save_token_forced_off_of_on# } ——" >&2
@@ -479,33 +559,24 @@ else
   fi
 fi
 
-# ── 3. preset bundle：四种味道全部生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
+# ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # 源文件永远只有 preset/preset.yml + preset/agent.cordis.yml；bundle/adg-*/ 是构建产物
 # （在 .gitignore 里），每次安装都重新生成，所以没有人需要手改 patch。
 # 各注入组的工具名只进生成物、不进源文件：源文件得对没装那些插件的人也成立（见 gen 脚本的 --with-* 说明）。
-# **四份都无条件生成**：省掉"这一跑要不要重建那一份"的判断，稳定目录里的形状永远等于它该有的形状。
-# 表里只写"味道键 + 输出目录 + 它含哪几组"；输出目录按"味道键里的 + 换成 -"，
-# **稳定目录名与 gen 旗标都问 tools/resolve-flavor.mjs**（拼法只写在 tools/flavors.mjs，本脚本不重拼），
-# 并当场核对它给的味道键与表里一致。
-# outDir 传绝对路径：gen 脚本用的是 process.cwd()，不能跟着"用户从哪个目录调用本脚本"漂。
-gen_flavors='plain bili save-token bili+save-token'
+# **每种味道都无条件生成**：省掉"这一跑要不要重建那一份"的判断，稳定目录里的形状永远等于它该有的形状。
+# 味道表**不在本脚本里手抄**：`node tools/resolve-flavor.mjs --list` 一次给出全部味道的
+# "味道键 / 稳定目录名 / gen 旗标"（拼法只写在 tools/flavors.mjs），以后再加入注入组不用改这里。
+# 输出目录按"味道键里的 + 换成 -"；outDir 传绝对路径：gen 脚本用的是 process.cwd()，
+# 不能跟着"用户从哪个目录调用本脚本"漂。
+flavor_list="$(node "$here/tools/resolve-flavor.mjs" --list)"
+if [ -z "$flavor_list" ]; then
+  echo "tools/resolve-flavor.mjs --list 什么也没给出（味道表在 tools/flavors.mjs）" >&2
+  exit 1
+fi
+gen_flavors=""
 bundle_dest_table=""
-for gen_flavor in $gen_flavors; do
-  case "$gen_flavor" in
-    plain) gen_groups="" ;;
-    bili) gen_groups="--billion-context" ;;
-    save-token) gen_groups="--save-token" ;;
-    bili+save-token) gen_groups="--billion-context --save-token" ;;
-  esac
-  # shellcheck disable=SC2086
-  gen_resolved="$(node "$here/tools/resolve-flavor.mjs" $gen_groups)"
-  gen_key="$(printf '%s' "$gen_resolved" | cut -f1)"
-  gen_dir_name="$(printf '%s' "$gen_resolved" | cut -f2)"
-  gen_flags="$(printf '%s' "$gen_resolved" | cut -f3)"
-  if [ "$gen_key" != "$gen_flavor" ]; then
-    echo "味道键对不上：本脚本表里是 $gen_flavor，tools/resolve-flavor.mjs 给的是 $gen_key" >&2
-    exit 1
-  fi
+while IFS="$tab" read -r gen_flavor gen_dir_name gen_flags; do
+  [ -n "$gen_flavor" ] || continue
   gen_out="$here/bundle/adg-$(printf '%s' "$gen_flavor" | tr '+' '-')"
   # shellcheck disable=SC2086
   node "$here/tools/gen-preset-bundle.mjs" $gen_flags "$gen_out"
@@ -515,16 +586,19 @@ for gen_flavor in $gen_flavors; do
   mkdir -p "$gen_dest"
   cp "$gen_out/cordis.patch.yml" "$gen_dest/cordis.patch.yml"
   cp "$gen_out/package.json" "$gen_dest/package.json"
+  gen_flavors="$gen_flavors $gen_flavor"
   # 同上：换行由 printf 的格式串给，别用 `$(printf '\n')`（命令替换会把末尾换行吞掉，几行挤成一行）。
   bundle_dest_table="$(printf '%s\n%s\t%s' "$bundle_dest_table" "$gen_flavor" "$gen_dest")"
-done
-# 四种味道的 package.json 必须**逐字节相同、包名都叫 $bundle_name**（profile 的 dsh.profile.bundles
-# 那一行四种味道通用，差别只在 link 指向哪个目录），所以拷完当场验一遍。
+done <<EOF
+$flavor_list
+EOF
+# 每种味道的 package.json 必须**逐字节相同、包名都叫 $bundle_name**（profile 的 dsh.profile.bundles
+# 那一行各味道通用，差别只在 link 指向哪个目录），所以拷完当场验一遍。
 plain_dest="$(printf '%s\n' "$bundle_dest_table" | awk -F'\t' -v want='plain' '$1 == want { print $2 }')"
 for gen_flavor in $gen_flavors; do
   gen_dest="$(printf '%s\n' "$bundle_dest_table" | awk -F'\t' -v want="$gen_flavor" '$1 == want { print $2 }')"
   if ! cmp -s "$plain_dest/package.json" "$gen_dest/package.json"; then
-    echo "$gen_dest/package.json 与 plain 那一份不是逐字节相同 —— 四种味道的包名与清单必须一致，profile 的 dsh.profile.bundles 才能通用" >&2
+    echo "$gen_dest/package.json 与 plain 那一份不是逐字节相同 —— 各味道的包名与清单必须一致，profile 的 dsh.profile.bundles 才能通用" >&2
     exit 1
   fi
 done
@@ -550,7 +624,7 @@ for name in $profiles; do
   # 就想整目录重建，而文件被运行中的 dsh 占着（实测：os error 32 / ERR_PNPM_…_REMOVE_MODULES_DIR）。
   # 那要先关掉 dsh，重跑没用 —— 所以这里只报告，不中断后面的步骤。
   # 这个 profile 该拿哪一种味道的稳定目录（见上面第 0 节的 flavor_of / bundle_dir_of）。换味道也只在这一步发生：
-  # 同一个包名 link: 到另一个目录，profile 的 dsh.profile.bundles 一行都不用改（四种味道包名相同）。
+  # 同一个包名 link: 到另一个目录，profile 的 dsh.profile.bundles 一行都不用改（各味道包名相同）。
   flavor="$(flavor_of "$name")"
   want_bundle="$root/bundles/$(bundle_dir_of "$name")"
   pnpm_failed=0
@@ -579,9 +653,9 @@ for name in $profiles; do
     echo "  profile -> $name : pnpm 那一步没成功，但 $bundle_name 已在 node_modules 里 —— 本次安装不受影响"
   fi
   # 4b-1. 断言**已经链接进去的那一份**的味道，正是这个 profile 该拿的味道。
-  # 判据不能是"包在不在"：四种味道的 package.json 逐字节相同、包名也一样，只有产物本体不同 ——
+  # 判据不能是"包在不在"：各味道的 package.json 逐字节相同、包名也一样，只有产物本体不同 ——
   # 所以让 tools/check-bundle-flavor.mjs 逐行验调度 persona 里那段注入说明与 compaction-basic 的 auto
-  # （四种味道各按自己的注入组断言：该有的全有、不该有的一个都不能出现）。
+  # （每种味道各按自己的注入组断言：该有的全有、不该有的一个都不能出现）。
   # 这一格是本缺陷的"静默失效"出口：味道换错时一切看起来都正常，只有调度 persona 少了那段说明（子代理的工具面就少那几个名字）。
   linked_patch="$profile_dir/node_modules/$bundle_name/cordis.patch.yml"
   flavor_ok=0
@@ -794,12 +868,9 @@ echo "已安装到 dsh 用户根：$root"
 echo "  skill   -> $skill_note"
 for gen_flavor in $gen_flavors; do
   gen_dest="$(printf '%s\n' "$bundle_dest_table" | awk -F'\t' -v want="$gen_flavor" '$1 == want { print $2 }')"
+  gen_note="$(flavor_note_of "$gen_flavor")"
   case "$gen_flavor" in
-    plain) gen_note="不带任何注入的上下文工具（源文件原样）" ;;
-    bili) gen_note="调度 persona 里带 bili 的四个上下文工具说明 + compaction-basic auto: false" ;;
-    save-token) gen_note="调度 persona 里带 save-token 的 save_token_expand 说明" ;;
-    bili+save-token) gen_note="上述两组的并集（bili 四个上下文工具 + save_token_expand + auto: false）" ;;
-    *) gen_note="" ;;
+    *bili*) gen_note="$gen_note + compaction-basic auto: false" ;;
   esac
   echo "  bundle  -> $gen_dest（$gen_flavor 味道：$gen_note；生成物来自 preset/preset.yml + preset/agent.cordis.yml）"
 done

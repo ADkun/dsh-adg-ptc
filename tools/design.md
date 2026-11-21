@@ -71,13 +71,13 @@ last_reviewed: 2026-10-05
 
 `tools/` 里除校验器与生成器外还有一份**组表**：`tools/flavors.mjs`。它回答四个问题，每题只有这一处答案。
 
-1. **有哪些注入组**：`INJECTION_GROUPS`，顺序由 `GROUP_ORDER = ['billion-context', 'save-token']` 固定（它同时决定那段说明里名字的次序）。一组 = 一个旗标（`--with-billion-context` / `--with-save-token`）+ 一个插件包名 + 该组注册在**全局层**的工具名 + 故意不注入的名字（`notInjected`）+ 是否顺手关掉 preset realm 里 `compaction-basic` 的 `auto`。
-2. **味道是"组的集合"，不是枚举**：`plain` = 空集；其余键按 `GROUP_ORDER` 把各组的 `flavorToken` 用 `+` 连起来（`bili` / `save-token` / `bili+save-token`）。`flavorKeys()` / `parseFlavorKey()` 都按组表算。**把味道写成枚举是这类机制最容易犯的错**：加第三个组时手写的枚举会漏掉半数组合，而组表推导一次就对。
+1. **有哪些注入组**：`INJECTION_GROUPS`，顺序由 `GROUP_ORDER = ['billion-context', 'save-token', 'compaction-weave']` 固定（它同时决定那段说明里名字的次序）。一组 = 一个旗标（`--with-billion-context` / `--with-save-token` / `--with-compaction-weave`）+ 一个插件包名 + 该组注册在**全局层**的工具名 + 故意不注入的名字（`notInjected`）+ 是否顺手关掉 preset realm 里 `compaction-basic` 的 `auto`（只有 bili 要求关；weave 自己就是替换后的压缩引擎，不关）。
+2. **味道是"组的集合"，不是枚举**：`plain` = 空集；其余键按 `GROUP_ORDER` 把各组的 `flavorToken` 用 `+` 连起来（三组 = 八种：`plain` / `bili` / `save-token` / `weave` / `bili+save-token` / `bili+weave` / `save-token+weave` / `bili+save-token+weave`）。`flavorKeys()` / `parseFlavorKey()` 都按组表算，`resolve-flavor.mjs --list` 把它们逐行打印给安装脚本用。**把味道写成枚举是这类机制最容易犯的错**：加第三个组时手写的枚举会漏掉半数组合，而组表推导一次就对。
 3. **稳定目录名是推导结果**：`dirNameFor(key)` —— 空集是 `DIR_PREFIX`（`dsh-adg-ptc`），否则 `dsh-adg-ptc-` + 各 token 以 `-` 连接（味道键里的 `+` 换成 `-`）。**文档与脚本都不许写死这串名字**；安装脚本用 `resolve-flavor.mjs` 的输出拿目录名。
 4. **怎么判断一个 profile"装着某个组"**：`probeBundle(profilesDir, profile, packageName)` = ① 包名在该 profile 的 `dsh.profile.bundles` 里（**声明选中**）；**且** ② 该 profile 的 `node_modules/<包名>/` 下真的有这个包自己的补丁文件。两条都要，因为它们各自会失效：
    - 只看 ①：清单里写了名字、`node_modules` 里却没有实体（依赖没装成、链接断了）——此时把工具名写进调度 persona 那段说明、再由调度者随每次委派放进 `tools`，等于给了一个不存在的工具，`restrict()` 抛 `names unknown global tool`；
    - 只看 ②：包被别的东西当传递依赖带进来，而 profile 并没有**选中**这个 bundle——插件其实没挂载，"注入"同样是幻觉；
-   - 补丁文件名**从包自己的 `package.json` 的 `dsh.bundle.patch` 字段读**（billion-context 是 `./dsh.bundle.patch.yml`、`dsh-plugin-save-token` 是 `./cordis.patch.yml`），读不到才退回历史名 `dsh.bundle.patch.yml`。写死历史名的后果不是报错而是**静默漏判**：新插件换文件名时判据恒为假、味道恒落 plain，而没有任何一处会说出来。
+   - 补丁文件名**从包自己的 `package.json` 的 `dsh.bundle.patch` 字段读**（billion-context 是 `./dsh.bundle.patch.yml`、`dsh-plugin-save-token` 与 `dsh-compaction-weave` 都是 `./cordis.patch.yml`），读不到才退回历史名 `dsh.bundle.patch.yml`。写死历史名的后果不是报错而是**静默漏判**：新插件换文件名时判据恒为假、味道恒落 plain，而没有任何一处会说出来。
 5. **谁做映射、谁做判定**：`resolve-flavor.mjs` **只做"键 → 目录 → 旗标"的映射**，不探测、不做 auto/on/off 决策。这样它能在没有 profile 的机器上被调用、也能被直接喂输入测试；探测（`has-bundle.mjs`）与覆盖策略（安装脚本）各自独立，任一环换实现都不影响另外两环。
 
 **加一个新的注入组**（例如某个新插件往全局层注册 `foo`）：只改 `tools/flavors.mjs` 的 `INJECTION_GROUPS` 加一项（旗标 / 包名 / 工具名 / `flavorToken` / `missingHint` 等），再在 `GROUP_ORDER` 里插上它的位置。之后自动获得：新的味道键与稳定目录名、`gen-preset-bundle.mjs` 的新旗标、`check-preset.mjs` 的"手写即 ERROR"拦截（清单从组表推导，不在校验器里另抄）、`check-bundle-flavor.mjs` 的逐组断言、`has-bundle.mjs --package=<新包>` 与 `resolve-flavor.mjs --<新组>`。**禁止**在校验器、生成器、检查器或文档里另抄一份名字清单——那正是这套机制要消灭的漂移源。
@@ -89,27 +89,28 @@ last_reviewed: 2026-10-05
 | 命令 | 参数 | 退出码 |
 |---|---|---|
 | `node tools/check-preset.mjs` | 可选 `[<path-to-agent.cordis.yml>]`，省略时校验仓库里的 `preset/agent.cordis.yml` | `0` 通过（允许 WARN）/ `1` 有 ERROR / `2` 目标不存在或不是普通文件；报告走 stdout，读不到目标的原因走 stderr |
-| `node tools/gen-preset-bundle.mjs` | `[--with-billion-context] [--with-save-token] [<outDir>]`（两旗标可叠加；不传位置参数时是 `bundle/adg-ptc/`） | `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr） |
-| `node tools/check-bundle-flavor.mjs` | `<cordis.patch.yml> plain\|bili\|save-token\|bili+save-token` | `0` 断言成立 / `1` 有 ERROR / `2` 参数、味道键或文件不对 |
+| `node tools/gen-preset-bundle.mjs` | `[--with-billion-context] [--with-save-token] [--with-compaction-weave] [<outDir>]`（旗标可叠加；不传位置参数时是 `bundle/adg-ptc/`） | `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr） |
+| `node tools/check-bundle-flavor.mjs` | `<cordis.patch.yml> <味道键>`（全部合法键见 `resolve-flavor.mjs --list`） | `0` 断言成立 / `1` 有 ERROR / `2` 参数、味道键或文件不对 |
 | `node tools/has-bundle.mjs` | `<profilesDir> <profile> [...] [--package=<包名>]`（缺省包名 `billion-context`） | `0` 正常输出 / `2` 缺参数或包名为空；**不因 profile 没挂那个包而失败** |
-| `node tools/resolve-flavor.mjs` | `[--billion-context] [--save-token]`（含义是"这个 profile **装着**该组"，不是 gen 的旗标） | `0` 成功 / `2` 不认识的旗标或位置参数 |
+| `node tools/resolve-flavor.mjs` | `[--billion-context] [--save-token] [--compaction-weave]`（含义是"这个 profile **装着**该组"，不是 gen 的旗标）；`--list` 枚举全部味道 | `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用 |
 
 `check-preset.mjs` 的 stdout 里两行是生效值摘要：`体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`check-bundle-flavor.mjs` 的 stdout 是调度 persona 那段说明的报告行（`context-tools[<note token 数> token]=<组>:<ALL|NONE|PARTIAL|LEAK>`）加一行 `compaction-basic[auto=未写|false]`。**`plain` 味道正常通过时没有 `context-tools` 这一行**（没有说明就没有可报的），只有「`plain` 却出现了那段说明」时才打 `context-tools[LEAK]` 并配一条 ERROR —— 别把它当成每次都有的行。
 
 ## 构建期注入组：生成物按 profile 分味道
 
-`gen-preset-bundle.mjs` 从 `preset/preset.yml`（顶层标量）+ `preset/agent.cordis.yml`（原样缩进进 `config.plugins`）+ `preset/bundle.package.json`（原样拷贝）生成 `<outDir>/{cordis.patch.yml,package.json}`。**注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`**：源文件必须对"没装那个 bundle"的机器也成立，那些名字在未挂载时**不存在**。四种味道各落一个稳定目录，四份 `package.json` 逐字节相同、包名都是 `dsh-adg-ptc`（所以 `dsh.profile.bundles` 那一行四种味道通用），不同的只有 `cordis.patch.yml`。
+`gen-preset-bundle.mjs` 从 `preset/preset.yml`（顶层标量）+ `preset/agent.cordis.yml`（原样缩进进 `config.plugins`）+ `preset/bundle.package.json`（原样拷贝）生成 `<outDir>/{cordis.patch.yml,package.json}`。**注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`**：源文件必须对"没装那个 bundle"的机器也成立，那些名字在未挂载时**不存在**。每种味道各落一个稳定目录，各份 `package.json` 逐字节相同、包名都是 `dsh-adg-ptc`（所以 `dsh.profile.bundles` 那一行各味道通用），不同的只有 `cordis.patch.yml`。
 
-| 味道键 | gen 旗标 | 写进调度 persona 说明、由调度者放进委派 `tools` 的名字 | `compaction-basic` 的 `config.auto` | 稳定目录名 |
+| 注入组 | gen 旗标 | 写进调度 persona 说明、由调度者放进委派 `tools` 的名字 | `compaction-basic` 的 `config.auto` | 味道记号 |
 |---|---|---|---|---|
-| `plain` | 无 | 无 | 不写 | `dsh-adg-ptc` |
-| `bili` | `--with-billion-context` | `compress` / `decompress` / `search_context` / `acp_status` | `false` | `dsh-adg-ptc-bili` |
-| `save-token` | `--with-save-token` | `save_token_expand` | 不写 | `dsh-adg-ptc-save-token` |
-| `bili+save-token` | 两个旗标 | 上面 5 个 | `false` | `dsh-adg-ptc-bili-save-token` |
+| billion-context | `--with-billion-context` | `compress` / `decompress` / `search_context` / `acp_status` | `false` | `bili` |
+| save-token | `--with-save-token` | `save_token_expand` | 不写 | `save-token` |
+| compaction-weave | `--with-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` | 不写 | `weave` |
+
+**味道键**按 `GROUP_ORDER` 把命中的记号用 `+` 连起来（空集 = `plain`），**稳定目录名** = `dsh-adg-ptc` 加这些记号（`+` 换成 `-`）。两者都是推导结果，别手抄：`node tools/resolve-flavor.mjs --list` 逐行给出"味道键 / 稳定目录名 / gen 旗标"。
 
 `billion-context` 的 `acp_cache` 在 `notInjected` 里：它是纯缓存经济性诊断（调度者可以用 `conversation_id` 代读），每多挂一个都白付一份 schema 的 prefix；它出现在**源文件**里同样算违规，出现在**生成物**里则是"注入清单没同步"的信号。
 
-为什么必须一枚味道一份（两侧后果都不轻）：**不给** —— 那两个插件的指令与通知只看自己的 config、不看这次请求有没有那些工具，子代理会收到"去调某个工具"的指令却没有工具可调（save-token 那条通知逐字点名 `Call the save_token_expand tool with id "…"`）；**给了但目标 profile 没装那个插件** —— 名字不存在，撞 `KNOWN_TOOLS` 那条红线，每一次委派当场抛 `names unknown global tool "…"`。
+为什么必须一枚味道一份（两侧后果都不轻）：**不给** —— 这些插件的指令与通知只看自己的 config、不看这次请求有没有那些工具，子代理会收到"去调某个工具"的指令却没有工具可调（save-token 那条通知逐字点名 `Call the save_token_expand tool with id "…"`，weave 的压缩回执与归档提示点名 `history_*`）；**给了但目标 profile 没装那个插件** —— 名字不存在：经 `delegate` 的 `tools` 点名时被逐条剔进 `tools_note`；若写进静态 `allow` 则撞 `KNOWN_TOOLS` 那条红线，每一次委派当场抛 `names unknown global tool "…"`。
 
 `auto: false` 只在 `billion-context` 组激活时注入：它的语义是「关掉自动压缩与溢出恢复，手动 `/compact` 仍可用」，**不是**整行 `disabled`。没挂 bili 的 profile 里，dsh 自带的自动压缩是**唯一**的压缩手段，写死 `false` 等于让那些 profile 的上下文无限增长——所以这个键同样禁止手写进源文件。save-token 的入历史改写与内置 `tool-result-pruner` 动的是**同一格**（工具结果进历史的那一刻），但那一行归**插件出厂默认值**管，preset 不去关它；要不要把 pruner 行 `disabled` 是**宿主 profile 自己**的决定，生成物不管这件事。
 
@@ -117,7 +118,7 @@ last_reviewed: 2026-10-05
 
 **未观测**：`billion-context` 那份官方补丁打在哪一层、能不能命中 preset realm 里那份 `compaction-basic` 实例；量法：装 bili 的 profile 里读它自己的补丁文件，与产物里 preset `compaction` 组那份逐字对照，再把两边都生效时的行为差异记下来。
 
-**未观测**：四种味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：装一份 → 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（把那段说明里的名字写进那次 `tools`），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `acp_status`，`bili+save-token` 应看得见全部 5 个）。
+**未观测**：全部味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：装一份 → 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（把那段说明里的名字写进那次 `tools`），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `context_compact`，`bili+save-token` 应看得见那 5 个，`bili+save-token+weave` 应看得见全部 9 个）。
 
 ## 非功能红线
 
@@ -144,4 +145,4 @@ last_reviewed: 2026-10-05
 
 ## 测试与验证
 
-见 [`testing-guide.md`](testing-guide.md)：不变量 I1..I9 的用例、两个状态机的迁移矩阵、跨模块消费侧契约、四种味道的生成与断言（含负例）、以及本校验器**故意不做**的检查清单。
+见 [`testing-guide.md`](testing-guide.md)：不变量 I1..I9 的用例、两个状态机的迁移矩阵、跨模块消费侧契约、各味道的生成与断言（含负例）、以及本校验器**故意不做**的检查清单。

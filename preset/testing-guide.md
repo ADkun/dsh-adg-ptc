@@ -18,10 +18,10 @@ last_reviewed: 2026-10-15
 | PV1 | `preset/` 源文本 | `node tools/check-preset.mjs` 退出 0；ERROR 的含义只有一个 —— 这次委派必然抛错 | `drafted → validated` | `[机检]` 命令 |
 | PV2 | `tools/check-preset.mjs` 的定位 | 它只 import `node:fs` / `node:path` / `node:url`，且不提 `ctx.load` / `agentPresets` / `compositionInventory` —— 它是纯文本扫描器，不得被当成挂载证明 | I1 | `[机检]` 源码检索 |
 | PV3 | WARN 的归属 | 每条 WARN 都对应一个**条件性注册**的工具名（`bash` / `read_image` / `subagent_codex` / `subagent_claude_code`）、"口径上不需要"的写法（委派行 `allow` 或 `delegate` 的 `tools` 里的 `skill`），或唯一委派行**刻意不写 `toolFilter`** 这一当下的形态（能力面由 `delegate` 的 `tools` 逐次给）。要坐标就当场跑脚本读它自己的输出 | I9 / I15 | `[机检]` + `[评]` |
-| PV4 | 生成物的源同步 | 重跑生成器后，产物的 `plugins:` 段与源文件逐行一致（只差一层缩进）；四个稳定落点的文件与对应的 `bundle/adg-*` 逐字节一致 | I3 / `validated → deployed` | `[机检]` |
-| PV5 | 构建期注入（源侧） | 手写 `compress` / `decompress` / `search_context` / `acp_status` / `acp_cache` / `save_token_expand` 中任一个 ⇒ 退出 1，并指回对应的生成旗标 | I9 / R9 | `[机检]` |
-| PV6 | 构建期注入（产物侧） | 四种味道各跑一次 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` ⇒ 退出 0：该在的全在、不该在的一个都没有、`acp_cache` 出现即错、`compaction-basic` 的 `auto` 只在 bili 味道里为 `false` | I3 / R9 | `[机检]` |
-| PV7 | 味道判定的反例 | 把 bili 产物按 plain 断言、把 plain 产物按 save-token 断言都 ⇒ 退出 1；味道键写错（如 `bili-save-token`）⇒ 退出 2「未知的味道键」 | `validated → deployed` | `[机检]` |
+| PV4 | 生成物的源同步 | 重跑生成器后，产物的 `plugins:` 段与源文件逐行一致（只差一层缩进）；每个稳定落点的文件与对应的 `bundle/adg-*` 逐字节一致 | I3 / `validated → deployed` | `[机检]` |
+| PV5 | 构建期注入（源侧） | 手写 `compress` / `decompress` / `search_context` / `acp_status` / `acp_cache` / `save_token_expand` / `context_compact` / `history_list` / `history_search` / `history_read` 中任一个 ⇒ 退出 1，并指回对应的生成旗标 | I9 / R9 | `[机检]` |
+| PV6 | 构建期注入（产物侧） | 按 `node tools/resolve-flavor.mjs --list` 的每一行跑一次 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` ⇒ 退出 0：该在的全在、不该在的一个都没有、`acp_cache` 出现即错、`compaction-basic` 的 `auto` 只在含 bili 的味道里为 `false`（weave 不要求它） | I3 / R9 | `[机检]` |
+| PV7 | 味道判定的反例 | 把 bili 产物按 plain 断言、把 plain 产物按 save-token 或 weave 断言都 ⇒ 退出 1；味道键写错（如 `bili-save-token`）⇒ 退出 2「未知的味道键」 | `validated → deployed` | `[机检]` |
 | PV8 | 落点味道 | `install.*` 第 4b-1 步断言的是**实际链接到的那一份**的味道（`node_modules/dsh-adg-ptc` 指向哪个稳定目录），判据不能是"包在不在" | `deployed → mounted` | `[机检]` |
 | PV9 | 包名核对 | composition 里每个 `@deepseek-ai/*` 包名都对着当前安装存在；用旧名会让 `agentPresets.resolve('adg-ptc').broken` 非空（报 `… never started`） | I7 | `[人]` 真实挂载 |
 | EV1 | 委派行的 `config.toolName` | 全文件唯一；active 行里恰好一条 `toolName: agent`（唯一委派入口，`provider: spawn` + `backgroundMode: continuable` 对它是硬要求）；重复报 `toolName "X" 重复…每个委派工具名必须全局唯一`，缺失报 `缺少 toolName` | I8 | `[机检]` |
@@ -80,7 +80,7 @@ last_reviewed: 2026-10-15
 | `tools/check-preset.mjs` | 委派行必须落在「4 空格 + `- id: agent…`」的形状上；块条目以 `- ` 开头；`KNOWN_TOOLS` / `EXPECTED_ROWS` / persona 段名 | 委派行被漏扫或误判 ⇒ 假绿（比误报更危险） | 改完跑 EV1–EV8 对应的用例，并抽查一条真实委派行是否被扫到 |
 | `tools/gen-preset-bundle.mjs` | `preset/preset.yml` 的顶层标量 `name` / `order`；`agent.cordis.yml` 顶层是条目列表 | 生成器 exit 1（报「`preset/preset.yml` 里没有可用的 `name:`」或「order 不是数字」） | 改 `preset.yml` 后重跑生成器，判据 exit 0 |
 | `tools/check-bundle-flavor.mjs` | 味道键与注入清单（唯一来源 `tools/flavors.mjs`） | 断言假绿或误报 | 跑 PV6 / PV7 |
-| `install.ps1` / `install.sh` 与 `dsh.profile.bundles` | 四个稳定落点目录名（由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导，**不要写死**）与注册行里的 preset id `adg`；外加 `adg-delegate` 的三格（node_modules 真目录 + dependencies + `dsh.profile.bundles`） | 装上了但 profile 拿不到（光有依赖不算选中）；只装了 bundle 却没装 `adg-delegate` ⇒ 调度者手上没有任何委派工具 | 跑 PV8；再看该 profile 的 `dsh.profile.bundles` 是否含两个包名，并核对 `install.*` 4c-5 的断言 |
+| `install.ps1` / `install.sh` 与 `dsh.profile.bundles` | 稳定落点目录名（每种味道一个，由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导、可用 `node tools/resolve-flavor.mjs --list` 现取，**不要写死**）与注册行里的 preset id `adg`；外加 `adg-delegate` 的三格（node_modules 真目录 + dependencies + `dsh.profile.bundles`） | 装上了但 profile 拿不到（光有依赖不算选中）；只装了 bundle 却没装 `adg-delegate` ⇒ 调度者手上没有任何委派工具 | 跑 PV8；再看该 profile 的 `dsh.profile.bundles` 是否含两个包名，并核对 `install.*` 4c-5 的断言 |
 | `delegate/` 子插件 | `delegate` 的工具名与参数（`description` / `prompt` / `tools` / `persona` / `background`）、`ask_user` 的工具名与它的提问语义（owner＝派它的调度者）、`BUILTIN_DENY`（含"`ask_user` 不在里面"这条 `MUST_BE_AVAILABLE_TO_CHILDREN` 断言）、`tools_note` 的形状 | 调度 persona 教出插件不认的用法，或点名的工具静默失效 | `cd delegate && node --test test` + 一次真实委派（DV1 / DV2） |
 | `notify/` 子插件 | 委派时经 `delegate` 的 `tools` 给子代理的 `notify_user`（人工介入的**单向补充**；默认那条问人通道是 `adg-delegate` 的 `ask_user`，见上一行） | 插件没同时装 ⇒ 每次委派抛 `names unknown global tool "notify_user"` | `cd notify && node --test test` + 一次真实委派让子代理调它 |
 | `skills/adg-delegation/SKILL.md` | 委派能力 / 工具面映射的形状与自检命令 | 手册教出坏映射 | 按手册改一次委派能力，跑 PV1 与 SV1 |
