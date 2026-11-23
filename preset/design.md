@@ -156,11 +156,11 @@ stateDiagram-v2
 | R26 | `preset/agent.cordis.yml` 是 **UTF-8 无 BOM**：用按 ANSI 猜测编码的文本工具（Windows PowerShell 的 `Get-Content` / `Set-Content`）读写会乱码并改变行数。理由：乱码会让逐行静态扫描的判据失真，而那个判据本身看不出来。 | 本 preset 的组合文本（它要能被逐行扫描） | `[评]` + 改完跑 `node tools/check-preset.mjs` 并复核行数与内容 |
 | R27 | `plan-mode` 不由本 preset 挂载（`preset/agent.cordis.yml` 里没有 `planning` 组、没有 `@deepseek-ai/dsh-plan-mode` 行，摘掉处留一段中文注释写明理由与加回方法），plan mode 归 host 组合。理由：① 插件自带的 section 末段要求 "Make exit_plan_mode the only and final tool call in that assistant response"，而本 preset 是 PTC 呈现（模型只看得见 `run_code`，只能在程序里 `await tools.exit_plan_mode(...)`）—— 那条约束在本 preset 下不可满足，留着就是一条注定被违反的指令；② 成本形态与"减少固定上下文"不符：section 只在 plan mode 激活时注入（`active ? this.section : ""`），但 `exit_plan_mode` 工具与 `/plan` 斜杠命令**常驻注册**，非激活时仍占一条工具 schema 与一段工具说明。**摘掉不等于会话里没有 plan mode**：host 组合（`@deepseek-ai/dsh-base` 的 `cordis.patch.yml`）自己就挂着一行 `- id: plan-mode` / `name: '@deepseek-ai/dsh-plan-mode'`，`/plan` 与 `exit_plan_mode` 由那一份提供，section 换成 deployment 版本文本。 | `@deepseek-ai/dsh-plan-mode` 的 `lib/index.js`（`EXIT_PLAN_MODE`、section 末段、`active ? this.section : ""`）+ host 组合的 `cordis.patch.yml` | `[评]`（`tools/check-preset.mjs` 不管这条） |
 
-**未观测**：调度者是否真的每次都执行浏览器任务的权限闸门；量法：抽若干浏览器任务，转写里看 `ask_user_question` 是否出现在任何浏览器委派之前，并核对当时的文件策略行。
+**未观测**：调度者是否真的每次都执行浏览器任务的权限闸门（**当前无载体**：调度者侧只有本文与 `README.md` 的写法，persona 已无这一段；子代理侧由 `skills/adg-browser-use/SKILL.md` 的「权限前提」承担）；量法：抽若干浏览器任务，转写里看 `ask_user_question` 是否出现在任何浏览器委派之前，并核对当时的文件策略行。
 
 **未观测**：用户在浏览器任务中途切换权限后，调度者是否真的重派（把新权限交给新建的子代理），而不是让旧委派干等；量法：抽一次"先受限、后切换"的浏览器任务，看转写里是否出现新建委派（旧的已停或不再向旧子代理续派）。
 
-**未观测**：编排层规则（合并 / 接续 / 挂号）是否真的被遵守；量法：观测量＝同一份材料的读入遍数 ÷ 独立材料数、同一实体上的并行路数（比分位数，不比均值）、审计脚本按 preset 分组的请求数、挂号抽查。
+**未观测**：编排层规则（合并 / 接续 / 挂号）是否真的被遵守（**当前无载体**：persona 精简后这几条没有落点，见下面的「退场结论」）；量法：观测量＝同一份材料的读入遍数 ÷ 独立材料数、同一实体上的并行路数（比分位数，不比均值）、审计脚本按 preset 分组的请求数、挂号抽查。
 
 **未观测**：调度者是否真的"不确定就问用户"，以及子代理撞上必须问人的岔路时是否真的用 `ask_user` 直问（而不是单向 `notify_user` 喊一声就停手）；量法：抽任务看转写里出现的是提问还是自行假设，并核对带 `ask_user` 的委派里它这一轮调的是 `ask_user` 还是 `notify_user`、拿到答复后有没有自己复核一次状态再继续（登录口径现由 `skills/adg-browser-use/SKILL.md` 的登录协议承担；调度 persona 里已不再单列这一段）。
 

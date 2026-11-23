@@ -44,7 +44,7 @@ last_reviewed: 2026-10-05
 | T-25 | 目标是目录 | `node tools/check-preset.mjs tools` | `ExitStatus →` `unreadable(2)` | 机检：stderr `无法读取 ...：不是普通文件`、退出码 `2`（必须在 `readFileSync` 之前用 `statSync().isFile()` 拦下：目录在 Windows 上会被读到垃圾字节而不是报错） |
 | T-26 | 失败收尾 | 夹具 A 里制造至少一条 `ERROR` | `ExitStatus →` `failed(1)` | 机检：逐条打印 `ERROR ...`；末行 `不通过：<N> 个错误`；退出码 `1` |
 | T-27 | 不取第一条了事 | 读代码确认"命中多行后直接 `continue`" | 禁止的迁移 | 人：代码里不存在"命中多行时取第一条继续比较"的路径 |
-| G-1 | 生成器基本契约 | 干净仓库跑 `node tools/gen-preset-bundle.mjs` | — | 机检：退出码 `0`；stdout 报输出目录 + `cordis.patch.yml <字节数> 字节 / <N> 个顶层子插件条目（preset id=adg, order=20）`（字节数与条目数是当场读数），末行是"下一步：装进 profile"的提示；产物两份文件都在 |
+| G-1 | 生成器基本契约 | 干净仓库跑 `node tools/gen-preset-bundle.mjs` | — | 机检：退出码 `0`；stdout 报输出目录 + `cordis.patch.yml <字节数> 字节 / <N> 个顶层子插件条目（preset id=adg-ptc, order=20）`（字节数与条目数是当场读数），末行是"下一步：装进 profile"的提示；产物两份文件都在 |
 | G-2 | 无随机性 | 同一条命令连跑两次，比对产物 | — | 机检：两份产物逐字节相同（只读源、只写这两个文件） |
 | G-3 | `preset.yml` 缺显示名 | 临时副本里删掉 `preset/preset.yml` 的 `name:` 行后跑生成器 | — | 机检：退出码 `1`，stderr 报 `preset/preset.yml 里没有可用的 name: <显示名>` |
 | G-4 | `order` 不是数字 | `preset/preset.yml` 写 `order: abc` | — | 机检：退出码 `1`，stderr 报 `order 不是数字` |

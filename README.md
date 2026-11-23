@@ -2,7 +2,7 @@
 
 一份 DSH 自建 agent preset：**一个调度智能体 + 它按需派出的通用子代理**。你把需求说给调度智能体，它判断范围后自己用 `delegate` 在**每一次委派时现定**：这一次子代理干什么、给哪些工具、什么边界、什么验收标准。子代理做完把结果交回来由它汇总。**一跳可达**：子代理不能再开子代理（`delegate` 的内置 deny 名单 + 平台深度默认 1），带与带之间的越界也由调度者续派。
 
-另外十件一起装的东西：
+另外十一件一起装的东西：
 
 - **`delegate/`** —— 仓库内部第一方子插件 `adg-delegate`，在**全局层**注册工具 `delegate`，而且**只有调度智能体拿得到**：它让调度者对**每一次委派**现定 `description` / `prompt` / `tools`（工具名数组；缺省＝让它继承全部）/ 可选 `persona`（平台语义是**遮蔽**该子代理的部署 persona，不是追加）/ `background`（缺省 `true` ＝ continuable 可续跑）。五个内置 deny 名**永不进子代理的工具面**：`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question`；`notify_user` **刻意可以**给子代理（单向提醒，让撞上登录墙的子代理自己喊人）。它同时注册**第二个工具 `ask_user`** —— 子代理的**提问通道**：子代理调用它时，问题以**派它的那个调度者**为 owner 交给用户提问服务，卡片就落在**你与调度者对话的这个会话**里；你答完，答案直接回到子代理手上、它当场接着干（不是"喊一声就停手"）。点名的未知名逐条写进返回的 `tools_note`；点名 `run_code` 当场抛错；
 - **`browser/`** —— 默认无头的 Chromium 系浏览器驱动（Chrome / Brave / Edge 探测）+ 最小 CDP 驱动，零第三方依赖，是**拿到浏览器工具链的那次委派**实际用的工具链；
@@ -102,7 +102,7 @@ save-token 在**工具结果进入历史的那一刻**把大输出换成 `[save-
 **静态自检证明不了挂载 —— 只有真实挂载算证据。** `node tools/check-preset.mjs` 是逐行文本扫描器、不是 YAML 解析器：exit 0 只说明"这些硬约束在文本上没被破坏"。做法：重启 dsh 后在**新对话**里选 Adg PTC 模式，再挂一个注入 `agentPresets` 的临时插件读运行期状态，判据是这几条：
 
 - `agentPresets.resolve('adg-ptc')` 的 `.broken` 为**空** —— 它是"这份组合能不能用"的**唯一**判据，报的是具体哪一行起不来；
-- `agentPresets.list()` 里能看到 `adg`。
+- `agentPresets.list()` 里能看到 `adg-ptc`。
 - `compositionInventory()` 里**恰好一条**启用委派行（`agent`），且**没有** `tool-subagent-fork` 行。判据要写准：它报的是**模块名**，所以 `@deepseek-ai/dsh-tool-subagent` 出现的次数 = **1 条启用委派行 + 两条 `disabled: true` 的 codex / claude-code 行 = 3**，按"出现次数 = 委派行数（1）"去断言会误报失败。
 
 ## 子代理与能力带
@@ -146,7 +146,7 @@ save-token 在**工具结果进入历史的那一刻**把大输出换成 `[save-
 
 **能把子代理送进完全权限的前提只有一条：你在会话里把权限切到 `danger-full-access`。** 切完之后要把新权限交给那个已经派出去的子代理，只有一条路：**新建委派**（旧的先停掉再重派）。**不要等它原地自己变得能用** —— 子代理自己升不了权。
 
-**派发前的处置 = 一道问你的闸门 + 一条它自己判定的口径**（提示级，不是权限强制 —— 它靠 persona 被遵守）：
+**派发前的处置 = 一道问你的闸门 + 一条它自己判定的口径**（提示级，不是权限强制）。**注意：persona 里已没有浏览器那一段，下面两条因此没有载体去自动执行 —— 它们只是本文写下的做法，执行靠自觉**（见 `preset/design.md` 的「退场结论」）；真正有载体的只有子代理那半：`skills/adg-browser-use/SKILL.md` 的「权限前提」要求「调用我的那次委派必须完全权限」，撞上受限就停手如实报回。
 
 1. **派发前问权限**：调度者先读自己上下文里那行 `Current DSH file policy:`，不是 `danger-full-access` 就先问你，选项是「已切到完全权限，继续派发」／「改用降级方案：只做静态抓取（不能交互）」／「暂不做这项网页操作」。你答已切换后它会**先确认那行真的变了**再派发；没变就如实说没切成功。
 2. **模式由调度者自己判定，不再问你**：完全确定这次不需要登录 / 验证码 → **无头**；确定要登录或过验证码 → **有头**；拿不准 → **先无头**，真撞上登录墙 / 验证码再换成有头（换法只有一条：`launch --headed` —— 优雅关掉无头实例、同 profile 同端口开有头窗口，登录态留在原地）。判定的结果会**写进委派文本**（例：「本次先无头开工；撞上登录墙就 `launch --headed` 换有头并停手报回」）—— 子代理问不了你，委派里没写它只能按工具默认（无头）开工。同一条委派的续派 / 重派、以及沿用的同一个实例都用已定模式。**你主动说了模式 → 照办**，并在交付里写明这是你的要求。**工具层的默认值没改**：不给旗标仍是无头，变的只是**谁来决定这一次用哪种模式**。
@@ -168,7 +168,7 @@ save-token 在**工具结果进入历史的那一刻**把大输出换成 `[save-
 
 **人工介入没有次数上限。** 需要你本人做的事 —— 登录／验证码／二次验证／切换会话权限／要你拍板的选择／要你在本机某处操作 —— **想做几轮就几轮**，这条口径对**所有子代理、所有任务**都适用（不只浏览器）。它买的是"别把还能请你帮忙错判成已经没救了"，否则智能体会过早放弃、甚至**事前**就禁掉某条路径。**唯一例外是你自己提出的**：说过「不要打扰我 / 别问我」→ 需要介入时直接如实报「因为没有打扰你，X 拿不到」，不许换路径偷试；说过「只介入一轮」→ 该任务最多请你介入一次。真正该收手的判据只有两个：**你说不想做**，或**你自己试过仍被挡**。
 
-**同一份信息默认只在一个站点取。** 浏览器操作很贵，而在两个以上站点取同一份信息基本等于把同一份材料买了 N 次。所以调度者**默认不会**要求同一个信息在两个以上站点各取一遍 —— 除非 ① 你明确要多源 / 对比 / 交叉验证，② 那个站点拿不到、或各站数据互相矛盾，③ 交付物本身就是跨站点比较（比价、同款选型）。真要多源时它会让**一个**子代理在**一条**委派里串行跑完再合并。
+**同一份信息默认只在一个站点取。** 浏览器操作很贵，而在两个以上站点取同一份信息基本等于把同一份材料买了 N 次。所以调度者**默认不会**要求同一个信息在两个以上站点各取一遍 —— 除非 ① 你明确要多源 / 对比 / 交叉验证，② 那个站点拿不到、或各站数据互相矛盾，③ 交付物本身就是跨站点比较（比价、同款选型）。真要多源时**设计上**是让**一个**子代理在**一条**委派里串行跑完再合并（当前无载体执行这条：persona 精简后没有落点，见 `preset/design.md` 的「退场结论」）。
 
 ## 浏览器工具链与登录态资产
 
@@ -212,7 +212,7 @@ node "$env:DSH_HOME\browser\cli.mjs" close       # 唯一让登录态落盘的�
 
 3. 需要多个子代理时，它在同一条回复里并行启动多个委派，而且**一律以后台方式派出**（`delegate` 的 `background` 缺省就是 `true`，不要改成前台）—— 只有后台的可续跑子代理才能被你在界面上发消息、随时停掉。后台不等于结果丢了：子代理结算时会带着收尾正文**唤醒**调度者，后续步骤照常接上，**没有可以阻塞的例外**。
 4. 子代理的返回值只是给调度智能体汇总用的中间材料，不是给你的最终答复；最终交付由调度智能体整理后给出。
-5. 它做的大产出会**分段交付**（先给结论 / 证据位置 / 未验证的梗概，再分段给大正文）：子代理的单条输出有上限，截断是正常结局（不是失败），被截断时调度者会把同一个子代理接回来续写，而不是重做一遍。
+5. 它做的大产出会**分段交付**（先给结论 / 证据位置 / 未验证的梗概，再分段给大正文）：子代理的单条输出有上限，截断是正常结局（不是失败），被截断时**设计上**是接回同一个子代理续写、而不是重做一遍（能不能真接回来**未观测**，量法见 `preset/testing-guide.md` 的未观测条目）。
 
 **为什么不设 token 预算**：本 preset **不压低任何体积旋钮** —— 上下文压缩阈值、单条工具结果的截断长度、检索与抓取的上限一律用插件**出厂默认值**，persona 里也不写"你能读多少 / 结论写多长"。理由：截断会把工具**已经取到**的事实切掉（模型只能重取、换查询或拿残缺证据下结论，三者都比不裁更贵）；提前压缩不可逆（过了压缩点一切只能基于摘要）；写在 persona 里的预算会把子代理的注意力从"把事情做对"挪到"别写太多"。
 
@@ -230,7 +230,7 @@ node "$env:DSH_HOME\browser\cli.mjs" close       # 唯一让登录态落盘的�
 node tools/check-preset.mjs
 ```
 
-通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd notify && node --test test`、`cd permission && node --test test`、`cd settings && node --test test`、`cd skill-inject && node --test test`、`cd ptc-parallel && node --test test`、`cd turn-bookmarks && node --test test`、`cd harness-identity && node --test test`、`cd sandbox-notice && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
+通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd notify && node --test test`、`cd settings && node --test test`、`cd skill-inject && node --test test`、`cd ptc-parallel && node --test test`、`cd turn-bookmarks && node --test test`、`cd harness-identity && node --test test`、`cd sandbox-notice && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
 
 ## 设置页（Adg 设置）
 
@@ -284,7 +284,7 @@ node tools/check-preset.mjs
 
 ## 未观测
 
-**未观测就地写在它所属模块的文档里，本文不留副本、也没有集中台账**：要判"这条量过没有"，就去该模块的 `design.md` / `testing-guide.md` 里搜 `**未观测**：`，命中处紧跟的一行就是它的量法。跨模块的那几条（编排层规则是否被遵守、子代理 `running` 时会不会被插话、截断后是否接回续写、交付端是否逐条判定验收标准、不确定时是否先问用户）不按单个模块切分，所以就地写在 `preset/design.md` 与 `preset/testing-guide.md` 里。
+**未观测就地写在它所属模块的文档里，本文不留副本、也没有集中台账**：要判"这条量过没有"，就去该模块的 `design.md` / `testing-guide.md` 里搜 `**未观测**：`，命中处紧跟的一行就是它的量法。跨模块的那几条（编排层规则是否被遵守、不确定时是否先问用户、截断后是否接回续写）不按单个模块切分，所以就地写在 `preset/design.md` 与 `preset/testing-guide.md` 里。
 
 **现行规范（引用任何结论前先看）**：**未观测不许写成实测，也不许写成"不可观测"** —— 每条未观测都必须给出量法与可复跑的判据。引用别人记载的实测必须写明来源，**不得写成自己验证过**。版本区文档只描述当前项目状态，不写变更叙述 —— 变更史由 git 提交历史承担。
 
@@ -301,6 +301,6 @@ node tools/check-preset.mjs
 9. **装 `skill-inject/` 子插件**：同样拷一个稳定副本（9 个文件：`index.mjs` / `client.js` / `lib/section.mjs` / `lib/user-settings.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.*` 的第 2b-4 / 4c-8 / 4c-9 步做的就是这个）。它**不注册任何工具**：在 agent 创建时按 preset 身份判定（preset 为 `adg-ptc` 才会注入），是就按设置项「**注入哪个技能**」从当前可用技能里选一份（`skills/<技能>/SKILL.md`，**出厂默认 `execution-framework`**），把它的**正文**直接注入该 agent 的系统提示词 —— 不依赖模型自觉 read；其他 preset 的会话一律不注入，子代理要不要也注入由设置项「**同时注入子代理**」决定（默认关）。它依赖第 5 步拷的技能文件；正文与开关**每次组装系统提示词时重新求值**（设置页改完下一轮就换）。
 10. **装 `sandbox-notice/` 子插件**：同样拷一个稳定副本（7 个文件：`index.mjs` / `lib/strip.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.ps1` 的第 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块）。它**不注册任何工具**：在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行、其它不动）。
 11. **拷两个本机操作工具链**：`<tempdir>/browser/` → `${DSH_HOME:-~/.dsh}/browser/`、`<tempdir>/desktop/` → `${DSH_HOME:-~/.dsh}/desktop/`（`install.*` 的第 2 / 2c 步做的就是这个：**先删后拷整个目录**）。两者都是用户根下的普通文件，重跑安装脚本即生效、**不用重启**；但 `desktop/` 还有前提 —— 要真正驱动普通用户窗口，**调用它的那一次会话必须是完全权限**，否则 UIPI 会静默拦下合成输入。
-12. **校验（只有真实挂载算证据）**：挂一个注入 `agentPresets` 的临时插件，按「真实挂载验证」一节那三条判据核 —— `.broken` 必须为空、`list()` 里能看到 `adg`、`compositionInventory()` 里**恰好一条**启用委派行（`agent`）且没有 `tool-subagent-fork` 行（它报的是**模块名**：`@deepseek-ai/dsh-tool-subagent` 出现 3 次＝1 条启用 + 两条 `disabled: true`，按"出现次数 = 委派行数"断言会误报失败）。也可以直接 `node <tempdir>/tools/check-preset.mjs`（exit 0 表示通过），但它只是**文本扫描器**，上面那条真实挂载的校验不能省。
+12. **校验（只有真实挂载算证据）**：挂一个注入 `agentPresets` 的临时插件，按「真实挂载验证」一节那三条判据核 —— `.broken` 必须为空、`list()` 里能看到 `adg-ptc`、`compositionInventory()` 里**恰好一条**启用委派行（`agent`）且没有 `tool-subagent-fork` 行（它报的是**模块名**：`@deepseek-ai/dsh-tool-subagent` 出现 3 次＝1 条启用 + 两条 `disabled: true`，按"出现次数 = 委派行数"断言会误报失败）。也可以直接 `node <tempdir>/tools/check-preset.mjs`（exit 0 表示通过），但它只是**文本扫描器**，上面那条真实挂载的校验不能省。
 13. 明确告诉用户：**preset 改动与装了的那几个子插件（`notify/` / `delegate/` / `settings/` / `skill-inject/` / `ptc-parallel/` / `turn-bookmarks/` / `harness-identity/`、`sandbox-notice/` —— 后四者只有 `install.ps1` 装）都按"重启 dsh + 新会话"验收**（已挂载的会话不会中途换组合）。重启后在新建对话里选择「Adg PTC 模式」。
 14. 明确告诉用户：可复用的能力/经验都做成 `skills/<名字>/SKILL.md`，装到 `${DSH_HOME:-~/.dsh}/skills/` 后**热加载、立即生效、不用重启**；要让某次委派用上某份技能，就把它的**绝对路径**写进委派 prompt、要子代理先 `read`。

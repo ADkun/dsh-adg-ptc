@@ -27,7 +27,7 @@ last_reviewed: 2026-10-06
   - `skills/adg-browser-use/SKILL.md` 按本模块的命令行契约指导浏览器交互（调度者派发带浏览器能力的子代理时把它的绝对路径写进委派 `prompt`，要子代理先 read 再动手）—— 技能只写命令与纪律，不复制完整选项表（只举常用命令与少数选项）；
   - `install.ps1` / `install.sh` 把 `browser/` 拷到 `${DSH_HOME:-~/.dsh}/browser/`，部署落点与仓库路径同名，少一层映射；
   - `browser/AGENTS.md` 是改这个模块的入口，「生效方式」一节给出部署后的复核命令。
-- 跨模块改动路由：改命令行契约（命令名、输出行、退出码）前先读**调度 persona 的【浏览器：模式】/【浏览器：权限】两段**与 `skills/adg-browser-use/SKILL.md`；改 `launch` / `close` 的默认行为（**尤其默认模式**）前先读 `preset/design.md` 的「非功能红线」一节里这三条规定 —— **禁止删掉或绕过浏览器任务的权限闸门**（且闸门是提示级、不是安全边界）、**浏览器模式由调度者在派发前判定并写进委派**、**「请用户手动登录」不是失败路径、派发前不得预先禁止登录** —— 确认没有把闸门或「登录由人完成」的分工写坏。
+- 跨模块改动路由：改命令行契约（命令名、输出行、退出码）前先读 `skills/adg-browser-use/SKILL.md`（「模式：默认无头，换法只有一条」与「权限前提」两节）与 `preset/design.md` 的 R10 / R11 / R19；改 `launch` / `close` 的默认行为（**尤其默认模式**）前先读 `preset/design.md` 的「非功能红线」一节里这三条规定 —— **禁止删掉或绕过浏览器任务的权限闸门**（且闸门是提示级、不是安全边界）、**浏览器模式由调度者在派发前判定并写进委派**、**「请用户手动登录」不是失败路径、派发前不得预先禁止登录** —— 确认没有把闸门或「登录由人完成」的分工写坏。
 
 ## 核心数据模型
 
@@ -202,7 +202,7 @@ stateDiagram-v2
 
 ## For Agents
 
-动手前先读：`browser/AGENTS.md` → 本文件 → 改命令行契约再读 `skills/adg-browser-use/SKILL.md` 与调度 persona 的【浏览器：模式】/【浏览器：权限】两段；要动动作面或判据层，先读 `browser/lib/verify.mjs`（判据本体，与 `desktop/lib/verify.mjs` 同形）与 `browser/lib/actions.mjs`（动作面）。
+动手前先读：`browser/AGENTS.md` → 本文件 → 改命令行契约再读 `skills/adg-browser-use/SKILL.md`（「模式」与「权限前提」两节）与 `preset/design.md` 的 R10 / R11 / R19；要动动作面或判据层，先读 `browser/lib/verify.mjs`（判据本体，与 `desktop/lib/verify.mjs` 同形）与 `browser/lib/actions.mjs`（动作面）。
 
 绝不能做：上面「非功能红线」一条都不许破；I5（重启活着的实例，唯一例外是 I4 的**显式**换模式）；I6（用 `PageSession.close()` 关浏览器）；I8 / I10（关掉别人开的页、把页面关到 0 个、抢在页面加载之前就读、失败后把自己开的临时页留在窗口里）；I4（把有头当默认、拿默认模式去关一个活着的实例、静默换掉一个模式不明的活实例、用空参数启动浏览器）；I11–I17（把用法错误混成运行期错误、静默忽略用不上的开关、把"我以为的目标"当成页面上的目标、把 `unknown` 报成 `false`、`wait-for` 没有超时或把超时写成成功、闸门后置、`--match` 多命中时取第一页）。
 

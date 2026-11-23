@@ -1,6 +1,6 @@
 # AGENTS.md — skill-inject（`adg-skill-inject` 注入插件）
 
-本模块是仓库的**第四枚第一方子插件**：包名 `adg-skill-inject`，在**全局层**注册一段系统提示词 section，把框架**正文**注入 **Adg 调度智能体**的系统提示词 —— 不依赖模型自觉去 `read`（persona 级的【思考框架闸门】已被证过不可靠，这正是本模块存在的理由）。注入的**是哪一份技能**由设置键 `skillInjectSkill` 从**当前 DSH 可用的技能列表**里选一份（值为技能目录名，如 `execution-framework` / `thinking-framework`；设置页下拉实时枚举技能根），**出厂默认 `execution-framework`（执行框架）**。
+本模块是仓库的**第四枚第一方子插件**：包名 `adg-skill-inject`，在**全局层**注册一段系统提示词 section，把框架**正文**注入 **Adg 调度智能体**的系统提示词 —— 不依赖模型自觉去 `read`（早年 persona 里的【思考框架闸门】段已被证过不可靠、该段也已随精简退场，这正是本模块存在的理由）。注入的**是哪一份技能**由设置键 `skillInjectSkill` 从**当前 DSH 可用的技能列表**里选一份（值为技能目录名，如 `execution-framework` / `thinking-framework`；设置页下拉实时枚举技能根），**出厂默认 `execution-framework`（执行框架）**。
 装载形状与 `notify/` 同一种（稳定副本 + profile 的 `file:` 依赖 + `dsh.profile.bundles`）；它**不注册任何工具**，不占 `KNOWN_TOOLS` 名单。设计细节在 [design.md](design.md)，验证判据在 [testing-guide.md](testing-guide.md)。
 
 **正文与开关都是用户可配的**（两个入口、一份真相）：正文默认取**下拉选中那份**技能文件 —— `skillInjectSkill`（技能目录名，**默认 `'execution-framework'`**）指向 `skills/<技能名>/SKILL.md`（下拉从当前 DSH 可用技能里实时枚举）；也可以在「设置 → Adg 设置」里写自定义正文（`skillInjectText`，留空＝跟随选中的技能文件）；开关有两个 —— `skillInjectEnabled`（要不要注入）与 `skillInjectSubagent`（子代理是否也注入同一段，**默认关** ＝ 与这条开关引入前完全一致：只注入调度者）。`skillInjectEnabled` 在设置页与**聊天输入框左侧那颗「注入」chip**（`client.js`，`conversation.input.left`、`order: 21`）都写同一个键；`skillInjectSkill` 与 `skillInjectSubagent` 只在设置页。四个键的登记在 `settings/lib/schema.mjs` 的 `FIELDS`，本模块只**读**设置文件（`lib/user-settings.mjs`），**不 import `adg-settings` 包**。
