@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 校验 Adg preset 的 `agent.cordis.yml`（以及安装到本机的那一份）。
 //
-// 检查项来自调度 persona 的【约束】/【验收标准】两段、各模块 `AGENTS.md` 的硬约束，以及实测事实：
+// 检查项来自调度 persona 的七个 `##` 段（`preset/design.md` 的「SchedulerPersona」）、各模块 `AGENTS.md` 的硬约束，以及实测事实：
 //   1. LF 行尾 + 文件末尾有换行（仓库 .gitattributes 保证跨平台逐字节一致）；
 //   2. `delegation` 组里恰好一条委派行（`- id: agent`）：provider / toolName /
 //      backgroundMode 齐全；persona 与 toolFilter **刻意不写**（能力面与 persona 由
@@ -16,9 +16,9 @@
 //   5b. 技能面口径：委派行不再写 allow，所以这条只在 allow 存在时提示 —— 技能面只归
 //      调度智能体；要用技能就照常委派，但不内联、不复述技能正文，只把技能的**绝对路径**
 //      写进委派 prompt 并要它先 read（只有当时那条委派没给 read 的子代理才内联）——
-//      完整口径与三种例外见调度 persona 的【技能】段；理由见 preset/design.md；
+//      完整口径见 preset/design.md 的 R25；
 //   6. 文件顶部调度 persona 必须让调度者知道委派入口 —— 点名某个委派行的工具名，或提到唯一入口
-//      `delegate`（简化后的 persona 走后者）；名册里以 `agent_<name>` 形式提到的委派工具名都要有对应行
+//      `delegate`（简化后的 persona 走后者）；persona 里以 `agent_<name>` 形式提到的委派工具名都要有对应行（历史启发式，保留）
 //      （双向）；子代理的 `tools` 名单是运行期动态值，静态扫描器看不见，不在这里校验；
 //   6b. 顶部调度 persona **不设** `suffix` 字段行 —— 0.2.1-rc.2 起 `{{cwd}}` 不再是注册的
 //      prompt 变量（只有 `provider` / `model`），persona suffix section 没设 `interpolate:false`，
@@ -298,7 +298,7 @@ for (const row of activeRows) {
   }
   // 委派行不写 allow，所以这条只在有人给委派行写回 allow 时提示（技能面口径随之失效）。
   if (row.allow.includes('skill')) {
-    warn(`第 ${row.line} 行 ${row.id}：allow 里的 "skill" 不该出现在委派行（技能面口径，见 preset/design.md）——技能面只归调度智能体；要用技能就把技能**绝对路径**写进委派 prompt 并要它先 read（完整口径见调度 persona 的【技能】段）`)
+    warn(`第 ${row.line} 行 ${row.id}：allow 里的 "skill" 不该出现在委派行（技能面口径，见 preset/design.md）——技能面只归调度智能体；要用技能就把技能**绝对路径**写进委派 prompt 并要它先 read（完整口径见 preset/design.md 的 R25）`)
   }
 }
 
@@ -397,10 +397,10 @@ for (const [index, line] of lines.entries()) {
   }
 }
 
-// ── 6. 调度名册 ↔ 委派行 ──────────────────────────────────────────────────
+// ── 6. 调度 persona 的委派入口 ──────────────────────────────────────────────────
 const declared = active
 const prefixStart = lines.findIndex((line) => /^\s+prefix: \|-/.test(line))
-if (prefixStart < 0) fail('没找到顶部 persona 的 prefix: |- block（调度名册应当写在这里）')
+if (prefixStart < 0) fail('没找到顶部 persona 的 prefix: |- block（调度 persona 应当写在这里）')
 else {
   const block = []
   for (let cursor = prefixStart + 1; cursor < lines.length; cursor += 1) {
@@ -415,19 +415,19 @@ else {
   const rosterTeachesDispatch = roster.includes('delegate')
   for (const toolName of declared) {
     if (!roster.includes(toolName) && !rosterTeachesDispatch) {
-      fail(`调度名册既没点名 ${toolName}，也没提到唯一委派入口 delegate：persona 没让调度者知道可以派子代理`)
+      fail(`调度 persona 既没点名 ${toolName}，也没提到唯一委派入口 delegate：persona 没让调度者知道可以派子代理`)
     }
   }
-  // 名册里以 `agent_<name>` 形式提到的委派工具名必须都有对应的行。单实例叫 `agent`
+  // persona 里以 `agent_<name>` 形式提到的委派工具名必须都有对应的行。单实例叫 `agent`
   // （不带下划线），所以它不会被这条正则逮住，靠上面那条"调度者必须知道委派入口"兜住。
   //
   // `agent_id` 不是委派工具名，是 `delegate` / `send_message` 共用的
   // **参数名**：PTC 版 persona 会写成 `await tools.send_message({ agent_id, message })`，
-  // 若不过滤，这条启发式会把一个参数名判成"名册提到不存在的委派行"。
+  // 若不过滤，这条启发式会把一个参数名判成"persona 提到不存在的委派行"。
   const ROSTER_NOT_A_TOOL = new Set(['agent_id'])
   for (const mention of new Set(roster.match(/agent_[a-z0-9_]+/g) ?? [])) {
     if (ROSTER_NOT_A_TOOL.has(mention)) continue
-    if (!declared.includes(mention)) fail(`调度名册提到 ${mention}，但没有对应的委派行（名册与实现不一致）`)
+    if (!declared.includes(mention)) fail(`调度 persona 提到 ${mention}，但没有对应的委派行（与实现不一致）`)
   }
 }
 

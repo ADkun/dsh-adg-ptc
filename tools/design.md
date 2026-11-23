@@ -21,10 +21,10 @@ last_reviewed: 2026-10-05
 
 - 依赖：Node 内建 `node:fs`（`readFileSync` / `statSync`）、`node:url`（`fileURLToPath`）、`node:path`（`dirname` / `join` / `resolve`）。**零第三方依赖，不引入 YAML 库**——文件形状由本仓库自己固定，逐行扫描足够。
 - 依赖的事实来源（改这几处时必须重新核对本模块的常量）：
-  - `skills/adg-delegation/SKILL.md`（「`tools` 是硬边界」那条契约）里的硬约束与实测事实；
+
   - 三个插件包的**出厂默认值**：见 `tools/check-preset.mjs` 的 `FACTORY_DEFAULTS`（**唯一真相源**，本文件不复述具体数字——换插件版本时会漂移，脚本只把它当对照）；
   - **构建期注入组的组表**：见 `tools/flavors.mjs` 的 `INJECTION_GROUPS` / `GROUP_ORDER`（**唯一真相源**——旗标、包名、注入的工具名、故意不注入的名字、是否关自动压缩、味道键与目录名的拼法、探测判据全在那里；`check-preset.mjs` / `gen-preset-bundle.mjs` / `check-bundle-flavor.mjs` / `has-bundle.mjs` / `resolve-flavor.mjs` 一律 `import` 它，本文件不复述里面的字符串）。
-- 被依赖：`skills/adg-delegation/SKILL.md`（改完 preset 核一次委派口径）、`install.ps1` / `install.sh`（把仓库源文件生成成 bundle 并选落点）、`preset/AGENTS.md`（把 `check-preset.mjs` 当门禁引用）。
+- 被依赖：`install.ps1` / `install.sh`（把仓库源文件生成成 bundle 并选落点）、`preset/AGENTS.md`（把 `check-preset.mjs` 当门禁引用）。
 - 跨模块改动路由：
   - 改 composition 的 tool 行 → **必须同步 `tools/check-preset.mjs` 的 `KNOWN_TOOLS`**，改完读 `preset/design.md`；
   - 改三个旋钮插件的版本或包名 → 同步 `FACTORY_DEFAULTS` 与 `EXPECTED_ROWS` 的 `name` / `allowedKeys`，再重跑 `node tools/check-preset.mjs`。`@deepseek-ai/*` 的包名会随 dsh 升级**改名**（引擎行那次改名就让整份 preset 被判 `broken`），所以这一步是每次 dsh 升级后都要重核的。

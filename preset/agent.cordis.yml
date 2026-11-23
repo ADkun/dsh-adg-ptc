@@ -3,7 +3,7 @@
 # 本文件是这份 preset 的**唯一真相源**：改 preset 就是改它。生成物由
 # `node tools/gen-preset-bundle.mjs` 产出（在 `.gitignore` 里），**不许手改**。
 # 设计口径与不变量见 `preset/design.md`；改动入口与校验见 `preset/AGENTS.md`；
-# 增删委派能力见技能 `adg-delegation`（`${DSH_HOME:-~/.dsh}/skills/adg-delegation/SKILL.md`）；
+# 增删委派能力见 `preset/design.md` 的「DelegationRow 与动态工具面」；
 # 未观测项（含量法）见 `preset/design.md` 的「For Agents」一节。
 #
 # This file is an AGENT-PLANE composition: the roster mounts it ONCE under a standing scope, and
@@ -29,8 +29,9 @@
 #      `acp_status`，save-token 的 `save_token_expand`）与 `compaction-basic` 的 `config.auto`
 #      只能由 `tools/gen-preset-bundle.mjs` 按探测结果注入（清单在 `tools/flavors.mjs`），
 #      不许手写进本文件 —— `tools/check-preset.mjs` 会把它们判成 ERROR。
-#   8. 调度 persona 的**约束**与**验收标准**两段是踩过的坑换来的：条目不许删，也不许改写成
-#      分步流程、固定字段表或字数预算（逐条判据见 `preset/testing-guide.md`）。
+#   8. 调度 persona 的**七个 `##` 段**（预算 / 第一原则 / 执行框架 / 子代理 / 提示 / 开发 / 约束）
+#      是踩过的坑换来的：段名不许改、条目不许删，也不许改写成分步流程、固定字段表或字数预算
+#      （逐条判据见 `preset/testing-guide.md` 的 SV2–SV4）。
 #   9. composition 里每个 `@deepseek-ai/*` 包名要对着当前安装核对：沿用旧名会让 registry 判
 #      整份 preset `broken`（`… never started`），Adg 模式在新会话里直接不可用。
 #      核对判据：`node tools/check-preset.mjs` 退 0，且真实挂载后 `agentPresets.resolve('adg-ptc')`
@@ -236,7 +237,7 @@
 # 目标域本身（goal service + session driver）仍在 host 平面，本改动不碰它们。
 # 要把 goals 加回来：还原上面那两行（`@deepseek-ai/dsh-command-goal` /
 # `@deepseek-ai/dsh-tool-goal`），并同步 `tools/check-preset.mjs` 的 KNOWN_TOOLS
-# 与技能 `adg-delegation` 的能力带清单。
+# 与 `preset/design.md` 的动态工具面口径。
 
 # ── plan mode（整段摘掉）────────────────────────────────────────────────────
 
@@ -368,7 +369,7 @@
     # 为什么没有通用 `subagent` / `subagent_fork` 行：子代理继承父代理这套 composition，
     # 一旦保留通用行，子代理就能绕过自己的范围再开一个不受限的子代理；上面那条对 `agent`
     # 的动态 deny 才是替代品。新增**委派能力**不需要动这份名单（能力面由 `delegate` 逐次
-    # 决定）；只有要改委派机制本身时才动这个文件。完整步骤见技能 `adg-delegation`。
+    # 决定）；只有要改委派机制本身时才动这个文件。完整步骤见 `preset/design.md` 的「DelegationRow 与动态工具面」。
 
     - id: agent
       name: '@deepseek-ai/dsh-tool-subagent'

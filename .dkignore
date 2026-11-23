@@ -1,0 +1,11 @@
+# dk 排除声明（.gitignore 语法）。
+# 人在此写目录级排除，一次写清，例如：docs/theory/**
+# 工具会把「判定不值得建卡」的精确路径追加到下方的 dk:proposed 分节。
+
+# 生成物：tools/gen-preset-bundle.mjs 的输出，改它没有意义（要改就改 preset/ 源文件再重跑生成）。
+bundle/**
+
+# 过程件临时目录（建卡中间产物），不进索引。
+_tmp/**
+
+# dk:proposed

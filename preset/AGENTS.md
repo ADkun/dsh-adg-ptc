@@ -1,6 +1,6 @@
 # AGENTS.md — preset（Adg preset 的定义）
 
-本模块是 Adg PTC 模式的**定义**：一份调度 persona（`## 你手上的子代理` 名册 + 分派与验收规则）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准）。**没有固定专家名册**：子代理的目标、边界、验收标准、工具面与可选 persona 全由调度者在每次委派时经全局工具 `delegate` 现给。
+本模块是 Adg PTC 模式的**定义**：一份调度 persona（`preset/agent.cordis.yml` 顶部那七个 `##` 段）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准）。**没有固定专家名册**：子代理的目标、边界、验收标准、工具面与可选 persona 全由调度者在每次委派时经全局工具 `delegate` 现给。
 `preset.yml` / `agent.cordis.yml` / `bundle.package.json` 是 **bundle 的源**（唯一真相源，仓库里没有"已安装的第二份"）；`bundle/` 下的生成物不许手改，它由 `tools/gen-preset-bundle.mjs` 生成、装进 profile 的 `dsh.profile.bundles`。
 **任何改动都要重新生成 + 重新安装 + 重启 dsh + 新对话才生效**（见「生效方式」）。设计细节与不变量一律在 `design.md`，验证判据在 `testing-guide.md`。
 
@@ -29,7 +29,8 @@ node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-plugin-save-token
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-compaction-weave
 node tools/resolve-flavor.mjs --billion-context --save-token --compaction-weave   # → `<味道键>\t<稳定目录名>\t<gen 旗标>`
 
-# 首装或重装（技能 + preset bundle + browser / desktop 工具链 + notify / delegate / settings / skill-inject 四枚子插件）
+# 首装或重装（技能 + preset bundle + browser / desktop 工具链 + 子插件：install.sh 装 notify / delegate / settings / skill-inject 四枚，
+# install.ps1 另加 ptc-parallel / turn-bookmarks / harness-identity / sandbox-notice，共八枚）
 sh install.sh                                                     # macOS / Linux
 powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 # 只给某个 profile 用 bili 注入版：sh install.sh --billion-context=on web  /  ... -BillionContext on -Profiles web
@@ -39,12 +40,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 
 ## 红线
 
-只列 preset 独有的三类（承载体积旋钮的三行、persona 预算与 `## 约束` / `## 验收标准` / `## 回复内容` 三个锚段、composition 里的 `@deepseek-ai/*` 包名核对）；每条只写结论与理由（**违反即返工**），载体的含义是该条靠什么被钉住。**根 `AGENTS.md`「关键红线」全部适用**；原表其余各条（原 #1 / #2 / #5–#14 / #16 / #17）的结论本体见 `preset/design.md` 的「非功能红线」（R1–R27）与「核心数据模型」的不变量 —— 逐条对照见本表后面的「原表其余各条的去处」。**编号沿用原表编号**（外部文档按编号引用本表，重排会让那些引用指错）。
+只列 preset 独有的三类（承载体积旋钮的三行、persona 的预算与段结构、composition 里的 `@deepseek-ai/*` 包名核对）；每条只写结论与理由（**违反即返工**），载体的含义是该条靠什么被钉住。**根 `AGENTS.md`「关键红线」全部适用**；原表其余各条（原 #1 / #2 / #5–#14 / #16 / #17）的结论本体见 `preset/design.md` 的「非功能红线」（R1–R27）与「核心数据模型」的不变量 —— 逐条对照见本表后面的「原表其余各条的去处」。**编号沿用原表编号**（外部文档按编号引用本表，重排会让那些引用指错）。
 
 | # | 红线 | 来源 / 载体 |
 |---|---|---|
-| 3 | 禁止给承载体积旋钮的三行写回覆盖值（`compaction-basic` / `tool-result-pruner` / `tool-web`）：一律用插件出厂默认；一并禁止把交付侧的证据落点判据（按【拆解立目标】里的【验收标准】逐条判定）简化成"让子代理自报"。理由：截断会把工具**已经取到**的事实切掉，子代理只能重取或拿残缺证据下结论；提前压缩让上下文不可逆失真 —— 两者都比不裁更贵；而拿不出前后对比数字就无法判断改动是否真的省了成本，所以确实要改体积旋钮时，必须按 `preset/design.md` 的「PresetRevision」里那条对比数字的不变量，改动前后各按 `preset/testing-guide.md` 的「怎么重新测量」跑一次会话审计。 | `tools/check-preset.mjs`（旋钮行）；`tools/check-preset.mjs` 的 persona 段存在性检查 + `preset/design.md`（证据落点判据） |
-| 4 | 禁止在 persona 里写 token / 读取预算或字数次数上限，也禁止把 `## 约束` / `## 验收标准` / `## 回复内容` 改写成分步流程与固定字段表。理由：那把子代理的注意力从"做对"挪到"少写"；这三个锚段约束的是"派给谁 / 派几次 / 材料怎么中转 / 写下来的东西怎么组织"。 | `tools/check-preset.mjs` 的段存在性检查；`preset/design.md` 的「对外接口」 |
+| 3 | 禁止给承载体积旋钮的三行写回覆盖值（`compaction-basic` / `tool-result-pruner` / `tool-web`）：一律用插件出厂默认；一并禁止把交付侧的证据落点判据（验收判据由调度者在每次委派里现给）简化成"让子代理自报"。理由：截断会把工具**已经取到**的事实切掉，子代理只能重取或拿残缺证据下结论；提前压缩让上下文不可逆失真 —— 两者都比不裁更贵；而拿不出前后对比数字就无法判断改动是否真的省了成本，所以确实要改体积旋钮时，必须按 `preset/design.md` 的「PresetRevision」里那条对比数字的不变量，改动前后各按 `preset/testing-guide.md` 的「怎么重新测量」跑一次会话审计。 | `tools/check-preset.mjs`（旋钮行）`[机检]`；`preset/design.md`（证据落点判据）`[评]`—— persona 已无验收判据段，见 `preset/design.md` 的「SchedulerPersona」 |
+| 4 | 禁止在 persona 里写 token / 读取预算或字数次数上限，也禁止把它的七个 `##` 段改写成分步流程与固定字段表。理由：那把子代理的注意力从"做对"挪到"少写"。**条目不许删、段名不许改** —— 逐段判据见 `preset/testing-guide.md` 的 SV2–SV4，靠对抗评审。 | `preset/design.md` 的「SchedulerPersona」（I22 / I23）；`tools/check-preset.mjs` 只查 `prefix: |-` 块在位与委派入口被提到 |
 | 15 | composition 里每个 `@deepseek-ai/*` 包名都必须对着当前安装核对（判定口径的唯一本体是 `preset/design.md` 的「核心数据模型」里那条包名核对不变量；改动后怎么生效、怎么复核见本文件「生效方式」表同名那行）。 | 真实挂载；静态自检发现不了 |
 
 **原表其余各条的去处**（原编号 → 结论本体现在在哪，跟着编号仍能找到）：
@@ -66,23 +67,23 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | 16 | `preset/design.md` 的「非功能红线」R26（`preset/agent.cordis.yml` 是 UTF-8 无 BOM） |
 | 17 | 根 `AGENTS.md`「关键红线」第 2 条（工具面是能力边界，不是提示） |
 
-**编号不重排**：本表只列 preset 独有的三类（#3 / #4 / #15），编号沿用原表编号 —— 外部文档（`desktop/design.md`、`skills/adg-delegation/SKILL.md`）按编号引用本表，重排会让那些引用指错；被移走的各条按原编号列在上表，跟着编号仍能找到。原 #3 这一条同时覆盖两项判据（体积旋钮写回 + 交付侧证据落点判据），两项都要照做，不要拆成两条。
+**编号不重排**：本表只列 preset 独有的三类（#3 / #4 / #15），编号沿用原表编号 —— 外部文档（`desktop/design.md`）按编号引用本表，重排会让那些引用指错；被移走的各条按原编号列在上表，跟着编号仍能找到。原 #3 这一条同时覆盖两项判据（体积旋钮写回 + 交付侧证据落点判据），两项都要照做，不要拆成两条。
 
-**未观测**：不重启 dsh 时新开的会话会不会直接加入重注册后的声明；量法：改一次源文件、重装 bundle，不重启就新开一个会话，读 `agentPresets.resolve('adg-ptc')` 的解析结果与调度 persona 名册是否已是新版。
+**未观测**：不重启 dsh 时新开的会话会不会直接加入重注册后的声明；量法：改一次源文件、重装 bundle，不重启就新开一个会话，读 `agentPresets.resolve('adg-ptc')` 的解析结果与调度 persona 的七个 `##` 段是否已是新版。
 
 ## 跨模块路由
 
 | 你要做什么 | 先读 | 再读 |
 |---|---|---|
-| 改委派能力 / 工具面映射（派什么、给哪些工具） | `skills/adg-delegation/SKILL.md` | 本文件「红线」→ `preset/design.md` 的「DelegationRow 与动态工具面」→ 改完跑上节第 1 条命令 |
-| 改浏览器那一段委派口径（模式 / 登录态 / 权限闸门） | `preset/design.md` 的「SchedulerPersona」 | `browser/AGENTS.md`（它消费的命令行契约）→ 根 `README.md` 的「浏览器工具链与登录态资产」一节 |
+| 改委派能力 / 工具面映射（派什么、给哪些工具） | `preset/design.md` 的「DelegationRow 与动态工具面」 | 本文件「红线」→ `delegate/AGENTS.md` → 改完跑上节第 1 条命令 |
+| 改浏览器那一段委派口径（模式 / 登录态 / 权限闸门） | `skills/adg-browser-use/SKILL.md`（「模式：默认无头，换法只有一条」＋登录协议） | `preset/design.md` 的「非功能红线」R10 / R11 / R13 / R19 → `browser/AGENTS.md`（它消费的命令行契约）→ 根 `README.md` 的「浏览器工具链与登录态资产」一节 |
 | 改 composition 的 tool 行 / 体积旋钮 | `preset/design.md` 的「非功能红线」 | `tools/design.md`（判错口径） |
 
-其余各条（改 `delegate` 插件 / 改调度 persona 名册 / 通知子插件 / 装到本机）用 `aoci` 定位该读的文件，此处不另抄。
+其余各条（改 `delegate` 插件 / 改调度 persona 的段 / 通知子插件 / 装到本机）用 `dk_map` 定位该读的文件，此处不另抄。
 
 ## 文档（真相与判据）
 
-本模块三份文档：`preset/AGENTS.md`（本文件，路由）→ [design.md](design.md)（设计、状态机与不变量）→ [testing-guide.md](testing-guide.md)（用例全表与未观测项）。三份都进 git、改了就原地更新，不建「最新稿」；过程件住 `.gitignore` 排除的 `docs-work/`，交付前清空。**文件在哪、各文件讲什么由 `aoci` 索引覆盖（每个文件一条 Entry），本模块不再另抄清单**；给人看的说明在根 `README.md`。
+本模块三份文档：`preset/AGENTS.md`（本文件，路由）→ [design.md](design.md)（设计、状态机与不变量）→ [testing-guide.md](testing-guide.md)（用例全表与未观测项）。三份都进 git、改了就原地更新，不建「最新稿」；过程件住 `.gitignore` 排除的 `docs-work/`，交付前清空。**文件在哪、各文件讲什么由 `dk` 代码索引覆盖（`.dk/map.txt` 每个文件一张卡），本模块不再另抄清单**；给人看的说明在根 `README.md`。
 
 **未观测**：本模块文档与源文件之间是否还有别的未登记漂移；量法：按根 `AGENTS.md`「Quality Gates」的文档合规那行逐条自检一遍，把发现的漂移就地写进对应文档。
 

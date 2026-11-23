@@ -33,20 +33,20 @@ last_reviewed: 2026-10-15
 | EV7 | jobs 三件套 | 给了 `pwsh` 的每一次委派必须同时给 `job_list` / `job_output` / `job_kill`（落在 `delegate` 的 `tools` 上） | I14 | `[机检]` + `[评]` |
 | EV8 | 工具面不写 `skill` | 委派行 `allow` 或 `delegate` 的 `tools` 里出现 `skill` ⇒ WARN；需要技能时由调度者给技能文件的绝对路径 +「先 read 该文件再动手」，不内联技能正文 | I15 | `[机检]` + `[评]` |
 | EV9 | 调度者专用工具 | `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit` 在 `KNOWN_TOOLS` 里（合法名，写进 `allow` 不会报 ERROR），但运行期对子代理一律返回 `subagent_session`（`runForCaller` 的 `delegationDepthOf > 0`）—— 静态检查抓不到这层语义，只能评审「有没有把它们写进某次委派的 `tools`」；期望是**从不出现**在 `tools` 里 | I9 | `[评]` |
-| SV1 | 名册 ↔ 委派行 | 委派行加了但名册没同步报 `调度名册里没有 agent_x…`；名册提到但没有委派行报 `调度名册提到 agent_x，但没有对应的委派行…`；找不到 prefix 块报 `没找到顶部 persona 的 prefix: \|- block` | I20 / `mounted → live` | `[机检]` |
-| SV2 | 名册语义 | 名册那句"只有一个通用子代理 `agent`，它干什么、能用哪些工具全看你这次委派写什么"与 `delegate` 的契约对得上：**没有固定岗位、没有专家 persona 可对照**，所以这条不再逐个岗位核对，只核"名册没有把能力面写成固定名册" | I20 | `[评]` |
-| SV3 | 两个锚段在位 | `## 约束` 的 12 个顶级 `【…】` 段（全文 21 个 `【…】` 标记里，【目标】/【要干什么】/【不要干什么】/【验收标准】是「【拆解立目标】」段的子项，不是顶级段；【思考框架闸门】曾短暂在位，已由插件 `adg-skill-inject` 取代——persona 里**不该**再出现它）、`## 验收标准` 的验收判据那一段与 `## 回复内容` 的交付纪律段都还在。**没有脚本查这三个锚段**（`tools/check-preset.mjs` 是逐行文本扫描器，只扫委派行与 persona 段名），所以本用例靠对抗评审：逐段对照 `preset/agent.cordis.yml` 调度 persona 的原文，判有没有段被删、被合并或被改写 | I22 | `[评]` |
-| SV4 | 锚段语义 | 逐段读：不得出现预算 / 字数 / 次数上限；不得被改写成"先做 A 再做 B"的分步流程；不得删掉问用户、挂号、digest、接续、验收判据任何一条 | I23 / R4 / R14–R17 | `[评]` |
-| SV5 | 提问纪律 | `ask_user_question` 不进任何一次 `delegate` 的 `tools`（它同样在 `BUILTIN_DENY` 里）；给了 `ask_user` 的子代理撞上必须问人的岔路时**直接问用户**（卡片落在调度者与用户对话的那个会话里，答复回到它手上），不再走"停手 → 等调度者转达"；调度侧仍保留"不确定就问、一次问齐、不设次数上限" | I17 / R12 / R20 | `[机检]` + `[评]` |
-| SV6 | 权限闸门 | 调度侧保留"先确认文件策略、受限时先问用户"的措辞；浏览器那一段委派口径保留失败签名与"停手 + 如实报出"；两处都不得写成"权限强制"；切换权限后只能重派，不得写成"旧子代理自动就能用" | R10 / R11 | `[评]` |
+| SV1 | prefix 块与委派入口 | 找不到 prefix 块报 `没找到顶部 persona 的 prefix: \|- block`；persona 既没点名任何委派行的工具名、也没提到 `delegate` ⇒ ERROR `调度 persona 既没点名 X，也没提到唯一委派入口 delegate` | I20 | `[机检]` |
+| SV2 | persona 段结构 | 七个顶级 `##` 段逐个在位、段名未改：`## 预算` / `## 第一原则：优雅与审美` / `## 执行框架`（内含 `### 验证子代理`）/ `## 子代理` / `## 提示` / `## 开发` / `## 约束`；全文 `【` 计数为 0。**没有脚本查段结构**（`tools/check-preset.mjs` 只切 `prefix: \|-` 块判 `suffix:` 与委派入口），所以靠对抗评审逐段对照 `preset/agent.cordis.yml` 原文 | I22 | `[评]` |
+| SV3 | 段内条目不许删、不许合并 | 逐段对照原文：条目只许加不许删，段不许被合并或改名；`## 约束` 下那条脱敏必须在（只剩一条是现行形态，不是漏段） | I22 | `[评]` |
+| SV4 | 段内条目语义 | 不得出现预算 / 字数 / 次数上限；不得被改写成"先做 A 再做 B"的分步流程或固定字段表。旧 `【…】` 段承载的编排口径已退场（合并 / 接续 / digest / 闸门 / 挂号），**别按旧描述去找段或判漏写** | I23 / R4 / 见 R14–R17 的载体栏 | `[评]` |
+| SV5 | 提问纪律 | `ask_user_question` 不进任何一次 `delegate` 的 `tools`（它在 `BUILTIN_DENY` 里）；给了 `ask_user` 的子代理撞上必须问人的岔路时**直接问用户**（卡片落在调度者与用户对话的那个会话里，答复回到它手上），不再走"停手 → 等调度者转达"。persona 侧已无"不确定就问 / 一次问齐 / 不设次数上限"这一段（见 `preset/design.md` 的「退场结论」），别按它判 | I17 / R12 | `[机检]` + `[评]` |
+| SV6 | 权限闸门 | 口径由 `skills/adg-browser-use/SKILL.md` 承担：受限沙箱起不来与"停手 + 如实报出"。不得写成"权限强制"；切换权限后只能重派，不得写成"旧子代理自动就能用" | R10 / R11 | `[评]` |
 | SV7 | 登录入口 | 不存在"预先禁止登录"或把"请用户手动登录"写成失败的措辞 | R13 | `[评]` |
 | SV8 | 浏览器模式 | 保留"模式由**调度者**在派发前判定并写进委派"（确定不需要登录 / 验证码 → 无头；确定需要 → 有头；拿不准 → 先无头、真撞上登录墙 / 验证码再换成有头），且不再出现"派发前问用户有头 / 无头、每任务问一次"的措辞；工具层默认 `browser/lib/target.mjs` 的 `MODE_DEFAULT = 'headless'` 不得被改 | R19 | `[评]` + `[机检]` |
-| SV9 | 浏览器命令行契约 | 委派文本里给子代理的命令名与输出行（`profile` / `launch` / `status` / `text` / `eval` / `shot` / `close`、`STATE=` / `PORT=` / `PROFILE=`）与 `browser/lib/` 的实现一致。**没有脚本读 persona 文本**，所以本用例靠对抗评审：评审者当场跑 `cd browser && node cli.mjs help` 读出实际命令清单，再拿 persona 里出现的每个命令名与输出行逐项对照，多一个少一个都不算过 | R14 | `[评]` |
-| SV10 | 委派一律后台 | 不存在"阻塞等待某个委派"的措辞，也不存在"用 `pwsh` 睡眠 / 轮询等委派跑完"的措辞（派完即结束本轮） | R18 | `[评]` |
+| SV9 | 浏览器命令行契约 | `skills/adg-browser-use/SKILL.md` 与各能力带的委派建议里给子代理的命令名与输出行（`profile` / `launch` / `status` / `text` / `eval` / `shot` / `close`、`STATE=` / `PORT=` / `PROFILE=`）与 `browser/lib/` 的实现一致：当场跑 `cd browser && node cli.mjs help` 读出实际命令清单，再拿技能里出现的每个命令名与输出行逐项对照，多一个少一个都不算过（persona 里已无这段） | R14 | `[评]` |
+| SV10 | 委派一律后台 | 委派行 `config.backgroundMode` 是 `continuable`（唯一委派入口那条不是 ⇒ ERROR，见 EV5）；真实委派可续：子代理在跑时 `send_message` 能送达、结算后能接回。persona 侧已无"不许阻塞等待"那一段，别按它判 | R18 | `[机检]` + `[人]` |
 | SV11 | 人工介入那一段 | 子代理侧的人工介入默认走 `ask_user` 直问；`notify_user` 是 `BUILTIN_DENY` 之外**刻意可给**的**单向补充**，不是替代 —— `ask_user` 走不通时子代理才退回"喊一声 + 把未决问题写进最终结果报回调度者"（调度 persona 里已不再有"转达"这段，改由技能与 `notify/design.md` 承担） | R20 | `[评]` |
 | SV12 | `suffix` 不在位 | 组合文本里 `- id: persona` 的 `config` 内**没有** `suffix:` 字段行：0.2.1-rc.2 起 `{{cwd}}` 不再是注册的 prompt 变量（只有 `provider` / `model`），persona suffix section 走插值路径会抛 `unknown prompt variable "{{cwd}}"`；工作目录由 `working-directory:current` 运行时上下文提供（`interpolate:false`） | 「SchedulerPersona」 | `[机检]` + `[评]` |
 | SV13 | plan mode 不挂进 preset | `preset/agent.cordis.yml` 里没有 `planning` 组、没有 `@deepseek-ai/dsh-plan-mode` 行（摘掉处留一段中文注释，写明两条理由与加回方法）；评审时顺带确认会话里的 `/plan` 与 `exit_plan_mode` 来自 host 组合而不是本 preset —— 从本 preset 拿掉它不影响它们存在，只影响它们由谁提供 | R27 | `[评]` |
-| BV1 | 真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且名册与委派行的形状符合根 `README.md` 的「真实挂载验证」一节的判据 | `deployed → mounted` / I1 / I2 | `[人]` 真实挂载 |
+| BV1 | 真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行的形状符合根 `README.md` 的「真实挂载验证」一节的判据 | `deployed → mounted` / I1 / I2 | `[人]` 真实挂载 |
 | BV2 | 真实生效 | 改一个可观察点（例如某次委派经 `delegate` 的 `tools` 少给一个工具），重启 dsh 后在新对话里委派一次，子代理报出的工具目录随之变化 | I2 / I18 | `[人]` 真实委派 |
 | BV3 | 成本结论 | 任何成本结论都附改动前后各一次的会话审计数字，且比较看比例与量级 | I4 / I6 | `[人]` 会话审计 |
 | DV1 | `delegate` 的动态工具面 | 调度者给的 `tools` 就是子代理那次可见的工具目录；未知名剔除后逐条落在 `tools_note`；`run_code` 当场抛错 | I9 / I16 / I18 | `[人]` 真实委派 |
@@ -83,7 +83,7 @@ last_reviewed: 2026-10-15
 | `install.ps1` / `install.sh` 与 `dsh.profile.bundles` | 稳定落点目录名（每种味道一个，由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导、可用 `node tools/resolve-flavor.mjs --list` 现取，**不要写死**）与注册行里的 preset id `adg`；外加 `adg-delegate` 的三格（node_modules 真目录 + dependencies + `dsh.profile.bundles`） | 装上了但 profile 拿不到（光有依赖不算选中）；只装了 bundle 却没装 `adg-delegate` ⇒ 调度者手上没有任何委派工具 | 跑 PV8；再看该 profile 的 `dsh.profile.bundles` 是否含两个包名，并核对 `install.*` 4c-5 的断言 |
 | `delegate/` 子插件 | `delegate` 的工具名与参数（`description` / `prompt` / `tools` / `persona` / `background`）、`ask_user` 的工具名与它的提问语义（owner＝派它的调度者）、`BUILTIN_DENY`（含"`ask_user` 不在里面"这条 `MUST_BE_AVAILABLE_TO_CHILDREN` 断言）、`tools_note` 的形状 | 调度 persona 教出插件不认的用法，或点名的工具静默失效 | `cd delegate && node --test test` + 一次真实委派（DV1 / DV2） |
 | `notify/` 子插件 | 委派时经 `delegate` 的 `tools` 给子代理的 `notify_user`（人工介入的**单向补充**；默认那条问人通道是 `adg-delegate` 的 `ask_user`，见上一行） | 插件没同时装 ⇒ 每次委派抛 `names unknown global tool "notify_user"` | `cd notify && node --test test` + 一次真实委派让子代理调它 |
-| `skills/adg-delegation/SKILL.md` | 委派能力 / 工具面映射的形状与自检命令 | 手册教出坏映射 | 按手册改一次委派能力，跑 PV1 与 SV1 |
+
 
 ## 人工 review 项
 
@@ -115,4 +115,4 @@ last_reviewed: 2026-10-15
 
 **未观测**：重启 dsh 后 `notify_user` 是否真的出现在子代理工具面、子代理是否在正确时机主动调用它、toast 的人眼可见形态；量法：重启后在新会话里委派一次（委派时把 `notify_user` 给它）让它调一次，并核对转录里的调用时点。
 
-**未观测**：`ask_user` 那条登录墙端到端链路是否真的走通（子代理撞墙 → 用 `ask_user` 问用户 → 用户在有头窗口里登录 → 答复回到子代理 → 子代理自己复核登录态 → 抓到登录后内容）；量法：在真站点登录墙前派一次带 `ask_user` 的浏览器委派，在转写里检索它这一轮调的是 `ask_user` 还是 `notify_user`，并核对它拿到答复后有没有自己复核一次登录态（调度者侧的登录口径见【浏览器：模式】与【不确定就问】）。
+**未观测**：`ask_user` 那条登录墙端到端链路是否真的走通（子代理撞墙 → 用 `ask_user` 问用户 → 用户在有头窗口里登录 → 答复回到子代理 → 子代理自己复核登录态 → 抓到登录后内容）；量法：在真站点登录墙前派一次带 `ask_user` 的浏览器委派，在转写里检索它这一轮调的是 `ask_user` 还是 `notify_user`，并核对它拿到答复后有没有自己复核一次登录态（登录口径现由 `skills/adg-browser-use/SKILL.md` 的登录协议承担）。

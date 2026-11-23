@@ -54,7 +54,7 @@ node tools/resolve-flavor.mjs --list                                            
 
 ## 文档（真相与判据）
 
-本模块三份文档：`tools/AGENTS.md`（本文件，路由）→ [design.md](design.md)（设计、不变量与数据模型）→ [testing-guide.md](testing-guide.md)（用例全表、迁移矩阵与未观测项）。三份都进 git、改了就原地更新，不建「最新稿」；过程件住 `.gitignore` 排除的 `docs-work/`，交付前清空。**文件在哪、各文件讲什么由 `aoci` 索引覆盖（每个文件一条 Entry），本模块不再另抄清单**；给人看的说明在根 `README.md`。
+本模块三份文档：`tools/AGENTS.md`（本文件，路由）→ [design.md](design.md)（设计、不变量与数据模型）→ [testing-guide.md](testing-guide.md)（用例全表、迁移矩阵与未观测项）。三份都进 git、改了就原地更新，不建「最新稿」；过程件住 `.gitignore` 排除的 `docs-work/`，交付前清空。**文件在哪、各文件讲什么由 `dk` 代码索引覆盖（`.dk/map.txt` 每个文件一张卡），本模块不再另抄清单**；给人看的说明在根 `README.md`。
 
 ## 生效方式
 

@@ -37,7 +37,7 @@ whenToUse: 用户要压测一个方案或决策、要你「一直问到没有含
 
 **事实**是环境里查得到的东西，查它是你的活，不是用户的活：仓库 / 本机文件用 `tools.read` / `tools.glob` / `tools.grep` / `tools.pwsh`；公网用 `tools.web_search` / `tools.web_fetch`（都在 `run_code` 里）。一两次嵌套调用能答完的自己答 —— 为一次抓取派子代理要多付一整个子代理的固定开销。
 
-**要子代理查才值得的**（成片调研、多源交叉、要独立视角）走 Adg 唯一的委派入口 `delegate`（在程序里 `await tools.delegate({...})`），写法照 `adg-delegation` 的 ④ 全网检索 / ⑤ 本地检索两条能力带：`tools` 给 `['read','glob','grep','web_search','web_fetch','notify_user']`（⑤）或 `['web_search','web_fetch','notify_user']`（④），**不要设 `background`**（缺省就是后台 continuable），`prompt` 里写清要它答**哪几个具体问题**、每条结论带可复核的位置锚。
+**要子代理查才值得的**（成片调研、多源交叉、要独立视角）走 Adg 唯一的委派入口 `delegate`（在程序里 `await tools.delegate({...})`）：`tools` 给 `['read','glob','grep','web_search','web_fetch','notify_user']`（本机 + 公网）或 `['web_search','web_fetch','notify_user']`（只公网），**不要设 `background`**（缺省就是后台 continuable），`prompt` 里写清要它答**哪几个具体问题**、每条结论带可复核的位置锚。
 
 **硬判据（这份技能存在的原因）**：Adg 里**没有**「顺手在后台起了个调研子代理」这种不留痕的事 —— 只有真的调用了 `tools.delegate`、拿到返回的 `subagent_id`，才算派过。没调就不许在回答里写「我已派子代理去查」：要么当场调，要么把这件事写成「未查」。坏形态就是：声称后台派了调研子代理，而 `await tools.list_agents({})` 里什么都没有。
 
@@ -61,7 +61,7 @@ whenToUse: 用户要压测一个方案或决策、要你「一直问到没有含
 
 ## 与 Adg 的分工
 
-- 本技能是**调度者自用**的：不要再把这份文件的路径转给子代理，子代理需要的是 `adg-delegation` / `adg-browser-use` / `adg-computer-use`。
+- 本技能是**调度者自用**的：不要再把这份文件的路径转给子代理，子代理需要的是 `adg-browser-use` / `adg-computer-use`。
 - 访谈进行中你仍然只做调度与汇总：不碰文件、不改系统设置、不操作网页（唯一例外仍是「中转材料」允许的平台临时目录）。
 - 共识达成后的落地照常走 Adg 的委派流程（按能力带现给 `tools`）。
 
