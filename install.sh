@@ -384,7 +384,7 @@ else
   desktop_note="未找到 $desktop_src，跳过 desktop/ 工具链部署"
 fi
 
-# ── 2b. notify/ 插件（notify_user 工具）────────────────────────────────────────
+# ── 2b. subplugins/notify/ 插件（notify_user 工具）────────────────────────────────────────
 # 与 preset bundle 的区别（别混成一条，两者是不同的加载路径）：
 #   preset bundle 靠 profile 里的 link: 依赖 + dsh.profile.bundles 装载；
 #   本插件是**普通插件包**，靠 profile 里的 file: 依赖 + dsh.profile.bundles 装载。
@@ -395,17 +395,17 @@ fi
 # 先把源码拷到用户根下的**稳定副本**，再让每个 profile 依赖它：profile 里的 file: 指向仓库
 # 工作区的话，仓库一移动/删除那个 profile 就解析不到包了。代价是改源码后要跑一次本脚本。
 # 稳定副本按内容比对——内容没变就不碰，免得 pnpm 在下次 add 时又要重装（dsh 在跑时那步会失败）。
-notify_src="$here/notify"
+notify_src="$here/subplugins/notify"
 notify_dest="$root/plugins/adg-notify"
 notify_note=""
 notify_skipped=0
 # 4c-1 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
 notify_in_profile=""
 if [ ! -f "$notify_src/package.json" ]; then
-  notify_note="未找到 $notify_src，跳过 notify/ 插件部署"
+  notify_note="未找到 $notify_src，跳过 subplugins/notify/ 插件部署"
   notify_skipped=1
 else
-  # 这里的清单与 notify/package.json 的 `files` 字段**故意不同**：本清单比它多 `cli.mjs`（仓库内自测 / 手工发通知用）与 `package.json`（稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。`files` 那 8 条是给 npm pack 用的，所以各 profile 里那份副本是 9 个文件、没有 `cli.mjs` 是预期。差异是刻意的，见 notify/testing-guide.md 的漂移检测一节。
+  # 这里的清单与 subplugins/notify/package.json 的 `files` 字段**故意不同**：本清单比它多 `cli.mjs`（仓库内自测 / 手工发通知用）与 `package.json`（稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。`files` 那 8 条是给 npm pack 用的，所以各 profile 里那份副本是 9 个文件、没有 `cli.mjs` 是预期。差异是刻意的，见 subplugins/notify/testing-guide.md 的漂移检测一节。
   # 注意：稳定副本 ↔ profile 副本是**逐文件**硬链接，往这里加一个新文件（比如 lib/user-settings.mjs）
   # **不会**自己传播到已经装好的 profile —— pnpm 只在 `add` 时拷文件。脚本尾部的核对会把这种情况报出来。
   mkdir -p "$notify_dest/lib" "$notify_dest/scripts"
@@ -413,7 +413,7 @@ else
   for notify_rel in index.mjs cli.mjs lib/toast.mjs lib/user-settings.mjs scripts/toast.ps1 cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$notify_src/$notify_rel" ]; then
-      notify_note="notify/ 部署不完整：源里缺 $notify_rel"
+      notify_note="subplugins/notify/ 部署不完整：源里缺 $notify_rel"
       notify_skipped=1
       break
     fi
@@ -425,36 +425,36 @@ else
   done
   if [ "$notify_skipped" -eq 0 ]; then
     if [ "$notify_copied" -gt 0 ]; then
-      notify_note="notify/ 插件 -> $notify_dest（本次更新 $notify_copied 个文件）"
+      notify_note="subplugins/notify/ 插件 -> $notify_dest（本次更新 $notify_copied 个文件）"
     else
-      notify_note="notify/ 插件 -> $notify_dest（已是最新，无需拷贝）"
+      notify_note="subplugins/notify/ 插件 -> $notify_dest（已是最新，无需拷贝）"
     fi
   fi
 fi
 
-# ── 2b-2. delegate/ 插件（`delegate` 工具）─────────────────────────────────────
+# ── 2b-2. subplugins/delegate/ 插件（`delegate` 工具）─────────────────────────────────────
 # 与 2b 同形（普通插件包、file: 依赖、用户根下的稳定副本）。它是**唯一的委派入口**：
 # preset 里那条委派行只是"子代理后端"（toolName `agent`），调度者真正用来开子代理、并给那一次
 # 指定目标 / 工具面 / persona 的是本插件的 `delegate`。漏装的后果比另两个更重 —— 调度者手上会
 # 没有任何委派工具（`agent` 在它自己的内置 deny 名单里，子代理永远拿不到它）。同样必须重启 dsh 才注册。
-delegate_src="$here/delegate"
+delegate_src="$here/subplugins/delegate"
 delegate_dest="$root/plugins/adg-delegate"
 delegate_note=""
 delegate_skipped=0
 # 4c-5 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
 delegate_in_profile=""
 if [ ! -f "$delegate_src/package.json" ]; then
-  delegate_note="未找到 $delegate_src，跳过 delegate/ 插件部署"
+  delegate_note="未找到 $delegate_src，跳过 subplugins/delegate/ 插件部署"
   delegate_skipped=1
 else
-  # 本清单与 delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
   mkdir -p "$delegate_dest/lib"
   delegate_copied=0
   for delegate_rel in index.mjs lib/delegate.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$delegate_src/$delegate_rel" ]; then
-      delegate_note="delegate/ 部署不完整：源里缺 $delegate_rel"
+      delegate_note="subplugins/delegate/ 部署不完整：源里缺 $delegate_rel"
       delegate_skipped=1
       break
     fi
@@ -466,37 +466,37 @@ else
   done
   if [ "$delegate_skipped" -eq 0 ]; then
     if [ "$delegate_copied" -gt 0 ]; then
-      delegate_note="delegate/ 插件 -> $delegate_dest（本次更新 $delegate_copied 个文件）"
+      delegate_note="subplugins/delegate/ 插件 -> $delegate_dest（本次更新 $delegate_copied 个文件）"
     else
-      delegate_note="delegate/ 插件 -> $delegate_dest（已是最新，无需拷贝）"
+      delegate_note="subplugins/delegate/ 插件 -> $delegate_dest（已是最新，无需拷贝）"
     fi
   fi
 fi
 
-# ── 2b-3. settings/ 插件（设置页「Adg 设置」）──────────────────────────────────
+# ── 2b-3. subplugins/settings/ 插件（设置页「Adg 设置」）──────────────────────────────────
 # 与 2b / 2b-1 / 2b-2 同形（普通插件包、file: 依赖、用户根下的稳定副本）。这是唯一带前端的
 # 一枚：宿主半边 index.js 注册同源路由 /api/adg-settings，客户端半边 client.js 往
 # settings.section 挂一页（order 38），两半由同一份登记表 lib/schema.mjs 驱动。
 # 漏装的症状是"设置页里少一页"，而不是委派报错；它也**不影响 notify 的默认值**：adg-notify
 # 只按文件契约读 adg-settings.json，文件不在就回落到出厂默认。同样必须重启 dsh 才注册。
-settings_src="$here/settings"
+settings_src="$here/subplugins/settings"
 settings_dest="$root/plugins/adg-settings"
 settings_note=""
 settings_skipped=0
 # 4c-7 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
 settings_in_profile=""
 if [ ! -f "$settings_src/package.json" ]; then
-  settings_note="未找到 $settings_src，跳过 settings/ 插件部署"
+  settings_note="未找到 $settings_src，跳过 subplugins/settings/ 插件部署"
   settings_skipped=1
 else
-  # 本清单与 settings/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/settings/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。
   mkdir -p "$settings_dest/lib"
   settings_copied=0
   for settings_rel in index.js client.js lib/schema.mjs lib/skills.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$settings_src/$settings_rel" ]; then
-      settings_note="settings/ 部署不完整：源里缺 $settings_rel"
+      settings_note="subplugins/settings/ 部署不完整：源里缺 $settings_rel"
       settings_skipped=1
       break
     fi
@@ -508,14 +508,14 @@ else
   done
   if [ "$settings_skipped" -eq 0 ]; then
     if [ "$settings_copied" -gt 0 ]; then
-      settings_note="settings/ 插件 -> $settings_dest（本次更新 $settings_copied 个文件）"
+      settings_note="subplugins/settings/ 插件 -> $settings_dest（本次更新 $settings_copied 个文件）"
     else
-      settings_note="settings/ 插件 -> $settings_dest（已是最新，无需拷贝）"
+      settings_note="subplugins/settings/ 插件 -> $settings_dest（已是最新，无需拷贝）"
     fi
   fi
 fi
 
-# ── 2b-4. skill-inject/ 插件（框架注入）──────────────────────────────────────
+# ── 2b-4. subplugins/skill-inject/ 插件（框架注入）──────────────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在 agent/created 时判定"这个 agent 的 preset 是不是 adg-ptc"（判定只看
 # preset；子代理是否也注入由设置键 skillInjectSubagent 决定，默认关），是就在它自己的
@@ -523,24 +523,24 @@ fi
 # skills/<技能名>/SKILL.md 的一份（技能列表由设置页从当前可用技能里列出；出厂默认
 # execution-framework）。技能文件都是本脚本第 1 节拷的。
 # 漏装的症状是调度者的系统提示词里没有框架段（静默退回"靠模型自觉 read"的旧状态），不报错。
-inject_src="$here/skill-inject"
+inject_src="$here/subplugins/skill-inject"
 inject_dest="$root/plugins/adg-skill-inject"
 inject_note=""
 inject_skipped=0
 # 4c-9 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
 inject_in_profile=""
 if [ ! -f "$inject_src/package.json" ]; then
-  inject_note="未找到 $inject_src，跳过 skill-inject/ 插件部署"
+  inject_note="未找到 $inject_src，跳过 subplugins/skill-inject/ 插件部署"
   inject_skipped=1
 else
-  # 本清单与 skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib/。
   mkdir -p "$inject_dest/lib"
   inject_copied=0
   for inject_rel in index.mjs client.js lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$inject_src/$inject_rel" ]; then
-      inject_note="skill-inject/ 部署不完整：源里缺 $inject_rel"
+      inject_note="subplugins/skill-inject/ 部署不完整：源里缺 $inject_rel"
       inject_skipped=1
       break
     fi
@@ -552,9 +552,9 @@ else
   done
   if [ "$inject_skipped" -eq 0 ]; then
     if [ "$inject_copied" -gt 0 ]; then
-      inject_note="skill-inject/ 插件 -> $inject_dest（本次更新 $inject_copied 个文件）"
+      inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（本次更新 $inject_copied 个文件）"
     else
-      inject_note="skill-inject/ 插件 -> $inject_dest（已是最新，无需拷贝）"
+      inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（已是最新，无需拷贝）"
     fi
   fi
 fi

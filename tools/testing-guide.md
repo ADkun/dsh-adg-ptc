@@ -111,7 +111,7 @@ last_reviewed: 2026-10-05
 | 用例 | 断言内容 | 载体 |
 |---|---|---|
 | 另建一个工作副本，删掉 `preset/preset.yml`，分别跑 `node tools/check-preset.mjs` 与 `node tools/gen-preset-bundle.mjs` | 校验器**不会**报警（它只看 `agent.cordis.yml`），而生成器退出码 `1` 并报 `preset/preset.yml 里没有可用的 name:` —— 这条脱钩由**构建层**拦截 | 机检 |
-| 在 `install.ps1` / `install.sh` 中检索它们引用的仓库内路径，逐个 `Test-Path` | 每条被引用的仓库内路径都存在（当前五项：`preset/preset.yml`、`preset/agent.cordis.yml`、`preset/bundle.package.json`、`skills/`（遍历其下每个 `SKILL.md`）、`delegate/`（`adg-delegate` 稳定副本的源））；任一条不存在即为**脱钩** | 人（改脚本后必做） |
+| 在 `install.ps1` / `install.sh` 中检索它们引用的仓库内路径，逐个 `Test-Path` | 每条被引用的仓库内路径都存在（当前五项：`preset/preset.yml`、`preset/agent.cordis.yml`、`preset/bundle.package.json`、`skills/`（遍历其下每个 `SKILL.md`）、`subplugins/delegate/`（`adg-delegate` 稳定副本的源））；任一条不存在即为**脱钩** | 人（改脚本后必做） |
 | 把一个包从目标 profile 的 `node_modules` 里挪走，重跑 `install.*` | 脚本必须**只报告、不写** `dsh.profile.bundles`（"写进列表"与"包装上了"必须同时成立）；对 profile 层遗留的旧 `- insert:` 挂载行同样**只报告、不代删**（脚本不猜用户手改过的文件） | 机检 |
 | **dsh 正在运行时**重跑 `install.*`（有变更需要重装依赖时） | `pnpm add link:` 失败（`os error 32` / `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`），脚本**如实报告并继续**；包已在位不算失败。判据：包不在位即被上一条挡住 | 机检 |
 | 比对 `install.ps1` 与 `install.sh` 的部署集合 | 两个脚本的清单必须逐项一致（本仓库声明"行为等价"） | 未实现：当前没有一条命令跑完的自动化比对 |

@@ -94,7 +94,7 @@ for (const flag of flags) {
 const ACTIVE_GROUPS = GROUP_ORDER.filter((group) => flags.has(INJECTION_GROUPS[group].flag))
 const outDir = resolve(positional[0] ?? join(repo, 'bundle', 'adg-ptc'))
 
-/** Loader 行 id 与 preset 身份。改 id 会改掉运行期的 preset 身份：第一方子插件一律按 `TARGET_PRESET = 'adg-ptc'` 判定（见 skill-inject/lib/section.mjs 与 harness-identity/lib/section.mjs），README 的挂载判据也按它。 */
+/** Loader 行 id 与 preset 身份。改 id 会改掉运行期的 preset 身份：第一方子插件一律按 `TARGET_PRESET = 'adg-ptc'` 判定（见 subplugins/skill-inject/lib/section.mjs 与 subplugins/harness-identity/lib/section.mjs），README 的挂载判据也按它。 */
 const PRESET_ID = 'adg-ptc'
 const LOADER_ROW_ID = `preset-${PRESET_ID}`
 /** 名册排序缺省值：排在出厂 preset（standard=1 … cordis）之后。 */

@@ -6,7 +6,7 @@
 
 ## 命令
 
-零依赖，只要 Node（`browser/package.json` 与 `notify/package.json` 都声明 `>= 22`）。仓库根没有 `package.json`。
+零依赖，只要 Node（`browser/package.json` 与 `subplugins/notify/package.json` 都声明 `>= 22`）。仓库根没有 `package.json`。
 
 ```sh
 # 静态自检（逐行文本扫描，不是 YAML 解析器）：exit 0 通过 / 1 有 ERROR / 2 读不到目标文件
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 |---|---|
 | 1 | `preset/design.md` 的「非功能红线」R22（`validated` 与 `mounted` 不是一回事）；不变量本体在它的「PresetRevision」一节 I1 / I5 |
 | 2 | `preset/design.md` 的「非功能红线」R23（没重启 dsh 不许宣称已生效）；不变量本体在它的 I2 |
-| 5 | 根 `AGENTS.md`「关键红线」第 1 条与 `4b`；细节在 `delegate/AGENTS.md` 的 R1 |
+| 5 | 根 `AGENTS.md`「关键红线」第 1 条与 `4b`；细节在 `subplugins/delegate/AGENTS.md` 的 R1 |
 | 6 | 根 `AGENTS.md`「关键红线」第 6 条 |
 | 7 | 根 `AGENTS.md`「关键红线」第 5 条 |
 | 8 | 根 `AGENTS.md`「关键红线」第 7 条；`tools_note` 与条件性注册的名字见 `preset/design.md` 的 R8 |
@@ -75,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 
 | 你要做什么 | 先读 | 再读 |
 |---|---|---|
-| 改委派能力 / 工具面映射（派什么、给哪些工具） | `preset/design.md` 的「DelegationRow 与动态工具面」 | 本文件「红线」→ `delegate/AGENTS.md` → 改完跑上节第 1 条命令 |
+| 改委派能力 / 工具面映射（派什么、给哪些工具） | `preset/design.md` 的「DelegationRow 与动态工具面」 | 本文件「红线」→ `subplugins/delegate/AGENTS.md` → 改完跑上节第 1 条命令 |
 | 改浏览器那一段委派口径（模式 / 登录态 / 权限闸门） | `skills/adg-browser-use/SKILL.md`（「模式：默认无头，换法只有一条」＋登录协议） | `preset/design.md` 的「非功能红线」R10 / R11 / R13 / R19 → `browser/AGENTS.md`（它消费的命令行契约）→ 根 `README.md` 的「浏览器工具链与登录态资产」一节 |
 | 改 composition 的 tool 行 / 体积旋钮 | `preset/design.md` 的「非功能红线」 | `tools/design.md`（判错口径） |
 
@@ -97,6 +97,6 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + 重启 dsh + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言）；再在新会话里用 `delegate` 派一个子代理，让它报工具目录里看得见注入的那几个名字 |
 | composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级改名，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 
-其余各类（`notify/` / `delegate/` / `settings/` / `skill-inject/` / `ptc-parallel/` / `turn-bookmarks/` / `browser/` / `desktop/` / 本仓库任何 `.md`）的生效口径与复核指针见根 `AGENTS.md` 的「生效方式」表与各自模块 `AGENTS.md` 的对应节 —— 此处不另抄。`@deepseek-ai/*` 包名那行留在本表里，因为本文件「红线」#15 指的就是它。
+其余各类（`subplugins/notify/` / `subplugins/delegate/` / `subplugins/settings/` / `subplugins/skill-inject/` / `subplugins/ptc-parallel/` / `subplugins/turn-bookmarks/` / `browser/` / `desktop/` / 本仓库任何 `.md`）的生效口径与复核指针见根 `AGENTS.md` 的「生效方式」表与各自模块 `AGENTS.md` 的对应节 —— 此处不另抄。`@deepseek-ai/*` 包名那行留在本表里，因为本文件「红线」#15 指的就是它。
 
 **已知限制**：dsh 正在运行时 `pnpm` 会因文件被占用而失败（`os error 32` / `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`），脚本会如实报告并继续；包已在位时不算失败。要真正装/换依赖先关掉 dsh。

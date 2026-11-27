@@ -43,14 +43,14 @@ last_reviewed: 2026-10-15
 | SV8 | 浏览器模式 | 保留"模式由**调度者**在派发前判定并写进委派"（确定不需要登录 / 验证码 → 无头；确定需要 → 有头；拿不准 → 先无头、真撞上登录墙 / 验证码再换成有头），且不再出现"派发前问用户有头 / 无头、每任务问一次"的措辞；工具层默认 `browser/lib/target.mjs` 的 `MODE_DEFAULT = 'headless'` 不得被改 | R19 | `[评]` + `[机检]` |
 | SV9 | 浏览器命令行契约 | `skills/adg-browser-use/SKILL.md` 与各能力带的委派建议里给子代理的命令名与输出行（`profile` / `launch` / `status` / `text` / `eval` / `shot` / `close`、`STATE=` / `PORT=` / `PROFILE=`）与 `browser/lib/` 的实现一致：当场跑 `cd browser && node cli.mjs help` 读出实际命令清单，再拿技能里出现的每个命令名与输出行逐项对照，多一个少一个都不算过（persona 里已无这段） | R19 | `[评]` |
 | SV10 | 委派一律后台 | 委派行 `config.backgroundMode` 是 `continuable`（唯一委派入口那条不是 ⇒ ERROR，见 EV5）；真实委派可续：子代理在跑时 `send_message` 能送达、结算后能接回。persona 侧已无"不许阻塞等待"那一段，别按它判 | R18 | `[机检]` + `[人]` |
-| SV11 | 人工介入那一段 | 子代理侧的人工介入默认走 `ask_user` 直问；`notify_user` 是 `BUILTIN_DENY` 之外**刻意可给**的**单向补充**，不是替代 —— `ask_user` 走不通时子代理才退回"喊一声 + 把未决问题写进最终结果报回调度者"（调度 persona 里已不再有"转达"这段，改由技能与 `notify/design.md` 承担） | R20 | `[评]` |
+| SV11 | 人工介入那一段 | 子代理侧的人工介入默认走 `ask_user` 直问；`notify_user` 是 `BUILTIN_DENY` 之外**刻意可给**的**单向补充**，不是替代 —— `ask_user` 走不通时子代理才退回"喊一声 + 把未决问题写进最终结果报回调度者"（调度 persona 里已不再有"转达"这段，改由技能与 `subplugins/notify/design.md` 承担） | R20 | `[评]` |
 | SV12 | `suffix` 不在位 | 组合文本里 `- id: persona` 的 `config` 内**没有** `suffix:` 字段行：0.2.1-rc.2 起 `{{cwd}}` 不再是注册的 prompt 变量（只有 `provider` / `model`），persona suffix section 走插值路径会抛 `unknown prompt variable "{{cwd}}"`；工作目录由 `working-directory:current` 运行时上下文提供（`interpolate:false`） | 「SchedulerPersona」 | `[机检]` + `[评]` |
 | SV13 | plan mode 不挂进 preset | `preset/agent.cordis.yml` 里没有 `planning` 组、没有 `@deepseek-ai/dsh-plan-mode` 行（摘掉处留一段中文注释，写明两条理由与加回方法）；评审时顺带确认会话里的 `/plan` 与 `exit_plan_mode` 来自 host 组合而不是本 preset —— 从本 preset 拿掉它不影响它们存在，只影响它们由谁提供 | R27 | `[评]` |
 | BV1 | 真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行的形状符合根 `README.md` 的「真实挂载验证」一节的判据 | `deployed → mounted` / I1 / I2 | `[人]` 真实挂载 |
 | BV2 | 真实生效 | 改一个可观察点（例如某次委派经 `delegate` 的 `tools` 少给一个工具），重启 dsh 后在新对话里委派一次，子代理报出的工具目录随之变化 | I2 / I18 | `[人]` 真实委派 |
 | BV3 | 成本结论 | 任何成本结论都附改动前后各一次的会话审计数字，且比较看比例与量级 | I4 / I6 | `[人]` 会话审计 |
 | DV1 | `delegate` 的动态工具面 | 调度者给的 `tools` 就是子代理那次可见的工具目录；未知名剔除后逐条落在 `tools_note`；`run_code` 当场抛错 | I9 / I16 / I18 | `[人]` 真实委派 |
-| DV2 | `BUILTIN_DENY` 的下发 | 在 `tools` 里点名 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` ⇒ 都不进子代理工具面；点名 `ask_user` ⇒ 进（它是子代理唯一的提问通道，出现在 `BUILTIN_DENY` 里即 ERROR）；点名 `notify_user` ⇒ 进 | I16 / I17 / R5 / R12 | `[机检]` `cd delegate && node --test test` + `[人]` 真实委派 |
+| DV2 | `BUILTIN_DENY` 的下发 | 在 `tools` 里点名 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` ⇒ 都不进子代理工具面；点名 `ask_user` ⇒ 进（它是子代理唯一的提问通道，出现在 `BUILTIN_DENY` 里即 ERROR）；点名 `notify_user` ⇒ 进 | I16 / I17 / R5 / R12 | `[机检]` `cd subplugins/delegate && node --test test` + `[人]` 真实委派 |
 | NV1 | 未观测项的写法 | 每条未观测都写成一行 `**未观测**：<问题>；量法：<怎么测>`；不得写成实测，也不得写成"不可观测" | 全模块 | `[评]` |
 
 **未观测**：`check-preset.mjs` 对纯文本要求的假绿范围有多大；量法：故意改坏一个纯文本锚点（删一段纪律、删一个 `notify_user`），看脚本是否仍然退出 0 —— 它只应拦"这次委派必然抛错"的错误，文本语义靠本节的人工 review 项。
@@ -81,8 +81,8 @@ last_reviewed: 2026-10-15
 | `tools/gen-preset-bundle.mjs` | `preset/preset.yml` 的顶层标量 `name` / `order`；`agent.cordis.yml` 顶层是条目列表 | 生成器 exit 1（报「`preset/preset.yml` 里没有可用的 `name:`」或「order 不是数字」） | 改 `preset.yml` 后重跑生成器，判据 exit 0 |
 | `tools/check-bundle-flavor.mjs` | 味道键与注入清单（唯一来源 `tools/flavors.mjs`） | 断言假绿或误报 | 跑 PV6 / PV7 |
 | `install.ps1` / `install.sh` 与 `dsh.profile.bundles` | 稳定落点目录名（每种味道一个，由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导、可用 `node tools/resolve-flavor.mjs --list` 现取，**不要写死**）与注册行里的 preset id `adg`；外加 `adg-delegate` 的三格（node_modules 真目录 + dependencies + `dsh.profile.bundles`） | 装上了但 profile 拿不到（光有依赖不算选中）；只装了 bundle 却没装 `adg-delegate` ⇒ 调度者手上没有任何委派工具 | 跑 PV8；再看该 profile 的 `dsh.profile.bundles` 是否含两个包名，并核对 `install.*` 4c-5 的断言 |
-| `delegate/` 子插件 | `delegate` 的工具名与参数（`description` / `prompt` / `tools` / `persona` / `background`）、`ask_user` 的工具名与它的提问语义（owner＝派它的调度者）、`BUILTIN_DENY`（含"`ask_user` 不在里面"这条 `MUST_BE_AVAILABLE_TO_CHILDREN` 断言）、`tools_note` 的形状 | 调度 persona 教出插件不认的用法，或点名的工具静默失效 | `cd delegate && node --test test` + 一次真实委派（DV1 / DV2） |
-| `notify/` 子插件 | 委派时经 `delegate` 的 `tools` 给子代理的 `notify_user`（人工介入的**单向补充**；默认那条问人通道是 `adg-delegate` 的 `ask_user`，见上一行） | 插件没同时装 ⇒ 每次委派抛 `names unknown global tool "notify_user"` | `cd notify && node --test test` + 一次真实委派让子代理调它 |
+| `subplugins/delegate/` 子插件 | `delegate` 的工具名与参数（`description` / `prompt` / `tools` / `persona` / `background`）、`ask_user` 的工具名与它的提问语义（owner＝派它的调度者）、`BUILTIN_DENY`（含"`ask_user` 不在里面"这条 `MUST_BE_AVAILABLE_TO_CHILDREN` 断言）、`tools_note` 的形状 | 调度 persona 教出插件不认的用法，或点名的工具静默失效 | `cd subplugins/delegate && node --test test` + 一次真实委派（DV1 / DV2） |
+| `subplugins/notify/` 子插件 | 委派时经 `delegate` 的 `tools` 给子代理的 `notify_user`（人工介入的**单向补充**；默认那条问人通道是 `adg-delegate` 的 `ask_user`，见上一行） | 插件没同时装 ⇒ 每次委派抛 `names unknown global tool "notify_user"` | `cd subplugins/notify && node --test test` + 一次真实委派让子代理调它 |
 
 
 ## 人工 review 项

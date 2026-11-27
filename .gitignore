@@ -3,8 +3,8 @@ Thumbs.db
 *.log
 
 # 唯一的 node_modules 是仓库根的解析桥：把 @deepseek-ai/* 链到本机 dsh 安装处，
-# 好让 notify/ 的自测能像运行时那样解析 peer 依赖 @deepseek-ai/dsh-tools。
-# 它是本机产物（不是依赖清单），不入库；缺了它 notify/ 的测试会直接 import 失败。
+# 好让 subplugins/notify/ 的自测能像运行时那样解析 peer 依赖 @deepseek-ai/dsh-tools。
+# 它是本机产物（不是依赖清单），不入库；缺了它 subplugins/notify/ 的测试会直接 import 失败。
 node_modules/
 
 # 构建产物不入库。现在这里有两类：

@@ -408,7 +408,7 @@
     #     不再"策略越界"，而是那一次委派抛 `names unknown global tool ...`
     #     （`tools/check-preset.mjs` 的 SCHEDULER_ONLY 里已随之删掉这两个名字）。
     #   - `delegate` 的 `BUILTIN_DENY` 里**仍然留着** `workflow` / `ralph`（见
-    #     `delegate/lib/delegate.mjs`）：名字不存在时 deny 是空的但无害，而万一引擎行被
+    #     `subplugins/delegate/lib/delegate.mjs`）：名字不存在时 deny 是空的但无害，而万一引擎行被
     #     加回来，那道闸门已经就位（`tools/check-preset.mjs` 的 EXPECTED_DENIED_FOR_CHILDREN
     #     仍在核对这两个名字在不在名单字面量里）。
     # 组上的 `isolate: {workflowEngine: true}` **刻意保留**：将来把引擎行加回来时，它们仍然

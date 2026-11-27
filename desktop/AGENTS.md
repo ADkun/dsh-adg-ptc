@@ -41,7 +41,7 @@ cd desktop && node --test --test-isolation=none test        # 沙箱里同样必
 
 `package.json` 只声明 `engines.node >= 22`、`"type": "module"`、`scripts.test = "node --test test"`，**没有 dependencies / devDependencies**。原生能力全部经 `scripts/bridge.ps1`（Windows PowerShell 5.1，`Add-Type` + P/Invoke 到 `user32.dll` / `kernel32.dll` / `UIAutomationClient`）与本机已有的 Node 标准库获得，不装任何东西。
 
-`scripts/bridge.ps1` 必须 **ASCII-only 且无 BOM**（照 `notify/scripts/toast.ps1`）：Windows PowerShell 5.1 按系统 ANSI 代码页解无 BOM 脚本，非 ASCII 字节会让**引号配对失配**并报与真实原因无关的语法错。非 ASCII 只经 `-Text` / JSON 字符串字段传入。
+`scripts/bridge.ps1` 必须 **ASCII-only 且无 BOM**（照 `subplugins/notify/scripts/toast.ps1`）：Windows PowerShell 5.1 按系统 ANSI 代码页解无 BOM 脚本，非 ASCII 字节会让**引号配对失配**并报与真实原因无关的语法错。非 ASCII 只经 `-Text` / JSON 字符串字段传入。
 
 ## 红线
 

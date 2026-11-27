@@ -16,8 +16,8 @@ last_reviewed: 2026-10-15
 - 不负责生成与安装：那是 `tools/gen-preset-bundle.mjs` 与 `install.ps1` / `install.sh` 的事。
 - 不负责静态校验的判错口径：那是 `tools/check-preset.mjs` 的事（本模块只引用它的判据）。
 - 不负责浏览器驱动实现与登录态资产：那是 `browser/` 的事；本模块只写调度者该把哪些命令行契约写进委派。
-- 不负责 `notify_user` 的实现与装载：那是 `notify/` 的事；本模块只规定它在哪次委派里、什么时机由谁发。
-- 不负责 `delegate` 插件的实现（工具参数、deny 名单、`tools_note` 的形状）：那是 `delegate/` 的事；本模块只规定调度者怎么使用它。
+- 不负责 `notify_user` 的实现与装载：那是 `subplugins/notify/` 的事；本模块只规定它在哪次委派里、什么时机由谁发。
+- 不负责 `delegate` 插件的实现（工具参数、deny 名单、`tools_note` 的形状）：那是 `subplugins/delegate/` 的事；本模块只规定调度者怎么使用它。
 - 不负责 dsh 平台的 composition/realm 机制本身（`@deepseek-ai/*` 的插件语义），只按其契约使用。
 - 不负责成本审计脚本：本模块只规定"改动前后各量一次"的口径。
 - 不负责给人看的安装与使用说明：那是根 `README.md`。
@@ -30,7 +30,7 @@ last_reviewed: 2026-10-15
 
 **挂载方式**：本 preset 是一个 **bundle** —— `preset/bundle.package.json` 声明包清单与 `dsh.bundle.patch`，生成物的 patch 里只有一行 `- insert:`，内含一条 Loader 声明（`id: preset-adg-ptc`、`name: '@deepseek-ai/dsh-agent-preset'`、`config: {id: adg-ptc, name, description, order: 20, plugins: [...源文件原样...]}`）。**同一个 profile 里 `preset-adg-ptc` 只能有一个"家"**（bundle 或 profile 补丁二者之一）：两份同 id 的 `insert:` 行是危险形状，不要制造。
 
-**依赖（同仓库）**：`tools/check-preset.mjs`（静态判据）、`tools/gen-preset-bundle.mjs` 与 `tools/flavors.mjs`（味道与注入清单的唯一来源）、`tools/check-bundle-flavor.mjs`（产物侧断言）、`delegate/`（全局工具 `delegate` 的注册方，**唯一委派入口**）、`browser/`（命令行契约）、`notify/`（`notify_user` 的注册方）。
+**依赖（同仓库）**：`tools/check-preset.mjs`（静态判据）、`tools/gen-preset-bundle.mjs` 与 `tools/flavors.mjs`（味道与注入清单的唯一来源）、`tools/check-bundle-flavor.mjs`（产物侧断言）、`subplugins/delegate/`（全局工具 `delegate` 的注册方，**唯一委派入口**）、`browser/`（命令行契约）、`subplugins/notify/`（`notify_user` 的注册方）。
 
 **被依赖**：`install.*`（按探测结果选味道并注册）、根 `README.md`（人向说明）。
 
@@ -38,12 +38,12 @@ last_reviewed: 2026-10-15
 
 | 你要改什么 | 先读 | 再读 |
 |---|---|---|
-| 委派能力 / 工具面映射 | 本文件「DelegationRow 与动态工具面」 | `preset/AGENTS.md` 的「红线」→ `delegate/AGENTS.md` |
-| `delegate` 插件本身（工具名 / 参数 / deny 名单 / 装载） | `delegate/AGENTS.md` | `delegate/design.md` 的「对外接口」 |
+| 委派能力 / 工具面映射 | 本文件「DelegationRow 与动态工具面」 | `preset/AGENTS.md` 的「红线」→ `subplugins/delegate/AGENTS.md` |
+| `delegate` 插件本身（工具名 / 参数 / deny 名单 / 装载） | `subplugins/delegate/AGENTS.md` | `subplugins/delegate/design.md` 的「对外接口」 |
 | 调度 persona 的段与条目 | 本文件「SchedulerPersona」 | `preset/testing-guide.md` 的「用例总表」 |
 | composition 的 tool 行或体积旋钮 | 本文件「非功能红线」 | `tools/design.md` 的「非功能红线」 |
 | 浏览器委派口径（模式 / 登录态 / 权限闸门） | `skills/adg-browser-use/SKILL.md` | `browser/design.md` 的「对外接口」→ 根 `README.md` 的「浏览器工具链与登录态资产」 |
-| 通知的时机与口径 | `notify/design.md` 的「对外接口」 | 本文件「非功能红线」 |
+| 通知的时机与口径 | `subplugins/notify/design.md` 的「对外接口」 | 本文件「非功能红线」 |
 
 ## 核心数据模型
 
@@ -119,7 +119,7 @@ stateDiagram-v2
 - **实现制品**：`preset/agent.cordis.yml`（组合文本，唯一真相源）。
 - **模式显示元数据**：`preset/preset.yml` 的顶层标量 `name` / `description` / `order`（`order: 20`）；生成器缺了它们会 exit 1。
 - **bundle 生成入口与形状**：`node tools/gen-preset-bundle.mjs [旗标] [<outDir>]` 读那三份源文件，写 `<outDir>/{cordis.patch.yml,package.json}`；patch 内容是一行 `insert:` 内含 Loader 声明行（见「依赖关系」的挂载方式）。味道键、稳定目录名与注入清单的唯一来源是 `tools/flavors.mjs`。
-- **委派入口与工具面**：全局工具 `delegate`（由第一方子插件 `adg-delegate` 注册，**只有调度智能体拿得到**）+ `delegation` 组那条唯一委派行 `agent`（`@deepseek-ai/dsh-tool-subagent`）。调度者能派谁**不是一个固定名单**：它每次现给 `tools` 与可选 `persona`，不另建契约副本；`delegate` 的参数与 deny 名单以 `delegate/design.md` 为准。
+- **委派入口与工具面**：全局工具 `delegate`（由第一方子插件 `adg-delegate` 注册，**只有调度智能体拿得到**）+ `delegation` 组那条唯一委派行 `agent`（`@deepseek-ai/dsh-tool-subagent`）。调度者能派谁**不是一个固定名单**：它每次现给 `tools` 与可选 `persona`，不另建契约副本；`delegate` 的参数与 deny 名单以 `subplugins/delegate/design.md` 为准。
 - **自动化任务（scheduled tasks）**：`preset/agent.cordis.yml` 挂 `- id: tool-schedule`（`@deepseek-ai/dsh-tool-schedule`），它在 preset scope 注册四个模型面工具 `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit`；`schedule` 服务由 host 组合（`dsh-web-app/cordis.patch.yml`）在 root scope 提供（与 standard / cordis / ptc 内置 preset 的挂法同形）。**这四个工具是调度者专用**：`runForCaller` 对 `delegationDepthOf(agent) > 0` 的子代理返回 `subagent_session`（"A delegated subagent cannot use scheduled tasks."）—— 所以永远不要把它们写进任何一次委派的 `tools`。host 未提供 `schedule` 服务时该行经 `ctx.inject(['schedule'], …)` 保持惰性（不注册、不报错）。
 
 ## 非功能红线
@@ -132,26 +132,26 @@ stateDiagram-v2
 | R2 | 工具面（委派行的 `toolFilter.allow` 与 `delegate` 的 `tools`）是真实能力边界，不是提示（见 I18）—— 禁止在 persona 里要求子代理做那次工具面之外的事，禁止承诺子代理互相转交。 | `tools/check-preset.mjs` 的名字校验 + 一次真实委派 | `[机检]`+`[人]` |
 | R3 | 禁止给三行体积旋钮写回覆盖值（见 I19），并禁止把交付侧的证据落点判据（验收判据由调度者在委派里现给）简化成"让子代理自报"。理由：截断工具结果会把工具**已经取到**的事实切掉，子代理只能重取、换查询或拿残缺证据下结论，三者都比不裁更贵；而拿不出前后对比数字就无法判断改动是否真的省了成本。这一行覆盖两项判据，两半的载体不同，见右列。 | 本 preset 的组合文本 | 旋钮那一半：`tools/check-preset.mjs` 的旋钮行检查 `[机检]`；交付侧证据落点判据那一半：对抗评审 `[评]`（persona 已无验收判据段，见「SchedulerPersona」） |
 | R4 | 禁止在 persona 里写 token / 读取预算或字数次数上限。理由：那是把子代理的注意力从"做对"挪到"少写"。 | persona 的八个 `##` 段（「SchedulerPersona」） | `[评]` |
-| R5 | 禁止把 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 从 `adg-delegate` 的 `BUILTIN_DENY` 里删掉、放宽或绕过，或经 `delegate` 的 `tools` 把它们发给子代理（见 I10 / I16 / I17）。理由：前四个都能再开子代理，一放就破坏一跳可达的链路，并让承载编排约束的那几段整段失效。子代理要问人**一律走 `ask_user`**（`adg-delegate` 的第二个工具，owner 是派它的调度者），禁止给平台的 `ask_user_question`；`ask_user` 恰恰**必须**留在可给名单里，禁掉它就等于把子代理打回"单向喊一声 + 等重派"（见 R12）。 | `delegate/AGENTS.md` 的 R1 + 组合文本 | `[机检]` |
-| R6 | 禁止给委派行写 `maxDepth`，也禁止 `delegate` 给子代理传 `maxDepth`（见 I12：`subagent depth 1 exceeds maxDepth 0` 会让每次委派失败）。 | 组合文本 + `delegate/AGENTS.md` 的 R6 | `[机检]` |
+| R5 | 禁止把 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 从 `adg-delegate` 的 `BUILTIN_DENY` 里删掉、放宽或绕过，或经 `delegate` 的 `tools` 把它们发给子代理（见 I10 / I16 / I17）。理由：前四个都能再开子代理，一放就破坏一跳可达的链路，并让承载编排约束的那几段整段失效。子代理要问人**一律走 `ask_user`**（`adg-delegate` 的第二个工具，owner 是派它的调度者），禁止给平台的 `ask_user_question`；`ask_user` 恰恰**必须**留在可给名单里，禁掉它就等于把子代理打回"单向喊一声 + 等重派"（见 R12）。 | `subplugins/delegate/AGENTS.md` 的 R1 + 组合文本 | `[机检]` |
+| R6 | 禁止给委派行写 `maxDepth`，也禁止 `delegate` 给子代理传 `maxDepth`（见 I12：`subagent depth 1 exceeds maxDepth 0` 会让每次委派失败）。 | 组合文本 + `subplugins/delegate/AGENTS.md` 的 R6 | `[机检]` |
 | R7 | 禁止给任何请求设 `maxTokens` / `agentOptions` / `reasoningEffort`（见 I13）。理由：输出只占账单很小一份，压它损伤质量。 | 组合文本 | `[机检]` |
-| R8 | 工具面只能写已注册的工具名（见 I9）。理由：`dsh-tools` 的 `restrict()` 遇到未知名直接抛 `names unknown global tool …`。 | `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（合法名单的唯一来源）+ `delegate/AGENTS.md` 的 R2 / R3 | `[机检]` |
+| R8 | 工具面只能写已注册的工具名（见 I9）。理由：`dsh-tools` 的 `restrict()` 遇到未知名直接抛 `names unknown global tool …`。 | `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（合法名单的唯一来源）+ `subplugins/delegate/AGENTS.md` 的 R2 / R3 | `[机检]` |
 | R9 | 构建期注入组的名字只能由构建期注入，禁止手写进源文件 —— 目前三组：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`；三组彼此独立，各探各的、各注入各的。理由：两头都是缺陷 —— **不给**时这些插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件**时名字不存在，经 `delegate` 的 `tools` 点名会被剔进 `tools_note`，写进静态 `allow` 则撞 R8 当场抛错。所以口径是"源文件中立、生成物按探测决定"。 | 清单唯一来源 `tools/flavors.mjs` 的 `INJECTION_GROUPS` | `[机检]` |
 | R10 | 禁止删掉或绕过浏览器任务的权限闸门。理由：浏览器驱动在受限文件策略下会失败（表现为非零退出码与 `拒绝访问` 一类错误），而子代理的权限在**委派那一刻**被捕获、子代理不能自升权。**事后补救**只有一条路：停掉重派（新权限只对"切换之后新开的"子代理生效）；禁止把闸门写成"切完权限旧子代理就自动能用"。 | `skills/adg-browser-use/SKILL.md` + 一次真实委派 | `[评]`+`[人]` |
 | R11 | 禁止把权限闸门写成"权限强制"或安全边界。理由：它是**提示级**的；写成强制会让调度者放弃如实交代环境，反而更容易在受限环境里白跑一轮。同样禁止把补救路径写成"父代理一定能给子代理升到完全权限"：子会话的权限在委派那一刻就定了，父代理升上去也改不了它，只能重派。 | `skills/adg-browser-use/SKILL.md`（受限沙箱起不来、登录墙 → 停手如实报出） | `[评]` |
-| R12 | 禁止给子代理平台的 `ask_user_question`（它只认 live runtime root，子代理调用拿 `DELEGATED_CALLER`），也禁止把"子代理停手 → 把未决问题写进最终结果 → 等调度者转达"当成默认做法（见 I17）：子代理要问人就给它 `ask_user` —— 那一问以**派它的调度者**为 owner，卡片落在调度者与用户对话的那个会话里，答复直接回到子代理手上，它当场接着干；`ask_user` 因此必须留在可给名单里。人工介入这件事没有次数上限。 | `delegate/design.md` + `adg-delegate` 的 `BUILTIN_DENY` 与 `MUST_BE_AVAILABLE_TO_CHILDREN` | `[机检]`+`[评]` |
+| R12 | 禁止给子代理平台的 `ask_user_question`（它只认 live runtime root，子代理调用拿 `DELEGATED_CALLER`），也禁止把"子代理停手 → 把未决问题写进最终结果 → 等调度者转达"当成默认做法（见 I17）：子代理要问人就给它 `ask_user` —— 那一问以**派它的调度者**为 owner，卡片落在调度者与用户对话的那个会话里，答复直接回到子代理手上，它当场接着干；`ask_user` 因此必须留在可给名单里。人工介入这件事没有次数上限。 | `subplugins/delegate/design.md` + `adg-delegate` 的 `BUILTIN_DENY` 与 `MUST_BE_AVAILABLE_TO_CHILDREN` | `[机检]`+`[评]` |
 | R13 | 禁止把"请用户手动登录"写成失败路径，也禁止在派发前预先禁止登录。理由：那是浏览器任务的**正常入口** —— 用户在自己的机器上登录是唯一合法途径，子代理只负责提醒与等待。 | `skills/adg-browser-use/SKILL.md`（登录墙 / 验证码的正常处理路径） | `[评]` |
 | R14 | 禁止删掉编排层规则：材料重叠（后一件事要读前一件已经读进来的那份材料）的任务合并成一次委派（浏览器那半：同一份信息默认只在一个站点取）、同一实体的后续任务接给已经读过它的那个子代理（`send_message`）、跨子代理传递大材料走 digest、派发前过必要性闸门并给未纳入的旁路挂号。理由：这些是实践踩过的坑 —— 合并省的是同一份材料被从头读 N 遍；材料不重叠时拆开并行不比合并贵（长委派里做第二件事还要背第一件事的全部过程），接续省的是重新建立上下文，挂号省的是"看起来做了其实没做"。 | **无载体**（见本节末「退场结论」） | `[评]` |
 | R15 | 禁止把未纳入的旁路静默丢掉：最终答复里必须有挂号句"未纳入本次：X（可能影响 Y，未调研）"。理由：静默丢弃会让读交付的人以为范围已覆盖。 | **无载体**（同 R14） | `[评]` |
 | R16 | digest 工件只落平台临时根、任务结束即删；read-only 环境不造工件。理由：工件写进工作区或仓库会污染交付物，没删就说已清理是假报告。 | **无载体**（同 R14） | `[评]`+`[人]` |
 | R17 | 禁止把输出纪律改写成字数上限，也禁止省掉"未验证 / 未纳入"块。理由：交付要能被人逐条复核，删掉这两块等于把不确定性藏起来。 | **无载体**（同 R14）；结论本身仍是判据 | `[评]` |
-| R18 | 委派一律走后台（`delegate` 默认 `background: true`），没有"阻塞等待"的例外，也不许用 `pwsh` 睡眠 / 轮询等它跑完（派完就结束本轮，子代理结束时的结算通知会把你唤起）。理由：前台一次性委派不进 `list_agents`、后续 `send_message` 报 `NOT_RESUMABLE`，等于把一次可接续的委派变成一次性调用。 | 组合文本 + `delegate/design.md` 的 `kind` + `list_agents` 的行为 | `[评]`+`[人]` |
+| R18 | 委派一律走后台（`delegate` 默认 `background: true`），没有"阻塞等待"的例外，也不许用 `pwsh` 睡眠 / 轮询等它跑完（派完就结束本轮，子代理结束时的结算通知会把你唤起）。理由：前台一次性委派不进 `list_agents`、后续 `send_message` 报 `NOT_RESUMABLE`，等于把一次可接续的委派变成一次性调用。 | 组合文本 + `subplugins/delegate/design.md` 的 `kind` + `list_agents` 的行为 | `[评]`+`[人]` |
 | R19 | 浏览器运行模式由**调度者**在派发前判定，不为此问用户：完全确定不需要登录 / 验证码 → 无头；确定需要 → 有头；拿不准 → 先无头，真正撞上登录墙 / 验证码时再换成有头。判定的结果写进委派文本。理由：模式决定用户能不能看见窗口，但每个任务都问一遍是把人的判断变成打扰，而"拿不准先无头、撞墙再升级"本来就是登录协议的路径 —— 工具层的默认（`headless`）不得被改，换模式仍必须显式且只有一条换法。 | `skills/adg-browser-use/SKILL.md` 的「模式：默认无头，换法只有一条」 | `[评]` |
-| R20 | 中途需要人工介入时，子代理默认用 **`ask_user` 直接问用户**（把有头窗口开好、问清"用户要做什么"、等答复，拿到后自己复核一次登录态再接着干）；`notify_user` 是**单向补充**而不是替代 —— 它只解决"人不在电脑前看不到"，`ask_user` 走不通时才退回"`notify_user` 喊一声 + 把未决问题写进最终结果报回调度者"。 | `notify/design.md` 的「对外接口」＋ `delegate` 的可给名单（`ask_user` / `notify_user`） | `[评]` |
+| R20 | 中途需要人工介入时，子代理默认用 **`ask_user` 直接问用户**（把有头窗口开好、问清"用户要做什么"、等答复，拿到后自己复核一次登录态再接着干）；`notify_user` 是**单向补充**而不是替代 —— 它只解决"人不在电脑前看不到"，`ask_user` 走不通时才退回"`notify_user` 喊一声 + 把未决问题写进最终结果报回调度者"。 | `subplugins/notify/design.md` 的「对外接口」＋ `delegate` 的可给名单（`ask_user` / `notify_user`） | `[评]` |
 | R21 | 截图能力（`read_image`）属**条件性注册**：目标环境未注册时它只是个 WARN，不保证可用。理由：把它当稳定能力写进流程会让子代理在未注册的环境里反复失败。 | `tools/check-preset.mjs` 的 `CONDITIONAL_TOOLS` | `[机检]` |
 | R22 | 禁止把 `validated` 当 `mounted`（见 I1 / I5）：`node tools/check-preset.mjs` 退出 0 只证明"文本上没被发现违规"，不证明 YAML 可解析、不证明已重新生成、更不证明挂载成功。理由：静态检查与运行期注册是两件事，混起来会对着坏 preset 安排工作。 | 本文件「PresetRevision」（I1 / I5） | `[评]` + 真实挂载（`agentPresets.resolve('adg-ptc')` 的 `.broken` 为空） |
 | R23 | 禁止没重启 dsh 就宣称已生效（见 I2）：dsh 读的是 profile 里注册的声明行（来自上一次生成的 bundle），文件改动不会替换已挂载的 preset。理由：预设选择在会话起步时就锁定了，旧会话里的"已经生效"不作数。 | 本文件「PresetRevision」（I2） | `[评]` + 重启后在**新对话**里真实委派一次 |
-| R24 | 给了 `pwsh` 就必须同时给 `job_list` / `job_output` / `job_kill`（见 I14，落在每次现给的 `tools` 上）。理由：缺了它们，子代理起的后台作业没有人能收。 | 本文件「DelegationRow 与动态工具面」（I14）；`delegate/AGENTS.md` | `[机检]` `tools/check-preset.mjs` 的 `EV7` |
+| R24 | 给了 `pwsh` 就必须同时给 `job_list` / `job_output` / `job_kill`（见 I14，落在每次现给的 `tools` 上）。理由：缺了它们，子代理起的后台作业没有人能收。 | 本文件「DelegationRow 与动态工具面」（I14）；`subplugins/delegate/AGENTS.md` | `[机检]` `tools/check-preset.mjs` 的 `EV7` |
 | R25 | 子代理的工具面不写 `skill`（见 I15）：技能按**渐进式披露**放在 `skills/` 里，需要技能的委派由调度者给出技能文件的**绝对路径** +「先 read 该文件再动手」，不内联、不复述技能正文（技能面只归调度智能体）。理由：写 `skill` 是已注册名、不会让委派失败，但会让子代理拿一份它读不到的技能面。 | 本文件「DelegationRow 与动态工具面」（I15） | `[机检]` `tools/check-preset.mjs` 的 WARN |
 | R26 | `preset/agent.cordis.yml` 是 **UTF-8 无 BOM**：用按 ANSI 猜测编码的文本工具（Windows PowerShell 的 `Get-Content` / `Set-Content`）读写会乱码并改变行数。理由：乱码会让逐行静态扫描的判据失真，而那个判据本身看不出来。 | 本 preset 的组合文本（它要能被逐行扫描） | `[评]` + 改完跑 `node tools/check-preset.mjs` 并复核行数与内容 |
 | R27 | `plan-mode` 不由本 preset 挂载（`preset/agent.cordis.yml` 里没有 `planning` 组、没有 `@deepseek-ai/dsh-plan-mode` 行，摘掉处留一段中文注释写明理由与加回方法），plan mode 归 host 组合。理由：① 插件自带的 section 末段要求 "Make exit_plan_mode the only and final tool call in that assistant response"，而本 preset 是 PTC 呈现（模型只看得见 `run_code`，只能在程序里 `await tools.exit_plan_mode(...)`）—— 那条约束在本 preset 下不可满足，留着就是一条注定被违反的指令；② 成本形态与"减少固定上下文"不符：section 只在 plan mode 激活时注入（`active ? this.section : ""`），但 `exit_plan_mode` 工具与 `/plan` 斜杠命令**常驻注册**，非激活时仍占一条工具 schema 与一段工具说明。**摘掉不等于会话里没有 plan mode**：host 组合（`@deepseek-ai/dsh-base` 的 `cordis.patch.yml`）自己就挂着一行 `- id: plan-mode` / `name: '@deepseek-ai/dsh-plan-mode'`，`/plan` 与 `exit_plan_mode` 由那一份提供，section 换成 deployment 版本文本。 | `@deepseek-ai/dsh-plan-mode` 的 `lib/index.js`（`EXIT_PLAN_MODE`、section 末段、`active ? this.section : ""`）+ host 组合的 `cordis.patch.yml` | `[评]`（`tools/check-preset.mjs` 不管这条） |
@@ -168,7 +168,7 @@ stateDiagram-v2
 
 ## For Agents
 
-动手前先读 `preset/AGENTS.md` → 本文件 → 视改动读 `delegate/AGENTS.md` 或 `browser/AGENTS.md`。
+动手前先读 `preset/AGENTS.md` → 本文件 → 视改动读 `subplugins/delegate/AGENTS.md` 或 `browser/AGENTS.md`。
 
 - **绝不能做**：上面「非功能红线」表里的任何一条（逐行读完再动手，不要只数条数）；把 `validated` 当 `mounted`（I1）；没重启就宣称生效（I2）；手改 `bundle/` 生成物（I3）。
 - **停止并升级人类**：要推翻既有语义（例如改"工具面是真实边界"这个前提）；红线之间冲突；需求超出本模块边界（生成/安装/浏览器实现/通知实现/`delegate` 实现）；要改体积旋钮却拿不出前后对比数字。

@@ -281,7 +281,7 @@ if (Test-Path -LiteralPath $desktopSrc) {
   $desktopNote = "未找到 $desktopSrc，跳过 desktop/ 工具链部署"
 }
 
-# ── 2b. notify/ 插件（notify_user 工具）────────────────────────────────────────
+# ── 2b. subplugins/notify/ 插件（notify_user 工具）────────────────────────────────────────
 # 与 preset bundle 的区别（别混成一条，两者是不同的加载路径）：
 #   preset bundle 靠 profile 里的 `link:` 依赖 + dsh.profile.bundles 装载；
 #   本插件是**普通插件包**，靠 profile 里的 `file:` 依赖 + dsh.profile.bundles 装载。
@@ -294,10 +294,10 @@ if (Test-Path -LiteralPath $desktopSrc) {
 # 指向仓库工作区的话，仓库一移动/删除，那个 profile 就解析不到包了（preset bundle 特意不这么做）。
 # 代价是"改了源码要跑一次本脚本才生效"（note 里写明）。而且稳定副本按内容比对——
 # 内容没变就不动它，免得 pnpm 在下次 `add` 时又要重装一遍（dsh 在跑时那一步会 os error 32）。
-$notifySrc = Join-Path $here 'notify'
+$notifySrc = Join-Path $here 'subplugins\notify'
 $notifyDest = Join-Path $root 'plugins\adg-notify'
 $notifyManifest = Join-Path $notifyDest 'package.json'
-# 这里的拷贝清单与 notify\package.json 的 `files` 字段**故意不同**：本清单比它多 `cli.mjs`（仓库内自测 / 手工发通知用）与 `package.json`（稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。`files` 那 8 条是给 npm pack 用的，所以 profiles 里那份副本是 9 个文件、没有 `cli.mjs` 是预期。差异是刻意的，见 notify\testing-guide.md 的漂移检测一节。
+# 这里的拷贝清单与 subplugins\notify\package.json 的 `files` 字段**故意不同**：本清单比它多 `cli.mjs`（仓库内自测 / 手工发通知用）与 `package.json`（稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。`files` 那 8 条是给 npm pack 用的，所以 profiles 里那份副本是 9 个文件、没有 `cli.mjs` 是预期。差异是刻意的，见 subplugins\notify\testing-guide.md 的漂移检测一节。
 # 注意：稳定副本 ↔ profile 副本是**逐文件**硬链接，所以往这里加一个新文件（比如 lib\user-settings.mjs）
 # **不会**自己传播到已经装好的 profile —— pnpm 只在 `add` 时拷文件。加了新文件就要重跑本脚本
 # （脚本尾部的「profile 副本缺文件」核对会把这种情况报出来）。
@@ -329,7 +329,7 @@ if ($SkipPackages) {
   $notifyNote = '跳过（-SkipPackages）'
   $notifySkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $notifySrc 'package.json'))) {
-  $notifyNote = "未找到 $notifySrc，跳过 notify/ 插件部署"
+  $notifyNote = "未找到 $notifySrc，跳过 subplugins/notify/ 插件部署"
   $notifySkipped = $true
 } else {
   # 目录要先建出来：Copy-Item 不会自己创建中间层。
@@ -355,22 +355,22 @@ if ($SkipPackages) {
     $copied += 1
   }
   if ($missing.Count -gt 0) {
-    $notifyNote = "notify/ 部署不完整：源里缺 $($missing -join ', ')"
+    $notifyNote = "subplugins/notify/ 部署不完整：源里缺 $($missing -join ', ')"
   } elseif ($copied -gt 0) {
-    $notifyNote = "notify/ 插件 -> $notifyDest（本次更新 $copied 个文件）"
+    $notifyNote = "subplugins/notify/ 插件 -> $notifyDest（本次更新 $copied 个文件）"
   } else {
-    $notifyNote = "notify/ 插件 -> $notifyDest（已是最新，无需拷贝）"
+    $notifyNote = "subplugins/notify/ 插件 -> $notifyDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-2. delegate/ 插件（delegate 工具）─────────────────────────────────────
+# ── 2b-2. subplugins/delegate/ 插件（delegate 工具）─────────────────────────────────────
 # 与前一段同形（普通插件包、file: 依赖、用户根下的稳定副本），但**它现在是唯一的委派入口**：
 # preset 的 delegation 组里只有一行 `agent`，子代理干什么 / 能用哪些工具 / 带不带 persona
 # 全由调度智能体在每次委派时通过 `delegate` 现定。漏装的后果不是"某个子代理少个工具"，
 # 而是**整套委派机制不存在** —— 调度者手上没有任何能开子代理的工具。
 # 它不进任何 allow（子代理的永禁名单里有 delegate / ask_user_question /
 # agent），所以"装着 preset bundle 的 profile 必须同时装着 adg-delegate"这条不变量只有本脚本在守。
-$delegateSrc = Join-Path $here 'delegate'
+$delegateSrc = Join-Path $here 'subplugins\delegate'
 $delegateDest = Join-Path $root 'plugins\adg-delegate'
 $delegateNote = ''
 $delegateSkipped = $false
@@ -380,10 +380,10 @@ if ($SkipPackages) {
   $delegateNote = '跳过（-SkipPackages）'
   $delegateSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $delegateSrc 'package.json'))) {
-  $delegateNote = "未找到 $delegateSrc，跳过 delegate/ 插件部署"
+  $delegateNote = "未找到 $delegateSrc，跳过 subplugins/delegate/ 插件部署"
   $delegateSkipped = $true
 } else {
-  # 本清单与 delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
   New-Item -ItemType Directory -Force -Path (Join-Path $delegateDest 'lib') | Out-Null
   $delegateFiles = @('index.mjs', 'lib\delegate.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -399,24 +399,24 @@ if ($SkipPackages) {
     $delegateCopied += 1
   }
   if ($delegateMissing.Count -gt 0) {
-    $delegateNote = "delegate/ 部署不完整：源里缺 $($delegateMissing -join ', ')"
+    $delegateNote = "subplugins/delegate/ 部署不完整：源里缺 $($delegateMissing -join ', ')"
     $delegateSkipped = $true
   } elseif ($delegateCopied -gt 0) {
-    $delegateNote = "delegate/ 插件 -> $delegateDest（本次更新 $delegateCopied 个文件）"
+    $delegateNote = "subplugins/delegate/ 插件 -> $delegateDest（本次更新 $delegateCopied 个文件）"
   } else {
-    $delegateNote = "delegate/ 插件 -> $delegateDest（已是最新，无需拷贝）"
+    $delegateNote = "subplugins/delegate/ 插件 -> $delegateDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-3. settings/ 插件（设置页「Adg 设置」）─────────────────────────────────
+# ── 2b-3. subplugins/settings/ 插件（设置页「Adg 设置」）─────────────────────────────────
 # 与前三段同形（普通插件包、file: 依赖、用户根下的稳定副本）。这是**唯一带前端的那枚**：
 # 宿主半边 index.js 注册同源路由 /api/adg-settings，客户端半边 client.js 往 settings.section
 # 上挂一页（order 38），两半由同一份登记表 lib/schema.mjs 驱动 —— 加一项配置只需要动登记表
 # 与客户端的文案，不动这一半的逻辑。
 # 漏装的症状是"设置页里少一页"，而不是某次委派报 names unknown global tool；
 # 它也**不影响 notify 的默认值**：adg-notify 只按文件契约读 adg-settings.json，文件不存在时
-# 回落到出厂默认（见 notify/lib/user-settings.mjs 的文件头）。
-$settingsSrc = Join-Path $here 'settings'
+# 回落到出厂默认（见 subplugins/notify/lib/user-settings.mjs 的文件头）。
+$settingsSrc = Join-Path $here 'subplugins\settings'
 $settingsDest = Join-Path $root 'plugins\adg-settings'
 $settingsNote = ''
 $settingsSkipped = $false
@@ -426,10 +426,10 @@ if ($SkipPackages) {
   $settingsNote = '跳过（-SkipPackages）'
   $settingsSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $settingsSrc 'package.json'))) {
-  $settingsNote = "未找到 $settingsSrc，跳过 settings/ 插件部署"
+  $settingsNote = "未找到 $settingsSrc，跳过 subplugins/settings/ 插件部署"
   $settingsSkipped = $true
 } else {
-  # 本清单与 settings/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/settings/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。目录结构是 index.js + client.js +
   # lib/schema.mjs（有子目录，所以要先建出 lib\）。
   New-Item -ItemType Directory -Force -Path (Join-Path $settingsDest 'lib') | Out-Null
@@ -447,16 +447,16 @@ if ($SkipPackages) {
     $settingsCopied += 1
   }
   if ($settingsMissing.Count -gt 0) {
-    $settingsNote = "settings/ 部署不完整：源里缺 $($settingsMissing -join ', ')"
+    $settingsNote = "subplugins/settings/ 部署不完整：源里缺 $($settingsMissing -join ', ')"
     $settingsSkipped = $true
   } elseif ($settingsCopied -gt 0) {
-    $settingsNote = "settings/ 插件 -> $settingsDest（本次更新 $settingsCopied 个文件）"
+    $settingsNote = "subplugins/settings/ 插件 -> $settingsDest（本次更新 $settingsCopied 个文件）"
   } else {
-    $settingsNote = "settings/ 插件 -> $settingsDest（已是最新，无需拷贝）"
+    $settingsNote = "subplugins/settings/ 插件 -> $settingsDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-4. skill-inject/ 插件（框架注入）──────────────────────────────────────
+# ── 2b-4. subplugins/skill-inject/ 插件（框架注入）──────────────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在 agent/created 时判定"这个 agent 的 preset 是不是 adg"（判定只看
 # preset；子代理是否也注入由设置键 skillInjectSubagent 决定，默认关），是就在它自己的
@@ -465,7 +465,7 @@ if ($SkipPackages) {
 # execution-framework）。技能文件都是本脚本第 1 节拷的 —— 注入正文与技能文件永远来自同一次安装。
 # 漏装的症状是调度者的系统提示词里没有框架段
 # （退回"靠模型自觉 read"的旧状态），不报错。
-$injectSrc = Join-Path $here 'skill-inject'
+$injectSrc = Join-Path $here 'subplugins\skill-inject'
 $injectDest = Join-Path $root 'plugins\adg-skill-inject'
 $injectNote = ''
 $injectSkipped = $false
@@ -475,10 +475,10 @@ if ($SkipPackages) {
   $injectNote = '跳过（-SkipPackages）'
   $injectSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $injectSrc 'package.json'))) {
-  $injectNote = "未找到 $injectSrc，跳过 skill-inject/ 插件部署"
+  $injectNote = "未找到 $injectSrc，跳过 subplugins/skill-inject/ 插件部署"
   $injectSkipped = $true
 } else {
-  # 本清单与 skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $injectDest 'lib') | Out-Null
   $injectFiles = @('index.mjs', 'client.js', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -494,16 +494,16 @@ if ($SkipPackages) {
     $injectCopied += 1
   }
   if ($injectMissing.Count -gt 0) {
-    $injectNote = "skill-inject/ 部署不完整：源里缺 $($injectMissing -join ', ')"
+    $injectNote = "subplugins/skill-inject/ 部署不完整：源里缺 $($injectMissing -join ', ')"
     $injectSkipped = $true
   } elseif ($injectCopied -gt 0) {
-    $injectNote = "skill-inject/ 插件 -> $injectDest（本次更新 $injectCopied 个文件）"
+    $injectNote = "subplugins/skill-inject/ 插件 -> $injectDest（本次更新 $injectCopied 个文件）"
   } else {
-    $injectNote = "skill-inject/ 插件 -> $injectDest（已是最新，无需拷贝）"
+    $injectNote = "subplugins/skill-inject/ 插件 -> $injectDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-6. ptc-parallel/ 插件（PTC 并行执行提示）────────────────────────────
+# ── 2b-6. subplugins/ptc-parallel/ 插件（PTC 并行执行提示）────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 / 2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在 agent/created 时判定"这个 scope 是不是 PTC 呈现"（判据是
 # ctx.get('tools').selectExecutor(agent).describe(tools.definitions(agent)) 的
@@ -513,7 +513,7 @@ if ($SkipPackages) {
 # tools.view(scope).visible 现算的（写死即过期，模型会拿过期清单下结论）。
 # 漏装的症状是 PTC 会话的系统提示词里没有「## PTC 并行执行（一次 run_code 里多做）」段
 # （退回"模型不知道 PTC 能并行"的旧状态），不报错。
-$parallelSrc = Join-Path $here 'ptc-parallel'
+$parallelSrc = Join-Path $here 'subplugins\ptc-parallel'
 $parallelDest = Join-Path $root 'plugins\adg-ptc-parallel'
 $parallelNote = ''
 $parallelSkipped = $false
@@ -523,10 +523,10 @@ if ($SkipPackages) {
   $parallelNote = '跳过（-SkipPackages）'
   $parallelSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $parallelSrc 'package.json'))) {
-  $parallelNote = "未找到 $parallelSrc，跳过 ptc-parallel/ 插件部署"
+  $parallelNote = "未找到 $parallelSrc，跳过 subplugins/ptc-parallel/ 插件部署"
   $parallelSkipped = $true
 } else {
-  # 本清单与 ptc-parallel/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/ptc-parallel/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $parallelDest 'lib') | Out-Null
   $parallelFiles = @('index.mjs', 'lib\guide.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -542,22 +542,22 @@ if ($SkipPackages) {
     $parallelCopied += 1
   }
   if ($parallelMissing.Count -gt 0) {
-    $parallelNote = "ptc-parallel/ 部署不完整：源里缺 $($parallelMissing -join ', ')"
+    $parallelNote = "subplugins/ptc-parallel/ 部署不完整：源里缺 $($parallelMissing -join ', ')"
     $parallelSkipped = $true
   } elseif ($parallelCopied -gt 0) {
-    $parallelNote = "ptc-parallel/ 插件 -> $parallelDest（本次更新 $parallelCopied 个文件）"
+    $parallelNote = "subplugins/ptc-parallel/ 插件 -> $parallelDest（本次更新 $parallelCopied 个文件）"
   } else {
-    $parallelNote = "ptc-parallel/ 插件 -> $parallelDest（已是最新，无需拷贝）"
+    $parallelNote = "subplugins/ptc-parallel/ 插件 -> $parallelDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-7. turn-bookmarks/ 插件（轮次书签）────────────────────────────
+# ── 2b-7. subplugins/turn-bookmarks/ 插件（轮次书签）────────────────────────────
 # 与 2b / 2b-1..2b-6 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：浏览器半边在每轮回答末尾放一颗星标、把收藏的轮次在右侧目录栏
 # 轨道条上染成粉色并在正文提问行左侧加粉线（跳转仍走 dsh 原生轨道按钮）；宿主半边
 # 把书签存进该会话自己目录下的 sidecar adg-turn-bookmarks.json（删会话即一起删）。
 # 漏装的症状是每轮末尾没有星标、目录栏不会染色（退回旧样子），不报错。
-$tbSrc = Join-Path $here 'turn-bookmarks'
+$tbSrc = Join-Path $here 'subplugins\turn-bookmarks'
 $tbDest = Join-Path $root 'plugins\adg-turn-bookmarks'
 $tbNote = ''
 $tbSkipped = $false
@@ -567,10 +567,10 @@ if ($SkipPackages) {
   $tbNote = '跳过（-SkipPackages）'
   $tbSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $tbSrc 'package.json'))) {
-  $tbNote = "未找到 $tbSrc，跳过 turn-bookmarks/ 插件部署"
+  $tbNote = "未找到 $tbSrc，跳过 subplugins/turn-bookmarks/ 插件部署"
   $tbSkipped = $true
 } else {
-  # 本清单与 turn-bookmarks/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/turn-bookmarks/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $tbDest 'lib') | Out-Null
   $tbFiles = @('index.mjs', 'client.js', 'lib\bookmarks.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -586,16 +586,16 @@ if ($SkipPackages) {
     $tbCopied += 1
   }
   if ($tbMissing.Count -gt 0) {
-    $tbNote = "turn-bookmarks/ 部署不完整：源里缺 $($tbMissing -join ', ')"
+    $tbNote = "subplugins/turn-bookmarks/ 部署不完整：源里缺 $($tbMissing -join ', ')"
     $tbSkipped = $true
   } elseif ($tbCopied -gt 0) {
-    $tbNote = "turn-bookmarks/ 插件 -> $tbDest（本次更新 $tbCopied 个文件）"
+    $tbNote = "subplugins/turn-bookmarks/ 插件 -> $tbDest（本次更新 $tbCopied 个文件）"
   } else {
-    $tbNote = "turn-bookmarks/ 插件 -> $tbDest（已是最新，无需拷贝）"
+    $tbNote = "subplugins/turn-bookmarks/ 插件 -> $tbDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-8. harness-identity/ 插件（去除系统提示词固定段）────────────────────────────
+# ── 2b-8. subplugins/harness-identity/ 插件（去除系统提示词固定段）────────────────────────────
 # 与 2b / 2b-1..2b-7 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在 agent/created 时判定"这个 agent 是不是 adg-ptc preset"，是就在那个
 # agent 自己的 agent.ctx 上注册三段**与平台固定 section 同名、正文为空**的系统提示词 section
@@ -603,7 +603,7 @@ if ($SkipPackages) {
 # 同名那条，空文本在渲染时被丢弃，于是开头那行 'You are an AI agent...'、checkout 说明段、
 # Web GUI 说明段三段都被完全去掉（不替换成别的话、不留空行；调度者与子代理都算）。
 # 漏装的症状是：这三段仍以平台默认文本出现在系统提示词里，不报错。
-$harnessSrc = Join-Path $here 'harness-identity'
+$harnessSrc = Join-Path $here 'subplugins\harness-identity'
 $harnessDest = Join-Path $root 'plugins\adg-harness-identity'
 $harnessNote = ''
 $harnessSkipped = $false
@@ -613,10 +613,10 @@ if ($SkipPackages) {
   $harnessNote = '跳过（-SkipPackages）'
   $harnessSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $harnessSrc 'package.json'))) {
-  $harnessNote = "未找到 $harnessSrc，跳过 harness-identity/ 插件部署"
+  $harnessNote = "未找到 $harnessSrc，跳过 subplugins/harness-identity/ 插件部署"
   $harnessSkipped = $true
 } else {
-  # 本清单与 harness-identity/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/harness-identity/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $harnessDest 'lib') | Out-Null
   $harnessFiles = @('index.mjs', 'lib\section.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -632,21 +632,21 @@ if ($SkipPackages) {
     $harnessCopied += 1
   }
   if ($harnessMissing.Count -gt 0) {
-    $harnessNote = "harness-identity/ 部署不完整：源里缺 $($harnessMissing -join ', ')"
+    $harnessNote = "subplugins/harness-identity/ 部署不完整：源里缺 $($harnessMissing -join ', ')"
     $harnessSkipped = $true
   } elseif ($harnessCopied -gt 0) {
-    $harnessNote = "harness-identity/ 插件 -> $harnessDest（本次更新 $harnessCopied 个文件）"
+    $harnessNote = "subplugins/harness-identity/ 插件 -> $harnessDest（本次更新 $harnessCopied 个文件）"
   } else {
-    $harnessNote = "harness-identity/ 插件 -> $harnessDest（已是最新，无需拷贝）"
+    $harnessNote = "subplugins/harness-identity/ 插件 -> $harnessDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-9. sandbox-notice/ 插件（去除 run_code 沙箱提示噪声）──────────────────────────
+# ── 2b-9. subplugins/sandbox-notice/ 插件（去除 run_code 沙箱提示噪声）──────────────────────────
 # 与 2b / 2b-1..2b-8 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在全局层监听 tools/post-execute，把 run_code 结果末尾由 PTC 渲染层追加的
 # 'File sandbox enforcement is partial on this host.' 一行剥掉（只剥末尾整行、其它一概不动）。
 # 漏装的症状是：run_code 结果末尾仍有那句状态声明（退回平台默认），不报错。
-$sandboxSrc = Join-Path $here 'sandbox-notice'
+$sandboxSrc = Join-Path $here 'subplugins\sandbox-notice'
 $sandboxDest = Join-Path $root 'plugins\adg-sandbox-notice'
 $sandboxNote = ''
 $sandboxSkipped = $false
@@ -656,10 +656,10 @@ if ($SkipPackages) {
   $sandboxNote = '跳过（-SkipPackages）'
   $sandboxSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $sandboxSrc 'package.json'))) {
-  $sandboxNote = "未找到 $sandboxSrc，跳过 sandbox-notice/ 插件部署"
+  $sandboxNote = "未找到 $sandboxSrc，跳过 subplugins/sandbox-notice/ 插件部署"
   $sandboxSkipped = $true
 } else {
-  # 本清单与 sandbox-notice/package.json 的 files 字段故意不同：多一个 package.json
+  # 本清单与 subplugins/sandbox-notice/package.json 的 files 字段故意不同：多一个 package.json
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。有子目录 lib，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $sandboxDest 'lib') | Out-Null
   $sandboxFiles = @('index.mjs', 'lib\strip.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -675,21 +675,21 @@ if ($SkipPackages) {
     $sandboxCopied += 1
   }
   if ($sandboxMissing.Count -gt 0) {
-    $sandboxNote = "sandbox-notice/ 部署不完整：源里缺 $($sandboxMissing -join ', ')"
+    $sandboxNote = "subplugins/sandbox-notice/ 部署不完整：源里缺 $($sandboxMissing -join ', ')"
     $sandboxSkipped = $true
   } elseif ($sandboxCopied -gt 0) {
-    $sandboxNote = "sandbox-notice/ 插件 -> $sandboxDest（本次更新 $sandboxCopied 个文件）"
+    $sandboxNote = "subplugins/sandbox-notice/ 插件 -> $sandboxDest（本次更新 $sandboxCopied 个文件）"
   } else {
-    $sandboxNote = "sandbox-notice/ 插件 -> $sandboxDest（已是最新，无需拷贝）"
+    $sandboxNote = "subplugins/sandbox-notice/ 插件 -> $sandboxDest（已是最新，无需拷贝）"
   }
 }
 
-# ── 2b-10. tool-timeout-mgm/ 插件（调节 run_code 默认超时）──────────────────────────
+# ── 2b-10. subplugins/tool-timeout-mgm/ 插件（调节 run_code 默认超时）──────────────────────────
 # 与 2b / 2b-1..2b-9 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在全局层监听 tools/execute，在 run_code 出队前把设置页里的
 # runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs。
 # 漏装的症状是：run_code 仍用运行时默认预算（省略 timeoutMs 时按平台默认），不报错。
-$ttmSrc = Join-Path $here 'tool-timeout-mgm'
+$ttmSrc = Join-Path $here 'subplugins\tool-timeout-mgm'
 $ttmDest = Join-Path $root 'plugins\adg-tool-timeout-mgm'
 $ttmNote = ''
 $ttmSkipped = $false
@@ -699,10 +699,10 @@ if ($SkipPackages) {
   $ttmNote = '跳过（-SkipPackages）'
   $ttmSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $ttmSrc 'package.json'))) {
-  $ttmNote = "未找到 $ttmSrc，跳过 tool-timeout-mgm/ 插件部署"
+  $ttmNote = "未找到 $ttmSrc，跳过 subplugins/tool-timeout-mgm/ 插件部署"
   $ttmSkipped = $true
 } else {
-  # 本清单与 tool-timeout-mgm/package.json 的 files 字段故意不同：多一个 package.json
+  # 本清单与 subplugins/tool-timeout-mgm/package.json 的 files 字段故意不同：多一个 package.json
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。有子目录 lib，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $ttmDest 'lib') | Out-Null
   $ttmFiles = @('index.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -718,12 +718,12 @@ if ($SkipPackages) {
     $ttmCopied += 1
   }
   if ($ttmMissing.Count -gt 0) {
-    $ttmNote = "tool-timeout-mgm/ 部署不完整：源里缺 $($ttmMissing -join ', ')"
+    $ttmNote = "subplugins/tool-timeout-mgm/ 部署不完整：源里缺 $($ttmMissing -join ', ')"
     $ttmSkipped = $true
   } elseif ($ttmCopied -gt 0) {
-    $ttmNote = "tool-timeout-mgm/ 插件 -> $ttmDest（本次更新 $ttmCopied 个文件）"
+    $ttmNote = "subplugins/tool-timeout-mgm/ 插件 -> $ttmDest（本次更新 $ttmCopied 个文件）"
   } else {
-    $ttmNote = "tool-timeout-mgm/ 插件 -> $ttmDest（已是最新，无需拷贝）"
+    $ttmNote = "subplugins/tool-timeout-mgm/ 插件 -> $ttmDest（已是最新，无需拷贝）"
   }
 }
 

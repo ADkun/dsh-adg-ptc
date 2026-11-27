@@ -9,7 +9,7 @@
 //   3. toolName 全局唯一（本 preset 只有一个，所以这条只在有人加回第二行时才起作用）；
 //   4. `delegate` 的 `tools` 名单由调度者在委派时给，静态扫描器看不到 —— 这里只守
 //      「子代理不得拿到这些名字」：`agent` / `delegate` 必须出现在第一方插件
-//      `adg-delegate` 的内置 deny 名单里（`delegate/lib/delegate.mjs` 的 `BUILTIN_DENY`
+//      `adg-delegate` 的内置 deny 名单里（`subplugins/delegate/lib/delegate.mjs` 的 `BUILTIN_DENY`
 //      数组字面量），`workflow` / `ralph` / `ask_user_question`
 //      应该有 —— 少了不会让哪次委派抛错，只会把调度者专属的工具面漏给子代理，所以判 WARN；
 //   5. 不存在通用 `subagent` / `subagent_fork` 委派行；
@@ -107,7 +107,7 @@ const KNOWN_TOOLS = new Set([
   'ask_user_question',
   // adg-delegate 的 `ask_user`：**子代理**的提问通道。平台自带的 `ask_user_question` 只认
   // live runtime root（子代理调它拿 `DELEGATED_CALLER`），所以那一格由本仓库补 —— 问题以
-  // 派它的那个调度者为 owner 进用户提问服务，卡片落在用户的会话里（delegate/design.md 的 I11）。
+  // 派它的那个调度者为 owner 进用户提问服务，卡片落在用户的会话里（subplugins/delegate/design.md 的 I11）。
   'ask_user',
   'todo_write',
   'web_search',
@@ -318,7 +318,7 @@ for (const row of activeRows) {
 }
  /**
  * 必须有：缺了它们，子代理手上就留着"再开一个子代理"的入口（一跳可达失效）。
- * 由第一方插件 `adg-delegate` 的 `BUILTIN_DENY` 承担（`delegate/lib/delegate.mjs`）。
+ * 由第一方插件 `adg-delegate` 的 `BUILTIN_DENY` 承担（`subplugins/delegate/lib/delegate.mjs`）。
  */
 const DENIED_FOR_CHILDREN = new Set(['agent', 'delegate'])
 
@@ -337,7 +337,7 @@ const EXPECTED_DENIED_FOR_CHILDREN = new Set([
 ])
 
 /**
- * 不该出现在内置名单里的：`notify_user` 是单向、不阻塞的提醒，`notify/design.md` 的
+ * 不该出现在内置名单里的：`notify_user` 是单向、不阻塞的提醒，`subplugins/notify/design.md` 的
  * 「对外接口」与 `preset/design.md` 的 R20 明确允许"让拿到它的子代理自己发一条" —— 禁掉会让那条承诺变成假话。判 WARN。
  */
 const SHOULD_STAY_AVAILABLE = new Set(['notify_user'])
@@ -355,12 +355,12 @@ for (const [index, line] of lines.entries()) {
 }
 
 // ── 5c. 一跳可达：子代理的内置 deny 名单里必须有这些入口 ────────────────────
-// 事实来源：`delegate/lib/delegate.mjs` 的 `BUILTIN_DENY`（内置 deny，即使被点名也不给）。
+// 事实来源：`subplugins/delegate/lib/delegate.mjs` 的 `BUILTIN_DENY`（内置 deny，即使被点名也不给）。
 // 判据是"名字出现在那个数组**字面量**里"，不是"文件里出现过这个字符串" —— 后者连注释、
 // 标识符与工具描述都算，是假证据。
 // 它是"子代理开不了子代理"的第一道闸门；第二道是平台深度默认 1（`subagent depth 2 exceeds maxDepth 1`）。
 {
-  const delegatePath = join(dirname(target), '..', 'delegate', 'lib', 'delegate.mjs')
+  const delegatePath = join(dirname(target), '..', 'subplugins', 'delegate', 'lib', 'delegate.mjs')
   let source
   try {
     source = readFileSync(delegatePath, 'utf8')
@@ -370,27 +370,27 @@ for (const [index, line] of lines.entries()) {
   if (source !== undefined) {
     const literal = /export const BUILTIN_DENY\s*=\s*Object\.freeze\(\[([\s\S]*?)\]\)/.exec(source)
     if (literal === null) {
-      warn(`delegate/lib/delegate.mjs 里读不到 export const BUILTIN_DENY = Object.freeze([...])：跳过"子代理永禁名单"一致性校验（导出形状改了，本文件跟不上）`)
+      warn(`subplugins/delegate/lib/delegate.mjs 里读不到 export const BUILTIN_DENY = Object.freeze([...])：跳过"子代理永禁名单"一致性校验（导出形状改了，本文件跟不上）`)
     } else {
       const denied = new Set([...literal[1].matchAll(/['"]([^'"]+)['"]/g)].map((match) => match[1]))
       for (const tool of DENIED_FOR_CHILDREN) {
         if (!denied.has(tool)) {
-          fail(`delegate/lib/delegate.mjs 的 BUILTIN_DENY 里没有 "${tool}"：子代理的工具目录里会留着这个委派入口（一跳可达失效；平台深度闸门只在它真去开的时候才拒绝）`)
+          fail(`subplugins/delegate/lib/delegate.mjs 的 BUILTIN_DENY 里没有 "${tool}"：子代理的工具目录里会留着这个委派入口（一跳可达失效；平台深度闸门只在它真去开的时候才拒绝）`)
         }
       }
       for (const tool of EXPECTED_DENIED_FOR_CHILDREN) {
         if (!denied.has(tool)) {
-          warn(`delegate/lib/delegate.mjs 的 BUILTIN_DENY 里没有 "${tool}"：它只留给调度智能体，缺了就会把这份工具面漏给子代理（restrict() 会接受它，所以不会让委派失败）`)
+          warn(`subplugins/delegate/lib/delegate.mjs 的 BUILTIN_DENY 里没有 "${tool}"：它只留给调度智能体，缺了就会把这份工具面漏给子代理（restrict() 会接受它，所以不会让委派失败）`)
         }
       }
       for (const tool of SHOULD_STAY_AVAILABLE) {
         if (denied.has(tool)) {
-          warn(`delegate/lib/delegate.mjs 的 BUILTIN_DENY 里有 "${tool}"：它是单向、不阻塞的提醒，\`notify/design.md\` 的「对外接口」与 \`preset/design.md\` 的 R20 允许子代理用它 —— 禁掉会让那条承诺变成假话`)
+          warn(`subplugins/delegate/lib/delegate.mjs 的 BUILTIN_DENY 里有 "${tool}"：它是单向、不阻塞的提醒，\`subplugins/notify/design.md\` 的「对外接口」与 \`preset/design.md\` 的 R20 允许子代理用它 —— 禁掉会让那条承诺变成假话`)
         }
       }
       for (const tool of MUST_BE_AVAILABLE_TO_CHILDREN) {
         if (denied.has(tool)) {
-          fail(`delegate/lib/delegate.mjs 的 BUILTIN_DENY 里有 "${tool}"：它是子代理**唯一**的提问通道（登录墙 / 验证码 / 要人拍板时用），禁掉就等于把子代理打回"单向喊一声 + 轮询"（见 preset/design.md 的 I17 与 delegate/design.md 的 I11）`)
+          fail(`subplugins/delegate/lib/delegate.mjs 的 BUILTIN_DENY 里有 "${tool}"：它是子代理**唯一**的提问通道（登录墙 / 验证码 / 要人拍板时用），禁掉就等于把子代理打回"单向喊一声 + 轮询"（见 preset/design.md 的 I17 与 subplugins/delegate/design.md 的 I11）`)
         }
       }
     }
