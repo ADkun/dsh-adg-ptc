@@ -29,7 +29,7 @@
 #      `acp_status`，save-token 的 `save_token_expand`）与 `compaction-basic` 的 `config.auto`
 #      只能由 `tools/gen-preset-bundle.mjs` 按探测结果注入（清单在 `tools/flavors.mjs`），
 #      不许手写进本文件 —— `tools/check-preset.mjs` 会把它们判成 ERROR。
-#   8. 调度 persona 的**七个 `##` 段**（预算 / 第一原则 / 执行框架 / 子代理 / 提示 / 开发 / 约束）
+#   8. 调度 persona 的**八个 `##` 段**（预算 / 第一原则 / 执行框架 / 子代理 / 程序化 / 提示 / 非功能性需求 / 约束）
 #      是踩过的坑换来的：段名不许改、条目不许删，也不许改写成分步流程、固定字段表或字数预算
 #      （逐条判据见 `preset/testing-guide.md` 的 SV2–SV4）。
 #   9. composition 里每个 `@deepseek-ai/*` 包名要对着当前安装核对：沿用旧名会让 registry 判
