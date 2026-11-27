@@ -6,16 +6,22 @@ import { dirname, join } from 'node:path';
 
 import { name, inject, apply } from '../index.mjs';
 import {
-  SECTION_NAME,
-  SECTION_ORDER,
+  SECTION_TARGETS,
   TARGET_PRESET,
   SHADOW_TEXT,
   shouldInjectFor,
-  shadowSection,
+  shadowSections,
 } from '../lib/section.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const modRoot = join(here, '..');
+
+/** 三个平台的固定 section：name 必须逐字与平台一致，order 与平台对齐。 */
+const EXPECTED = [
+  { name: 'harness:identity', order: -1000 },
+  { name: 'harness:source', order: 10000 },
+  { name: 'app:web-surface', order: 10100 },
+];
 
 /** 造一个 agent：pushes 收集它自己 scope 上收到的 section。 */
 function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
@@ -79,22 +85,31 @@ test('G5 shouldInjectFor: 空 header → false', () => {
 });
 
 // ===== S：覆盖常量 =====
-test('S1 shadowSection 形状固定（同名 / order -1000 / 空文本）', () => {
-  assert.deepEqual(shadowSection(), { name: 'harness:identity', order: -1000, text: '' });
+test('S1 shadowSections 返回三段固定 section（各自的 name/order/空文本）', () => {
+  assert.deepEqual(shadowSections(), [
+    { name: 'harness:identity', order: -1000, text: '' },
+    { name: 'harness:source', order: 10000, text: '' },
+    { name: 'app:web-surface', order: 10100, text: '' },
+  ]);
 });
 
-test('S2 SECTION_NAME 与平台一致', () => {
-  assert.equal(SECTION_NAME, 'harness:identity');
+test('S2 SECTION_TARGETS 三段名字逐字与平台一致、TARGET_PRESET=adg-ptc', () => {
+  assert.deepEqual(SECTION_TARGETS.map((t) => t.name), [
+    'harness:identity',
+    'harness:source',
+    'app:web-surface',
+  ]);
   assert.equal(TARGET_PRESET, 'adg-ptc');
 });
 
-test('S3 SECTION_ORDER 与平台 HARNESS_IDENTITY 一致且为有限数', () => {
-  assert.equal(SECTION_ORDER, -1000);
-  assert.equal(Number.isFinite(SECTION_ORDER), true);
+test('S3 SECTION_TARGETS 的 order 与平台对齐且均为有限数', () => {
+  assert.deepEqual(SECTION_TARGETS, EXPECTED);
+  for (const { order } of SECTION_TARGETS) assert.equal(Number.isFinite(order), true);
 });
 
-test('S4 SHADOW_TEXT 为空串（覆盖不留输出、不留空行）', () => {
+test('S4 SHADOW_TEXT 为空串，且每一段的 text 都是空串（覆盖不留输出、不留空行）', () => {
   assert.equal(SHADOW_TEXT, '');
+  for (const s of shadowSections()) assert.equal(s.text, '');
 });
 
 // ===== W：接线 =====
@@ -105,13 +120,17 @@ test('W0 恰好注册一个 agent/created 监听器，effect 标签在位', () =
   assert.equal(ctx._listeners.length, 1);
 });
 
-test('W1 adg-ptc agent 在它自己的 scope 注册覆盖 section', () => {
+test('W1 adg-ptc agent 在它自己的 scope 注册三覆盖 section', () => {
   const ctx = makeCtx();
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
   ctx._emit({ agent });
-  assert.equal(pushes.length, 1);
-  assert.deepEqual(pushes[0], { name: 'harness:identity', order: -1000, text: '' });
+  assert.equal(pushes.length, 3);
+  assert.deepEqual(pushes, [
+    { name: 'harness:identity', order: -1000, text: '' },
+    { name: 'harness:source', order: 10000, text: '' },
+    { name: 'app:web-surface', order: 10100, text: '' },
+  ]);
 });
 
 test('W2 非 adg-ptc agent 一个 section 都不注册', () => {
@@ -127,7 +146,7 @@ test('W3 composedPreset=adg-ptc 时即使 header 是别的也注册', () => {
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'native-x' });
   ctx._emit({ agent });
-  assert.equal(pushes.length, 1);
+  assert.equal(pushes.length, 3);
 });
 
 test('W4 composedPreset=别的 时即使 header 是 adg-ptc 也不注册（composed 优先）', () => {
@@ -176,7 +195,7 @@ test('W9 agentPresets 服务缺失时按 header 判定仍工作', () => {
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
   ctx._emit({ agent });
-  assert.equal(pushes.length, 1);
+  assert.equal(pushes.length, 3);
 });
 
 // ===== C：契约 / 防漂移 =====
@@ -206,8 +225,12 @@ test('C4 零第三方依赖：index.mjs 与 lib/section.mjs 不含 @deepseek-ai'
   }
 });
 
-test('C5 index.mjs 源码里出现 section 名 harness:identity 与 order -1000', () => {
+test('C5 源码里出现三个 section 名与各自 order（常量单点钉住）', () => {
   const src = readFileSync(join(modRoot, 'index.mjs'), 'utf8') + readFileSync(join(modRoot, 'lib/section.mjs'), 'utf8');
   assert.match(src, /harness:identity/);
+  assert.match(src, /harness:source/);
+  assert.match(src, /app:web-surface/);
   assert.match(src, /-1000/);
+  assert.match(src, /10000/);
+  assert.match(src, /10100/);
 });
