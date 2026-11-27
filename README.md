@@ -2,7 +2,7 @@
 
 一份 DSH 自建 agent preset：**一个调度智能体 + 它按需派出的通用子代理**。你把需求说给调度智能体，它判断范围后自己用 `delegate` 在**每一次委派时现定**：这一次子代理干什么、给哪些工具、什么边界、什么验收标准。子代理做完把结果交回来由它汇总。**一跳可达**：子代理不能再开子代理（`delegate` 的内置 deny 名单 + 平台深度默认 1），带与带之间的越界也由调度者续派。
 
-另外十一件一起装的东西：
+另外十二件一起装的东西：
 
 - **`delegate/`** —— 仓库内部第一方子插件 `adg-delegate`，在**全局层**注册工具 `delegate`，而且**只有调度智能体拿得到**：它让调度者对**每一次委派**现定 `description` / `prompt` / `tools`（工具名数组；缺省＝让它继承全部）/ 可选 `persona`（平台语义是**遮蔽**该子代理的部署 persona，不是追加）/ `background`（缺省 `true` ＝ continuable 可续跑）。五个内置 deny 名**永不进子代理的工具面**：`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question`；`notify_user` **刻意可以**给子代理（单向提醒，让撞上登录墙的子代理自己喊人）。它同时注册**第二个工具 `ask_user`** —— 子代理的**提问通道**：子代理调用它时，问题以**派它的那个调度者**为 owner 交给用户提问服务，卡片就落在**你与调度者对话的这个会话**里；你答完，答案直接回到子代理手上、它当场接着干（不是"喊一声就停手"）。点名的未知名逐条写进返回的 `tools_note`；点名 `run_code` 当场抛错；
 - **`browser/`** —— 默认无头的 Chromium 系浏览器驱动（Chrome / Brave / Edge 探测）+ 最小 CDP 驱动，零第三方依赖，是**拿到浏览器工具链的那次委派**实际用的工具链；
@@ -14,6 +14,7 @@
 - **`ptc-parallel/`** —— 仓库内部第一方子插件 `adg-ptc-parallel`：**不注册任何工具**，给 **PTC 呈现的 agent（调度者与子代理都算）**注入一段「PTC 并行执行」的系统提示词 —— 说清无依赖的调用该在**一次 `run_code` 里一次全发**；末尾那份**可并发 / 独占清单每次组装提示词时现算**（按该 agent 当前可见的工具），不写死工具名；
 - **`harness-identity/`** —— 仓库内部第一方子插件 `adg-harness-identity`：**不注册任何工具**，在**每个 `adg-ptc` 的 agent（调度者与子代理都算）自己的 scope** 上注册**三段**与平台固定段**同名（`harness:identity` / `harness:source` / `app:web-surface`）、正文为空**的系统提示词 section —— scoped 同名 section 覆盖 global 同名那条、空文本在渲染时被丢弃，于是系统提示词里**开头那一行** `You are an AI agent, powered by DeepSeek Harness.` 与 checkout 说明段、Web GUI 说明段这三段平台默认话术被**完全去掉**（不替换成别的话、不留空行；含子代理；那两段同名的 runtime-context“当前值行”是另一套机制，不删）；
 - **`sandbox-notice/`** —— 仓库内部第一方子插件 `adg-sandbox-notice`：**不注册任何工具**，在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行；denied 拒绝句与其它内容都不动）；
+- **`tool-timeout-mgm/`** —— 仓库内部第一方子插件 `adg-tool-timeout-mgm`：**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、范围 1–3600）同步进 PTC 运行时的 `config.timeoutMs`（并保证 `maxTimeoutMs` 不小于它），使「省略 `timeoutMs` 的 `run_code`」以该值为默认执行预算；改完设置页即时生效、不用重启，但装插件本身仍要重启 dsh；
 - **`skills/`** —— 七份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）：
   - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
   - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
@@ -80,6 +81,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `ptc-parallel/` | 稳定副本（`plugins/adg-ptc-parallel/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-6 / 4c-12 / 4c-13 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新 PTC 会话（子代理那侧也有该段） |
 | `harness-identity/` | 稳定副本（`plugins/adg-harness-identity/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-8 / 4c-16 / 4c-17 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后系统提示词里开头那行 `You are an AI agent…` 与 checkout 段、Web GUI 段三段平台默认话术都不再出现 |
 | `sandbox-notice/` | 稳定副本（`plugins/adg-sandbox-notice/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后跑 `run_code`，结果末尾才不再有那句状态声明 |
+| `tool-timeout-mgm/` | 稳定副本（`plugins/adg-tool-timeout-mgm/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-10 / 4c-20 / 4c-21 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后，设置页「run_code 超时」才被同步进运行时；页面里改该值即时生效、不用重启 |
 
 ## 味道：一份源文件，按注入组组合生成多份
 
@@ -230,11 +232,11 @@ node "$env:DSH_HOME\browser\cli.mjs" close       # 唯一让登录态落盘的�
 node tools/check-preset.mjs
 ```
 
-通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd notify && node --test test`、`cd settings && node --test test`、`cd skill-inject && node --test test`、`cd ptc-parallel && node --test test`、`cd turn-bookmarks && node --test test`、`cd harness-identity && node --test test`、`cd sandbox-notice && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
+通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd notify && node --test test`、`cd settings && node --test test`、`cd skill-inject && node --test test`、`cd ptc-parallel && node --test test`、`cd turn-bookmarks && node --test test`、`cd harness-identity && node --test test`、`cd sandbox-notice && node --test test`、`cd tool-timeout-mgm && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
 
 ## 设置页（Adg 设置）
 
-装好 `settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区会出现 **Adg 设置** 入口，点开是一个 main 面板（它只承载本仓库第一方子插件的行为开关）。当前它承载两组配置：
+装好 `settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区会出现 **Adg 设置** 入口，点开是一个 main 面板（它只承载本仓库第一方子插件的行为开关）。当前它承载三组配置：
 
 **框架注入（`adg-skill-inject`，四项）**
 
@@ -252,6 +254,12 @@ node tools/check-preset.mjs
 | 通知默认标题 | `DSH 通知` | 换成你认得出的标题；某一次 `notify_user` 自己带了 `title` 时按那次的来 |
 | 响提示音 | 开 | 关掉之后静音弹出（那一次调用显式传 `silent` 也照旧） |
 | 通知常驻 | 开 | 关掉之后按 **8 秒**存活投递（会写 `ExpirationTime`）；实测屏幕上在**约 17 秒内**消失（系统回收有粒度，见 `notify/testing-guide.md`）；开着＝常驻，直到你处理 |
+
+**工具超时（`adg-tool-timeout-mgm`，一项）**
+
+| 配置项 | 默认 | 改掉之后 |
+|---|---|---|
+| run_code 超时 | 300 秒 | 决定「省略 `timeoutMs` 的 `run_code`」的默认执行预算（范围 1–3600 秒）；保存即生效、不用重启（每次 `run_code` 出队前重读该值并同步进 PTC 运行时） |
 
 **存在哪**：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（**优先 profile 目录**；本机实际就是 `<profile>\adg-settings.json`，不是用户根那份。原子写；删掉它就回到出厂默认）。页面「当前生效」区逐项标出**这个值从哪来** —— 设置文件 / 插件 Config（行 `config:` 兜底）/ 内置默认，三层优先。**保存即生效、不用重启**：消费方每次调用都重新读那份文件（注入插件在每次组装系统提示词时重读，所以下一轮就换；输入框那颗「注入」开关同理，点一下就写进同一份文件）。
 
@@ -280,7 +288,7 @@ node tools/check-preset.mjs
 
 ## 许可
 
-`preset` 的包清单（`preset/bundle.package.json`）与 `notify/`、`delegate/`、`settings/`、`skill-inject/`、`ptc-parallel/`、`turn-bookmarks/`、`harness-identity/`、`sandbox-notice/` 的包清单都声明 **MIT**。仓库里没有单独的 `LICENSE` 文件；以包清单里的字段为准。
+`preset` 的包清单（`preset/bundle.package.json`）与 `notify/`、`delegate/`、`settings/`、`skill-inject/`、`ptc-parallel/`、`turn-bookmarks/`、`harness-identity/`、`sandbox-notice/`、`tool-timeout-mgm/` 的包清单都声明 **MIT**。仓库里没有单独的 `LICENSE` 文件；以包清单里的字段为准。
 
 ## 未观测
 
@@ -299,8 +307,8 @@ node tools/check-preset.mjs
 7. **装 `delegate/` 子插件**：同样拷一个稳定副本 + `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回该 profile 的清单确认三格齐（`install.*` 的第 2b-2 / 4c-4 / 4c-5 步做的就是这个）。它是**唯一的委派入口**：只装 preset bundle 而漏装它，调度者手上没有任何能开子代理的工具；它也**不会**出现在任何子代理的工具面里。
 8. **装 `settings/` 子插件**：同样拷一个稳定副本（9 个文件：`index.js` / `client.js` / `lib/schema.mjs` / `lib/skills.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回该 profile 的清单确认三格齐（`install.*` 的第 2b-3 / 4c-6 / 4c-7 步做的就是这个）。它注册的是「设置」里那一页 **Adg 设置**；没装它只是少一页设置，通知仍走出厂默认。
 9. **装 `skill-inject/` 子插件**：同样拷一个稳定副本（9 个文件：`index.mjs` / `client.js` / `lib/section.mjs` / `lib/user-settings.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.*` 的第 2b-4 / 4c-8 / 4c-9 步做的就是这个）。它**不注册任何工具**：在 agent 创建时按 preset 身份判定（preset 为 `adg-ptc` 才会注入），是就按设置项「**注入哪个技能**」从当前可用技能里选一份（`skills/<技能>/SKILL.md`，**出厂默认 `execution-framework`**），把它的**正文**直接注入该 agent 的系统提示词 —— 不依赖模型自觉 read；其他 preset 的会话一律不注入，子代理要不要也注入由设置项「**同时注入子代理**」决定（默认关）。它依赖第 5 步拷的技能文件；正文与开关**每次组装系统提示词时重新求值**（设置页改完下一轮就换）。
-10. **装 `sandbox-notice/` 子插件**：同样拷一个稳定副本（7 个文件：`index.mjs` / `lib/strip.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.ps1` 的第 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块）。它**不注册任何工具**：在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行、其它不动）。
+10. **装 `sandbox-notice/` 子插件**：同样拷一个稳定副本（7 个文件：`index.mjs` / `lib/strip.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.ps1` 的第 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块）。它**不注册任何工具**：在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行、其它不动）。同一套稳定副本里还有 **`tool-timeout-mgm/` 子插件**（7 个文件：`index.mjs` / `lib/user-settings.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`；`install.ps1` 的 2b-10 / 4c-20 / 4c-21 步做的就是这个；`install.sh` 不管本模块）：它同样**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、1..3600）同步进 PTC 运行时的 `config.timeoutMs`，让省略 `timeoutMs` 的 `run_code` 按该秒数执行。
 11. **拷两个本机操作工具链**：`<tempdir>/browser/` → `${DSH_HOME:-~/.dsh}/browser/`、`<tempdir>/desktop/` → `${DSH_HOME:-~/.dsh}/desktop/`（`install.*` 的第 2 / 2c 步做的就是这个：**先删后拷整个目录**）。两者都是用户根下的普通文件，重跑安装脚本即生效、**不用重启**；但 `desktop/` 还有前提 —— 要真正驱动普通用户窗口，**调用它的那一次会话必须是完全权限**，否则 UIPI 会静默拦下合成输入。
 12. **校验（只有真实挂载算证据）**：挂一个注入 `agentPresets` 的临时插件，按「真实挂载验证」一节那三条判据核 —— `.broken` 必须为空、`list()` 里能看到 `adg-ptc`、`compositionInventory()` 里**恰好一条**启用委派行（`agent`）且没有 `tool-subagent-fork` 行（它报的是**模块名**：`@deepseek-ai/dsh-tool-subagent` 出现 3 次＝1 条启用 + 两条 `disabled: true`，按"出现次数 = 委派行数"断言会误报失败）。也可以直接 `node <tempdir>/tools/check-preset.mjs`（exit 0 表示通过），但它只是**文本扫描器**，上面那条真实挂载的校验不能省。
-13. 明确告诉用户：**preset 改动与装了的那几个子插件（`notify/` / `delegate/` / `settings/` / `skill-inject/` / `ptc-parallel/` / `turn-bookmarks/` / `harness-identity/`、`sandbox-notice/` —— 后四者只有 `install.ps1` 装）都按"重启 dsh + 新会话"验收**（已挂载的会话不会中途换组合）。重启后在新建对话里选择「Adg PTC 模式」。
+13. 明确告诉用户：**preset 改动与装了的那几个子插件（`notify/` / `delegate/` / `settings/` / `skill-inject/` / `ptc-parallel/` / `turn-bookmarks/` / `harness-identity/`、`sandbox-notice/`、`tool-timeout-mgm/` —— 后五者只有 `install.ps1` 装）都按"重启 dsh + 新会话"验收**（已挂载的会话不会中途换组合）。重启后在新建对话里选择「Adg PTC 模式」。
 14. 明确告诉用户：可复用的能力/经验都做成 `skills/<名字>/SKILL.md`，装到 `${DSH_HOME:-~/.dsh}/skills/` 后**热加载、立即生效、不用重启**；要让某次委派用上某份技能，就把它的**绝对路径**写进委派 prompt、要子代理先 `read`。

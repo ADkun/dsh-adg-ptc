@@ -20,3 +20,4 @@
         skillInjectSkill: 'execution-framework'
         skillInjectSubagent: false
         skillInjectText: ''
+        runCodeTimeoutSeconds: 300

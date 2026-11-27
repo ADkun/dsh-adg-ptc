@@ -1,0 +1,41 @@
+{
+  "name": "adg-tool-timeout-mgm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adg run_code 超时调节插件：在全局层监听 tools/execute，把设置页里 runCodeTimeoutSeconds（默认 300 秒，范围 1–3600）同步到 PTC 运行时的 config.timeoutMs / maxTimeoutMs（不注册任何工具）",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./lib/user-settings.mjs": "./lib/user-settings.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "lib/user-settings.mjs",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "design.md",
+    "testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "ptc",
+    "timeout"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

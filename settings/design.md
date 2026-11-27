@@ -36,11 +36,11 @@ last_reviewed: 2026-10-15
 | `allowEmpty`（string，可选） | `true` ＝ 空串 / 全空白算合法值（语义由消费方定义，如「留空＝跟随默认」） | 宿主校验、客户端 |
 | `multiline`（string，可选） | `true` ＝ 客户端画多行文本框（仍是 `kind: 'string'`，**不是**新 kind） | 客户端 |
 
-`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存七条、两个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」后「通知」）**：`skillInject` 组的 `skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkill`（skill，默认 `'execution-framework'` ＝ 注入执行框架那份技能文件；下拉选项由宿主实时枚举技能根）、`skillInjectSubagent`（boolean，默认 `false` ＝ 子代理不注入，与这条开关引入前的行为一致）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 跟随技能文件），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`。
+`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存八条、三个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」，再「通知」，最后「工具超时」）**：`skillInject` 组的 `skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkill`（skill，默认 `'execution-framework'` ＝ 注入执行框架那份技能文件；下拉选项由宿主实时枚举技能根）、`skillInjectSubagent`（boolean，默认 `false` ＝ 子代理不注入，与这条开关引入前的行为一致）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 跟随技能文件），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`；`toolTimeout` 组的 `runCodeTimeoutSeconds`（integer，`min: 1`、`max: 3600`，默认 `300` ＝ run_code 省略 timeoutMs 时的默认执行预算秒数），`consumer` 是 `adg-tool-timeout-mgm`。
 
 `allowEmpty` 与 `multiline` 是**修饰**，不是新的 `kind`：它们只影响「这个字符串允许什么值」与「客户端画成什么控件」，宿主的 `validValue` / `refuseMessage` 与客户端的控件选择都读同一条登记项 —— 所以加一个多行可空文本项仍然只是「加一条登记 + 两条文案」。
 
-`kind: 'integer'` 是**框架备好的、当前没有字段在用**的分支（`FIELDS` 里还没有 integer 项）：它的校验由自测用合成字段覆盖。第一个整数项（比如"通知存活毫秒"）落进来之前要先问用户。
+`kind: 'integer'` 现在有了**第一个使用者** `runCodeTimeoutSeconds`（默认 `300`、界 `1..3600`，经用户明确授权入页，见 `AGENTS.md` 的 R1 例外）——页面按 `min`/`max` 画数字输入、宿主按 `min`/`max` 判非法。它的校验分支另有自测用合成字段覆盖。新增整数项仍要先问用户（R2）。
 
 `kind: 'enum'`：界不是长度、也不是区间，而是一个**取值集合**（`allowValues`，冻结数组）。宿主只收与集合成员**严格相等**的字符串（不折叠大小写、不 trim），客户端照它画 `<select>`、选项文案走 `option.<键>.<值>`。**当前 `FIELDS` 里没有 enum 项**（原先的框架枚举项已改成下面的 `skill` kind）—— 它像 `integer` 一样是框架备好、由自测用合成字段覆盖的分支。
 

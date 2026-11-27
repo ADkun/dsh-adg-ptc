@@ -6,8 +6,9 @@
 //
 // 三条不变量（破了框架就不成立，见 settings/design.md）：
 //   I1 键名的真相只在本文件。读这些键的模块不 import 本包，只按文件契约读自己那几个键
-//      （消费方是 notify/lib/user-settings.mjs 与 skill-inject/lib/user-settings.mjs），
-//      它们的自测里各有一条漂移检查：核对读的键都还在这张表里、默认值与界也一致。
+//      （消费方是 notify/lib/user-settings.mjs、skill-inject/lib/user-settings.mjs 与
+//      tool-timeout-mgm/lib/user-settings.mjs），它们的自测里各有一条漂移检查：
+//      核对读的键都还在这张表里、默认值与界也一致。
 //   I2 每个字段的 `default` 都必须能通过自己的 `validValue` —— 页面「恢复默认」与宿主的
 //      最后一层回退都指它，一个不合法或不合界的 default 会让设置页一开就是红的。
 //   I3 kind 只有这五种（`boolean` / `string` / `integer` / `enum` / `skill`）。新增一种要同时改宿主的
@@ -104,6 +105,17 @@ export const FIELDS = Object.freeze([
     consumer: 'adg-notify',
     labelKey: 'field.notifyPersist.label',
     hintKey: 'field.notifyPersist.hint',
+  }),
+  Object.freeze({
+    key: 'runCodeTimeoutSeconds',
+    kind: 'integer',
+    group: 'toolTimeout',
+    default: 300,
+    min: 1,
+    max: 3600,
+    consumer: 'adg-tool-timeout-mgm',
+    labelKey: 'field.runCodeTimeoutSeconds.label',
+    hintKey: 'field.runCodeTimeoutSeconds.hint',
   }),
 ]);
 

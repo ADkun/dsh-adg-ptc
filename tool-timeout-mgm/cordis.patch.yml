@@ -1,0 +1,11 @@
+# adg-tool-timeout-mgm 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 一行 \`insert\` 落在**顶层**（＝ global 层）：它不注册任何工具，只挂一个全局的
+# \`tools/execute\` 监听器 —— 每次 run_code 出队前，把设置页里 runCodeTimeoutSeconds
+# （默认 300、范围 1–3600）同步到 PTC 运行时的 config.timeoutMs（并保证 maxTimeoutMs 不小于它），
+# 这样"省略 timeoutMs"的 run_code 实际默认预算就是设置页那个值。
+#
+# 行 \`id\` 必须等于 index.mjs 的 \`export const name\`；\`name\` 是包名（无版本）。
+- insert:
+    - id: adg-tool-timeout-mgm
+      name: adg-tool-timeout-mgm

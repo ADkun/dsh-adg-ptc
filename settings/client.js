@@ -59,6 +59,10 @@ window.__ModuleLoader__.load({
         'field.skillInjectText.label': '注入正文',
         'field.skillInjectText.hint':
           '留空就用所选技能（skills/<所选技能>/SKILL.md）的正文，改技能文件即改注入内容；填了就以这里的文本为准（不再读文件）。保存后下一次请求生效。',
+        'group.toolTimeout': '工具超时',
+        'field.runCodeTimeoutSeconds.label': 'run_code 超时（秒）',
+        'field.runCodeTimeoutSeconds.hint':
+          '调度者与子代理调用 run_code 时的默认执行预算（秒，1–3600，出厂 300）。保存后下一次 run_code 生效，不需要重启 dsh；模型在单次调用里显式传的 timeoutMs 仍优先，但会被上限截断。',
         save: '保存',
         saving: '保存中…',
         saved: '已保存，立即生效（通知在下一次 notify_user、框架在下一次请求）',
@@ -120,6 +124,10 @@ window.__ModuleLoader__.load({
         'field.skillInjectText.label': 'Injected text',
         'field.skillInjectText.hint':
           'Leave empty to use the selected skill’s file (skills/<selected skill>/SKILL.md); fill it in to inject exactly this text instead (the file is then ignored). Applies from the next request.',
+        'group.toolTimeout': 'Tool timeout',
+        'field.runCodeTimeoutSeconds.label': 'run_code timeout (seconds)',
+        'field.runCodeTimeoutSeconds.hint':
+          'Default execution budget (seconds, 1–3600, ships as 300) when the scheduler or a subagent calls run_code. Applies from the next run_code without restarting dsh; an explicit per-call timeoutMs still wins but is capped by the maximum.',
         save: 'Save',
         saving: 'Saving…',
         saved: 'Saved; live immediately (notifications on the next notify_user, the framework on the next request)',

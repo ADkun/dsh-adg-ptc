@@ -41,6 +41,13 @@ import {
   readUserDefaults as readInjectDefaults,
 } from '../../skill-inject/lib/user-settings.mjs';
 import { listSkills as injectListSkills } from '../../skill-inject/lib/section.mjs';
+import {
+  DEFAULT_TIMEOUT_SECONDS as TTM_DEFAULT,
+  MAX_TIMEOUT_SECONDS as TTM_MAX,
+  MIN_TIMEOUT_SECONDS as TTM_MIN,
+  STORE_NAME as TTM_STORE_NAME,
+  USER_DEFAULTS as TTM_DEFAULTS,
+} from '../../tool-timeout-mgm/lib/user-settings.mjs';
 
 /** 客户端 half 写死在 client.js 里的那两条常量（这里钉住契约）。 */
 const ROUTE_PREFIX = '/api/adg-settings';
@@ -159,7 +166,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
   assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那七项（注入四项 + 通知三项），顺序即页面顺序（框架注入栏在通知栏上）。
+  // 键集合就是那八项（注入四项 + 通知三项 + run_code 超时一项），顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏）。
   assert.deepEqual(keys, [
     'skillInjectEnabled',
     'skillInjectSkill',
@@ -168,6 +175,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'notifyTitle',
     'notifySound',
     'notifyPersist',
+    'runCodeTimeoutSeconds',
   ]);
   for (const field of FIELDS) {
     assert.ok(KINDS.includes(field.kind), `${field.key}: kind 必须是 ${KINDS.join('/')}`);
@@ -400,6 +408,17 @@ test('漂移: 设置页登记的注入四项与 adg-skill-inject 真正读的键
   assert.equal(INJECT_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
 });
 
+test('漂移: 设置页登记的 run_code 超时一项与 adg-tool-timeout-mgm 真正读的键/默认值/界一致', () => {
+  const consumed = FIELDS.filter((field) => field.consumer === 'adg-tool-timeout-mgm').map((field) => field.key);
+  assert.deepEqual(consumed, Object.keys(TTM_DEFAULTS), 'adg-tool-timeout-mgm 读的键必须与登记表逐项对上');
+  const field = fieldFor('runCodeTimeoutSeconds');
+  assert.deepEqual(TTM_DEFAULTS[field.key], field.default, `${field.key} 的默认值两边不一致`);
+  assert.equal(field.min, TTM_MIN, '界下限两边不一致');
+  assert.equal(field.max, TTM_MAX, '界上限两边不一致');
+  assert.equal(field.default, TTM_DEFAULT, '默认秒数两边不一致');
+  assert.equal(TTM_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+});
+
 test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空正文即跟随技能文件', () => {
   withTempDir((dir) => {
     fs.writeFileSync(
@@ -464,6 +483,7 @@ test('漂移: cordis.patch.yml 的 config 出厂值与登记表 default 一致',
     if (value === "''") config[key] = '';
     else if (value === 'true') config[key] = true;
     else if (value === 'false') config[key] = false;
+    else if (/^-?\d+$/.test(value)) config[key] = Number(value);
     else if (value.startsWith("'") && value.endsWith("'")) config[key] = value.slice(1, -1);
     else assert.fail(`cordis.patch.yml 的 config.${key} 值认不出来：${JSON.stringify(value)}`);
   }
