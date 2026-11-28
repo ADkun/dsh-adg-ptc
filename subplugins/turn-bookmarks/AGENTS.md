@@ -2,7 +2,7 @@
 
 本模块 = 一个 dsh 插件包 **`adg-turn-bookmarks`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在每轮回答末尾的尾部槽（`conversation.chat.turnTail`）放一颗星标按钮；点一下把这一轮收藏，再点一下取消。已收藏的轮次在**右侧目录栏（TurnNavigator）的轨道条**上染成粉色，正文里那一轮的**提问行左侧**也加一道粉线。轨道条本身就是按钮，**左键**由 dsh 原生跳转 —— 本插件不另造跳转，也绝不拦左键；在刻度条上**右键**即收藏/取消这一轮（与星标同一个开关）。
+- **浏览器半边**（`client.js`）：在每轮回答末尾的尾部槽（`conversation.chat.turnTail`）放一颗星标按钮；点一下把这一轮收藏，再点一下取消。已收藏的轮次在**右侧目录栏（TurnNavigator）的轨道条**上染成粉色，正文里那一轮的**提问行左侧**也加一道粉线。轨道条本身就是按钮，**左键**由 dsh 原生跳转 —— 本插件不另造跳转，也绝不拦左键；在刻度条上**右键**即收藏/取消这一轮（与星标同一个开关）。另外在 DSH 官方设置（左下「更多 / 账号菜单」→「设置」弹窗）里注册一个**「书签管理」页**：按会话列出**跨会话**的书签总览，每张卡显示**所属工作区**与会话标题；顶部按**「活跃 / 已归档」**分页（被归档的会话归「已归档」页，已删除会话的书签点**「维护」**一键清理，并按 `status` 标出 `active`/`archived`/`deleted`）；**一个「编辑」按钮统一切换全页可删态**（防误触），点会话标题可**跳到该会话**并关掉设置（已归档卡不可跳）；进页面用模块级缓存**秒开**（入口靠 `settings.section`，数据走 `GET` 聚合路由并按磁盘日志+归档集标注 `status`；标题取 `ctx.sessions.list`、工作区取 `ctx.workspaces`、跳转走 `ctx.uiWorkspace.openSession`）。
 - **宿主半边**（`index.mjs`）：把某个会话的书签存成**该会话目录里的一个 sidecar 文件** `adg-turn-bookmarks.json`，并用一条同源栅栏保护的路由读写它。
 
 不注册任何工具。设计与不变量见 [design.md](design.md)，验证见 [testing-guide.md](testing-guide.md)。
@@ -16,7 +16,7 @@
 | 包名 | `adg-turn-bookmarks` | profile 的 `dependencies` 与 `dsh.profile.bundles`、`cordis.patch.yml` 的 `name:`、`package.json` 的 `name` |
 | 行 id（= 插件模块的 `export const name` = 浏览器工厂 id） | `adg-turn-bookmarks` | `cordis.patch.yml` 的 `id:`；`client.js` 的 `__ModuleLoader__.load({ id })` |
 | HTTP 路由前缀 | `/api/adg-turn-bookmarks` | `index.mjs` 的 `ROUTE_PATH` 与 `client.js` 的 `ROUTE`（两份必须逐字一致，测试钉住） |
-| 槽 / 条目 | 槽 `conversation.chat.turnTail`；条目 id `adg-turn-bookmarks-star` | `client.js` 的 `slots.register` |
+| 槽 / 条目 | 槽 `conversation.chat.turnTail`；条目 id `adg-turn-bookmarks-star`；设置入口 section id `turn-bookmarks`（`client.js` 的 `SECTION_ID`） | `client.js` 的 `slots.register`（`settings.section` / `settings.section.icon` 的 id 都用同一个 `SECTION_ID`） |
 | 工具名 | **无**（不注册工具） | 不进 preset 的任何 `allow`，也不进 `delegate` 的 `tools` |
 
 ## 命令
@@ -46,6 +46,10 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 - **R10 上限 `MAX_TURNS=1000`：超限是 400，禁止静默截断。** 理由：静默截断会让用户点了收藏却什么都没存，且没有任何提示。载体：[机检] 「PUT：超过上限是 400，不静默截断」（并断言没写盘）。
 - **R11 卸载必须回收自己打上的 DOM 标记（断开观察器/监听器 + 移除全部 `data-adg-tb`）。** 理由：不回收会在宿主 DOM 上留孤儿属性，插件卸了粉色还留着。载体：[评] 读 `client.js` 的 `startPainter` 返回的清理函数。
 - **R12 收藏只有一个写入口 `toggle(turn)`，触发点只有星标单击与轨道刻度右键；轨道上的 `click` 一律不监听、不 `preventDefault`。** 理由：左键是 dsh 原生跳转的唯一入口，接管它要么丢掉跳转、要么为分辨单击/双击把跳转拖慢半拍；右键不跟它抢，且不需要动 dsh 任何代码。载体：[机检] `test/routing.test.mjs` 的「轨道右键是收藏入口，且绝不接管左键跳转」（必须有 `contextmenu` 监听 + `preventDefault`，且源码不得出现 `addEventListener('click'`）。
+- **R13 书签管理页只准经 `settings.section` / `settings.section.icon` 注册一处入口，数据只走既有路由（`GET /` 聚合 + 会话 `PUT`/`DELETE`）；禁止新增配置项、禁止改 `subplugins/settings` 的 `lib/schema.mjs`、禁止 import 其它插件。** 理由：设置页只放用户拍板项，技术键不进去（settings 的 R1/R2/R3）；跨插件耦合会让两个模块的键名漂移。载体：[机检] `test/routing.test.mjs` 的「书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备」+ 读 `client.js` 的 `apply`（只多两个 `ctx.slots.inject`）。
+- **R14 书签管理页的标题取客户端会话目录（`ctx.sessions.list` 的 `SessionSummary.displayTitle`）、所属工作区取 `ctx.workspaces` 的 `WorkspaceView.title`；点标题跳转只经 `ctx.uiWorkspace.openSession(sessionId)` 再 `props.close()`（只在 `status==='active'` 且有 summary 时跳）；删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮。** 理由：标题是 dsh 会话日志投影出来的（`displayTitle`）、工作区是会话所属目录的唯一可信来源，自造会与真实值漂移；跳转必须借 dsh 自己的 `uiWorkspace.openSession`（不另造路由、不改 dsh 代码）；全局单编辑是为了防误触并省下每卡按钮的占位。载体：[机检] `test/routing.test.mjs` 的「书签管理页：全局单一编辑态、显示工作区」+ 读 `client.js` 的 `BookmarkManagerPage`。
+- **R15 书签管理页的「活跃 / 已归档 / 已删除」三态必须以磁盘真值为准：会话日志文件（`session*.jsonl(.zstd)?`）还在才算活跃或已归档（再看 id 是否在归档集 `ctx.get('workspaceRegistry').archivedSessionIds`，兜底读 `<DSH_HOME>/storages/workspace.json` 的 `global.archivedSessionIds`），没有日志文件就是已删除；「维护」只逐条 `DELETE` `status==='deleted'` 的 sidecar。禁止让 `GET /` 再调 `sessionPersistence.list()`。** 理由：被归档的会话仍在 `sessions.list` 里、被删除的会话已从 `sessions.list` 消失但 sidecar 还留着，只有磁盘日志能区分二者；`sessionPersistence.list()` 要读全库 header，进页面会慢。载体：[机检] `test/routing.test.mjs` 的「GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态」。
+- **R16 书签管理页必须「一个全局编辑按钮」而非逐卡编辑、卡片显示所属工作区、进页面秒开（模块级缓存 stale-while-revalidate，不每次全量重扫）。** 理由：逐卡编辑按钮多、易误点且占位；工作区是用户定位书签的主线索；每次进页面都全量重扫会卡。载体：[机检] `test/routing.test.mjs` 的「书签管理页：全局单一编辑态、显示工作区」+ 读 `client.js` 的 `BookmarkManagerPage`（`editing` 布尔、`aggregateCache` 模块级缓存、`useMemo` 工作区映射）。
 
 ## 跨模块路由
 
@@ -54,6 +58,8 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改轨道上色 / 正文标记的选择器 | [design.md](design.md) 的「DOM 契约」 | [testing-guide.md](testing-guide.md) 的「未观测项」 |
 | 改存储形状 / 上限 / 路径 | `lib/bookmarks.mjs`（唯一规则源） | [design.md](design.md) 的「核心数据模型」 |
 | 改路由或同源栅栏 | `index.mjs`（栅栏写法与 `subplugins/settings/index.js` 同源） | [testing-guide.md](testing-guide.md) 的「用例总表」 |
+| 加/改设置里的书签管理页 | `client.js` 的 `BookmarkManagerPage` / `SECTION_ID` | [design.md](design.md) 的「书签管理页」 |
+| 改书签管理页的状态分类 / 维护 / 分页 | `index.mjs` 的 `listBookmarkedSessions` / `archivedIdSet` / `dirHasSessionLog` | [design.md](design.md) §3 的「聚合列表」与 §4b |
 | 改装载形状 | `install.ps1` 的 2b-7 / 4c-14 / 4c-15 步 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
@@ -72,4 +78,4 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 部署由 `install.ps1` 的第 2b-7 步（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与第 4c-14 / 4c-15 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `ptc-parallel` 也没管）—— Windows 上装本模块走 `install.ps1`。
 
-**未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写与随滚动的重染。量法见同文件「未观测项」。
+**未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线；以及左下「更多→设置」弹窗里是否出现「书签管理」页并能列出书签、显示**所属工作区**与会话标题、按**活跃/已归档**分页、用**一个编辑按钮**统一删除、「维护」清掉已删除会话的书签、点标题跳到该会话。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写、状态分类与随滚动的重染。量法见同文件「未观测项」。

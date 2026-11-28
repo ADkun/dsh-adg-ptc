@@ -1,13 +1,15 @@
 /**
  * adg-turn-bookmarks — 浏览器半边。
  *
- * 做两件事，都不改动 dsh 自己的 UI 结构：
+ * 做三件事，都不改动 dsh 自己的 UI 结构：
  *   1. 在每轮回答末尾的尾部槽（conversation.chat.turnTail）放一颗 ☆：点一下收藏，
  *      再点一下取消。收藏状态来自本会话的 sidecar（宿主半边那条路由）。
  *      目录栏的刻度条上**右键**也是同一个开关（左键仍是 dsh 原生跳转）。
  *   2. 一个 DOM"上色器"：把被收藏的轮次在右侧目录栏（TurnNavigator）的轨道条上染成粉色，
  *      并在正文里那一轮的提问行左侧加一道粉色标记。轨道条本身就是按钮，点击即原生跳转
  *      （已加载的直接滚过去，未加载的由 dsh 自己翻页）—— 本插件不另造跳转。
+ *   3. 官方设置（左下「更多 / 账号菜单」→「设置」）里一个独立的「书签管理」页：跨会话列出书签，
+ *      按「活跃 / 已归档」分页，显示工作区与会话标题，可跳转、可统一编辑删除、并可一键维护清理已删会话。
  *
  * 为什么上色要靠 DOM 属性而不是改 dsh 的组件：TurnNavigator 由 ChatView 直接渲染、不经过任何
  * slot，第三方无法往里插元素。所以只在它已有的 <button data-index> 上加一个 data-adg-tb 属性，
@@ -21,23 +23,78 @@ window.__ModuleLoader__.load({
     const module = { exports: {} };
     const exports = module.exports;
     const React = require('react');
-    const { createElement: h, useEffect, useState } = React;
+    const { createElement: h, useEffect, useMemo, useState } = React;
 
     const NS = 'adg.turnBookmarks';
     const ROUTE = '/api/adg-turn-bookmarks';
-    const inject = ['slots', 'locale'];
+    // sessions / workspaces / uiWorkspace：书签管理页靠它们取会话标题、显示所属工作区、并点开某个会话。
+    const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'];
     /** 重点色：用户点名要的粉色。 */
     const PINK = '#ff5c9d';
+    /** 书签管理页在官方设置里的 section id（图标注册要与它同 id）。 */
+    const SECTION_ID = 'turn-bookmarks';
 
-    /** 按钮文案。 */
+    /** 文案：星标两键 + 书签管理页（section 入口、标题、状态、动作、跳转、编辑态）。 */
     const DICT = {
       zh: {
         add: '收藏这一轮（右侧目录栏会标成粉色）',
         remove: '取消收藏这一轮',
+        nav: '书签管理',
+        title: '书签管理',
+        sub: '跨会话查看并清理你收藏过的轮次。卡片标出所属工作区；点会话标题可直接跳过去；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
+        loading: '正在加载…',
+        emptyActive: '还没有活跃书签。在任意一轮末尾点一下星标即可收藏。',
+        emptyArchived: '没有已归档会话的书签。',
+        error: '读取失败，请重试。',
+        refresh: '刷新',
+        retry: '重试',
+        clear: '清空该会话',
+        confirmClear: '确认清空',
+        edit: '编辑',
+        done: '完成',
+        open: '打开会话',
+        cantOpen: '该会话当前不在列表里，暂时无法打开',
+        turn: '第 %d 轮',
+        count: '%d 个书签',
+        tabActive: '活跃',
+        tabArchived: '已归档',
+        workspace: '工作区',
+        archivedBadge: '已归档',
+        maintain: '维护',
+        maintaining: '维护中…',
+        deletedNotice: '检测到 %d 条书签属于已删除的会话。',
+        maintainHint: '点「维护」清理这些书签。',
+        cleanNone: '没有需要清理的书签。',
       },
       en: {
         add: 'Bookmark this turn (the rail mark turns pink)',
         remove: 'Remove this bookmark',
+        nav: 'Bookmarks',
+        title: 'Bookmarks',
+        sub: 'Review and clean up your bookmarked turns across sessions. Each card shows its workspace; click a title to open it; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
+        loading: 'Loading…',
+        emptyActive: 'No active bookmarks yet. Click the star at the end of any turn to bookmark it.',
+        emptyArchived: 'No bookmarks from archived sessions.',
+        error: 'Failed to load. Try again.',
+        refresh: 'Refresh',
+        retry: 'Retry',
+        clear: 'Clear session',
+        confirmClear: 'Confirm clear',
+        edit: 'Edit',
+        done: 'Done',
+        open: 'Open session',
+        cantOpen: 'This session isn’t in the list right now, so it can’t be opened.',
+        turn: 'Turn %d',
+        count: '%d bookmarks',
+        tabActive: 'Active',
+        tabArchived: 'Archived',
+        workspace: 'Workspace',
+        archivedBadge: 'Archived',
+        maintain: 'Clean up',
+        maintaining: 'Cleaning…',
+        deletedNotice: '%d bookmarks belong to deleted sessions.',
+        maintainHint: 'Click “Clean up” to remove them.',
+        cleanNone: 'Nothing to clean up.',
       },
     };
 
@@ -52,6 +109,43 @@ window.__ModuleLoader__.load({
       'button[data-index][data-adg-tb="1"]:before{background:' + PINK + ' !important;opacity:1 !important;transform:translateY(-50%) scaleX(1) !important}',
       '[data-chat-turn][data-chat-flow-kind="user"][data-adg-tb="1"]{box-shadow:inset 3px 0 0 0 ' + PINK + '}',
       '@media (prefers-reduced-motion: reduce){.atb_star{transition:none}}',
+      '.atb_mgr{display:flex;flex-direction:column;gap:16px;padding:4px 2px;color:var(--dsw-alias-label-primary)}',
+      '.atb_mgr_head{display:flex;flex-direction:column;gap:4px}',
+      '.atb_mgr_title{font-size:16px;font-weight:600;line-height:1.4}',
+      '.atb_mgr_sub{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}',
+      '.atb_mgr_bar{display:flex;align-items:center;gap:8px}',
+      '.atb_mgr_btn{appearance:none;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.3));background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;padding:6px 10px;border-radius:var(--dsw-radius-sm,6px);cursor:pointer}',
+      '.atb_mgr_btn:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.atb_mgr_btn:disabled{opacity:.5;cursor:default}',
+      '.atb_mgr_state{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-tertiary);padding:22px 0;text-align:center}',
+      '.atb_mgr_card{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px)}',
+      '.atb_mgr_cardhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.atb_mgr_jump{flex:0 1 auto;min-width:0;appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:13px;font-weight:600;line-height:1.3;color:inherit;text-align:start;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_jump:hover{text-decoration:underline}',
+      '.atb_mgr_jump:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:4px}',
+      '.atb_mgr_jumpicon{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-left:4px}',
+      '.atb_mgr_static{flex:0 1 auto;min-width:0;font-size:13px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_spacer{margin-left:auto}',
+      '.atb_mgr_tabs{display:flex;gap:6px}',
+      '.atb_mgr_tab{appearance:none;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;padding:6px 12px;border-radius:999px;cursor:pointer}',
+      '.atb_mgr_tab:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.atb_mgr_tab[data-active="1"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-line-divider,rgba(128,128,128,.3))}',
+      '.atb_mgr_notice{display:flex;align-items:center;gap:10px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);background:rgba(255,92,157,.08);border:1px solid rgba(255,92,157,.3);border-radius:var(--dsw-radius-md,10px);padding:10px 12px}',
+      '.atb_mgr_notice_txt{flex:1 1 auto;min-width:0}',
+      '.atb_mgr_badge{flex:none;font-size:10.5px;line-height:1;padding:3px 7px;border-radius:999px;color:' + PINK + ';border:1px solid #ff5c9d55}',
+      '.atb_mgr_ws{display:flex;align-items:center;gap:6px;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary);min-width:0}',
+      '.atb_mgr_wsico{flex:none;opacity:.8}',
+      '.atb_mgr_wsname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_meta{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsw-font-mono,ui-monospace,monospace)}',
+      '.atb_mgr_chips{display:flex;flex-wrap:wrap;gap:6px}',
+      '.atb_mgr_chip{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
+      '.atb_mgr_chip:hover{background:#ff5c9d1f}',
+      '.atb_mgr_chip_x{opacity:.7;font-size:13px;line-height:1}',
+      '.atb_mgr_chipstatic{display:inline-flex;align-items:center;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent}',
+      '.atb_mgr_foot{display:flex;align-items:center;gap:8px}',
+      '.atb_mgr_count{font-size:11px;color:var(--dsw-alias-label-tertiary)}',
+      '.atb_mgr_clear{margin-left:auto}',
+      '.atb_mgr_clear[data-armed="1"]{color:#e5484d;border-color:#e5484d}',
     ].join('');
 
     /** 插入样式表并返回卸载函数；tag 的 data-plugin 同时充当重复求值的守卫（热重载时不叠第二份）。 */
@@ -69,6 +163,8 @@ window.__ModuleLoader__.load({
 
     /** sessionId -> { turns:Set<number>, loaded, loading, subs:Set<Function> } */
     const sessions = new Map();
+    /** 书签管理页聚合缓存（stale-while-revalidate）：进页面先秒开上次结果，再后台刷新到最新。 */
+    let aggregateCache = null; // { sessions }
 
     function slotOf(sessionId) {
       let slot = sessions.get(sessionId);
@@ -346,6 +442,495 @@ window.__ModuleLoader__.load({
       );
     }
 
+    // ---- 书签管理页（官方设置 settings.section 的内容列）--------------------------------
+
+    /** 把聚合路由回包收成可渲染的会话记录；空书签与坏记录直接丢。status 决定分页。 */
+    function cleanSessions(raw) {
+      const out = [];
+      if (!Array.isArray(raw)) return out;
+      for (const record of raw) {
+        if (record === null || record === undefined) continue;
+        if (typeof record.sessionId !== 'string' || record.sessionId === '') continue;
+        const turns = cleanTurns(record.turns);
+        if (turns.length === 0) continue;
+        const status =
+          record.status === 'archived' ? 'archived' : record.status === 'deleted' ? 'deleted' : 'active';
+        out.push({
+          sessionId: record.sessionId,
+          project: typeof record.project === 'string' ? record.project : '',
+          updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : undefined,
+          turns,
+          status,
+        });
+      }
+      return out;
+    }
+
+    /** 一个 id 的等价写法：原样 / 去掉 session- / 补上 session-（跨服务对齐 id 用）。 */
+    function idCandidates(id) {
+      const out = [];
+      if (typeof id !== 'string' || id === '') return out;
+      const bare = id.startsWith('session-') ? id.slice('session-'.length) : id;
+      for (const value of [id, bare, 'session-' + bare]) {
+        if (!out.includes(value)) out.push(value);
+      }
+      return out;
+    }
+
+    /** 路径比较用：反斜杠归一为斜杠、去尾斜杠、小写。 */
+    function normalizePath(value) {
+      let text = String(value).replace(/\\/g, '/');
+      if (text.length > 1 && text.endsWith('/')) text = text.replace(/\/+$/, '');
+      return text.toLowerCase();
+    }
+
+    /** 从记录里现算三种状态的数量（卡片增删后即时更新徽标）。 */
+    function deriveCounts(records) {
+      const counts = { active: 0, archived: 0, deleted: 0 };
+      for (const record of records) {
+        if (record.status === 'archived') counts.archived += 1;
+        else if (record.status === 'deleted') counts.deleted += 1;
+        else counts.active += 1;
+      }
+      return counts;
+    }
+
+    /** cwd 的最后一段（同时认 / 与 \ 分隔），用字符码判分隔符以免引入转义噪音。 */
+    function baseName(value) {
+      let start = 0;
+      for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code === 47 || code === 92) start = index + 1;
+      }
+      return value.slice(start);
+    }
+
+    function shortId(sessionId) {
+      const bare = sessionId.startsWith('session-') ? sessionId.slice('session-'.length) : sessionId;
+      return bare.slice(0, 8);
+    }
+
+    function formatTime(ms) {
+      try {
+        return new Date(ms).toLocaleString();
+      } catch {
+        return '';
+      }
+    }
+
+    function turnText(t, turnNo) {
+      return t('turn').replace('%d', String(turnNo));
+    }
+
+    function countText(t, count) {
+      return t('count').replace('%d', String(count));
+    }
+
+    /** 某个会话在客户端会话目录里的摘要：按 id 的等价写法逐个查（取不到就是 undefined）。 */
+    function findSummary(byId, sessionId) {
+      if (!byId) return undefined;
+      for (const candidate of idCandidates(sessionId)) {
+        const summary = byId[candidate];
+        if (summary !== undefined) return summary;
+      }
+      return undefined;
+    }
+
+    /** 工作区显示名：title 优先，退回归一化路径末段，再退回短 id。 */
+    function workspaceLabel(workspace) {
+      if (workspace && typeof workspace.title === 'string' && workspace.title.trim() !== '') return workspace.title.trim();
+      if (workspace && typeof workspace.path === 'string' && workspace.path !== '') {
+        const last = baseName(workspace.path);
+        if (last !== '') return last;
+      }
+      return shortId(String(workspace && workspace.workspaceId ? workspace.workspaceId : ''));
+    }
+
+    /**
+     * 书签管理页：读聚合路由，按会话分「活跃 / 已归档」两页列出书签。
+     * 卡片显示工作区 + 会话标题（sessions.list 的 displayTitle）；点标题跳到该会话并关掉设置；
+     * 工具栏一个「编辑」按钮统一切换全页可删态（防误触）；「维护」把已删除会话的书签清掉。
+     * 加载优化：模块级 aggregateCache 先秒开上次结果、再后台刷新；会话/工作区映射用 useMemo 缓存。
+     */
+    function BookmarkManagerPage(props) {
+      const t = props.t;
+      const sessionsStore = props.sessions;
+      const workspacesStore = props.workspaces;
+
+      const [reloadKey, setReloadKey] = useState(0);
+      const [state, setState] = useState(() => ({
+        status: aggregateCache === null ? 'loading' : 'ready',
+        sessions: aggregateCache === null ? [] : aggregateCache.sessions,
+        error: null,
+      }));
+      const [tab, setTab] = useState('active');
+      const [editing, setEditing] = useState(false);
+      const [armed, setArmed] = useState(null);
+      const [maintaining, setMaintaining] = useState(false);
+      const [listState, setListState] = useState(() =>
+        sessionsStore && sessionsStore.list && typeof sessionsStore.list.getSnapshot === 'function'
+          ? sessionsStore.list.getSnapshot()
+          : null,
+      );
+      const [wsState, setWsState] = useState(() =>
+        workspacesStore && workspacesStore.list && typeof workspacesStore.list.getSnapshot === 'function'
+          ? workspacesStore.list.getSnapshot()
+          : null,
+      );
+
+      // 会话目录（标题）订阅。
+      useEffect(() => {
+        if (!sessionsStore || !sessionsStore.list || typeof sessionsStore.list.subscribe !== 'function') return undefined;
+        const read = () => {
+          try {
+            setListState(sessionsStore.list.getSnapshot());
+          } catch {
+            // 拿不到快照就沿用上一次，别让整页崩掉
+          }
+        };
+        read();
+        return sessionsStore.list.subscribe(read);
+      }, [sessionsStore]);
+
+      // 工作区目录（卡片上显示所属工作区）订阅。
+      useEffect(() => {
+        if (!workspacesStore || !workspacesStore.list || typeof workspacesStore.list.subscribe !== 'function') return undefined;
+        const read = () => {
+          try {
+            setWsState(workspacesStore.list.getSnapshot());
+          } catch {
+            // 同上
+          }
+        };
+        read();
+        return workspacesStore.list.subscribe(read);
+      }, [workspacesStore]);
+
+      // 拉聚合：有缓存先渲染缓存（秒开），后台刷新到最新；无缓存才显示加载骨架。
+      useEffect(() => {
+        let cancelled = false;
+        if (aggregateCache === null) setState(previous => ({ ...previous, status: 'loading', error: null }));
+        fetch(ROUTE, { headers: { accept: 'application/json' } })
+          .then(response => response.json())
+          .then(payload => {
+            if (cancelled) return;
+            const raw = payload === null || payload === undefined ? [] : payload.sessions;
+            const records = cleanSessions(raw);
+            aggregateCache = { sessions: records };
+            setState({ status: 'ready', sessions: records, error: null });
+          })
+          .catch(error => {
+            if (cancelled) return;
+            console.warn('[adg-turn-bookmarks] 读取书签总览失败：', error);
+            if (aggregateCache === null) setState({ status: 'error', sessions: [], error: String(error) });
+          });
+        return () => {
+          cancelled = true;
+        };
+      }, [reloadKey]);
+
+      // 会话 id 的等价写法 -> 摘要 / 工作区，建一次映射供每张卡 O(1) 查。
+      const byId = listState && listState.byId ? listState.byId : null;
+      const workspaceIndex = useMemo(() => {
+        const bySession = new Map();
+        const byPath = new Map();
+        const items = wsState && Array.isArray(wsState.items) ? wsState.items : [];
+        for (const workspace of items) {
+          const label = workspaceLabel(workspace);
+          if (workspace.path) byPath.set(normalizePath(workspace.path), label);
+          for (const sessionId of workspace.sessionIds || []) {
+            for (const candidate of idCandidates(String(sessionId))) bySession.set(candidate, label);
+          }
+        }
+        return { bySession, byPath };
+      }, [wsState]);
+
+      function updateSessions(updater) {
+        setState(current => {
+          const sessions = typeof updater === 'function' ? updater(current.sessions) : updater;
+          aggregateCache = { sessions };
+          return { ...current, sessions };
+        });
+      }
+
+      function persist(sessionId, remaining) {
+        const init =
+          remaining.length === 0
+            ? { method: 'DELETE', headers: { accept: 'application/json' } }
+            : {
+                method: 'PUT',
+                headers: { 'content-type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ turns: remaining }),
+              };
+        fetch(routeFor(sessionId), init)
+          .then(response =>
+            response.json().then(body => {
+              if (!response.ok) throw new Error(body && body.error ? body.error : 'HTTP ' + response.status);
+              return body;
+            }),
+          )
+          .then(body => {
+            const turns = cleanTurns(body === null || body === undefined ? [] : body.turns);
+            updateSessions(records =>
+              records
+                .map(record => (record.sessionId === sessionId ? { ...record, turns } : record))
+                .filter(record => record.turns.length > 0),
+            );
+          })
+          .catch(error => {
+            console.warn('[adg-turn-bookmarks] 更新书签失败：', error);
+            setReloadKey(key => key + 1);
+          });
+      }
+
+      function removeTurn(sessionId, turnNo) {
+        const record = state.sessions.find(item => item.sessionId === sessionId);
+        if (record === undefined) return;
+        const remaining = record.turns.filter(value => value !== turnNo);
+        setArmed(null);
+        updateSessions(records =>
+          records
+            .map(item => (item.sessionId === sessionId ? { ...item, turns: remaining } : item))
+            .filter(item => item.turns.length > 0),
+        );
+        persist(sessionId, remaining);
+      }
+
+      function clearSession(sessionId) {
+        if (armed !== sessionId) {
+          setArmed(sessionId);
+          return;
+        }
+        setArmed(null);
+        updateSessions(records => records.filter(item => item.sessionId !== sessionId));
+        fetch(routeFor(sessionId), { method: 'DELETE', headers: { accept: 'application/json' } })
+          .then(response =>
+            response.json().then(body => {
+              if (!response.ok) throw new Error(body && body.error ? body.error : 'HTTP ' + response.status);
+              return body;
+            }),
+          )
+          .catch(error => {
+            console.warn('[adg-turn-bookmarks] 清空书签失败：', error);
+            setReloadKey(key => key + 1);
+          });
+      }
+
+      /** 维护：把 status==='deleted'（会话日志已不在）的 sidecar 逐条删掉，再回读一次。 */
+      function maintain() {
+        const dead = state.sessions.filter(record => record.status === 'deleted');
+        if (dead.length === 0) return;
+        setMaintaining(true);
+        Promise.all(
+          dead.map(record =>
+            fetch(routeFor(record.sessionId), { method: 'DELETE', headers: { accept: 'application/json' } })
+              .then(response => response.ok)
+              .catch(() => false),
+          ),
+        ).finally(() => {
+          setMaintaining(false);
+          setReloadKey(key => key + 1);
+        });
+      }
+
+      function toggleEditing() {
+        setArmed(null);
+        setEditing(current => !current);
+      }
+
+      function jumpTo(record, summary) {
+        if (record.status !== 'active' || summary === undefined) return;
+        try {
+          if (typeof props.openSession === 'function') props.openSession(summary.id || record.sessionId);
+        } catch (error) {
+          console.warn('[adg-turn-bookmarks] 打开会话失败：', error);
+          return;
+        }
+        if (typeof props.close === 'function') props.close();
+      }
+
+      function titleOf(record, summary) {
+        const title = summary && typeof summary.displayTitle === 'string' ? summary.displayTitle.trim() : '';
+        return title !== '' ? title : shortId(record.sessionId);
+      }
+
+      function workspaceOf(record, summary) {
+        for (const candidate of idCandidates(record.sessionId)) {
+          const label = workspaceIndex.bySession.get(candidate);
+          if (label !== undefined) return label;
+        }
+        if (summary && typeof summary.cwd === 'string' && summary.cwd !== '') {
+          const matched = workspaceIndex.byPath.get(normalizePath(summary.cwd));
+          if (matched !== undefined) return matched;
+          const last = baseName(summary.cwd);
+          if (last !== '') return last;
+        }
+        if (typeof record.project === 'string' && record.project !== '') return record.project;
+        return shortId(record.sessionId);
+      }
+
+      const counts = deriveCounts(state.sessions);
+      const activeRecords = state.sessions.filter(record => record.status === 'active');
+      const archivedRecords = state.sessions.filter(record => record.status === 'archived');
+      const currentRecords = tab === 'archived' ? archivedRecords : activeRecords;
+
+      const children = [
+        h('div', { key: 'head', className: 'atb_mgr_head' },
+          h('div', { className: 'atb_mgr_title' }, t('title')),
+          h('div', { className: 'atb_mgr_sub' }, t('sub')),
+        ),
+        h('div', { key: 'bar', className: 'atb_mgr_bar' },
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_btn',
+            disabled: state.status === 'loading',
+            onClick: () => setReloadKey(key => key + 1),
+          }, t('refresh')),
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_btn',
+            disabled: maintaining || counts.deleted === 0,
+            title: counts.deleted === 0 ? t('cleanNone') : t('maintain'),
+            onClick: maintain,
+          }, maintaining ? t('maintaining') : t('maintain')),
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_btn atb_mgr_spacer',
+            'aria-pressed': editing,
+            onClick: toggleEditing,
+          }, editing ? t('done') : t('edit')),
+        ),
+      ];
+
+      if (counts.deleted > 0) {
+        children.push(
+          h('div', { key: 'notice', className: 'atb_mgr_notice' },
+            h('span', { className: 'atb_mgr_notice_txt' },
+              t('deletedNotice').replace('%d', String(counts.deleted)) + ' ' + t('maintainHint'),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'atb_mgr_btn',
+              disabled: maintaining,
+              onClick: maintain,
+            }, maintaining ? t('maintaining') : t('maintain')),
+          ),
+        );
+      }
+
+      children.push(
+        h('div', { key: 'tabs', className: 'atb_mgr_tabs' },
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_tab',
+            'data-active': tab === 'active' ? '1' : '0',
+            onClick: () => { setArmed(null); setTab('active'); },
+          }, t('tabActive') + ' ' + String(counts.active)),
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_tab',
+            'data-active': tab === 'archived' ? '1' : '0',
+            onClick: () => { setArmed(null); setTab('archived'); },
+          }, t('tabArchived') + ' ' + String(counts.archived)),
+        ),
+      );
+
+      if (state.status === 'loading') {
+        children.push(h('div', { key: 'loading', className: 'atb_mgr_state' }, t('loading')));
+      } else if (state.status === 'error') {
+        children.push(
+          h('div', { key: 'error', className: 'atb_mgr_state' },
+            t('error'),
+            h('button', { type: 'button', className: 'atb_mgr_btn', onClick: () => setReloadKey(key => key + 1) }, t('retry')),
+          ),
+        );
+      } else if (currentRecords.length === 0) {
+        children.push(h('div', { key: 'empty', className: 'atb_mgr_state' }, tab === 'archived' ? t('emptyArchived') : t('emptyActive')));
+      } else {
+        for (const record of currentRecords) {
+          const summary = findSummary(byId, record.sessionId);
+          const openable = record.status === 'active' && summary !== undefined;
+          const titleText = titleOf(record, summary);
+          const workspaceText = workspaceOf(record, summary);
+          const titleNode = openable
+            ? h('button', {
+                type: 'button',
+                className: 'atb_mgr_jump',
+                title: t('open'),
+                'aria-label': t('open') + '：' + titleText,
+                onClick: () => jumpTo(record, summary),
+              },
+                titleText,
+                h('span', { className: 'atb_mgr_jumpicon', 'aria-hidden': 'true' }, '↗'),
+              )
+            : h('span', { className: 'atb_mgr_static', title: record.status === 'archived' ? t('archivedBadge') : t('cantOpen') }, titleText);
+
+          children.push(
+            h('div', { key: record.sessionId, className: 'atb_mgr_card', 'data-status': record.status },
+              h('div', { className: 'atb_mgr_cardhead' },
+                titleNode,
+                record.status === 'archived' ? h('span', { className: 'atb_mgr_badge' }, t('archivedBadge')) : null,
+                h('span', { className: 'atb_mgr_meta' }, shortId(record.sessionId)),
+                typeof record.updatedAt === 'number'
+                  ? h('span', { className: 'atb_mgr_meta' }, formatTime(record.updatedAt))
+                  : null,
+              ),
+              h('div', { className: 'atb_mgr_ws', title: t('workspace') + '：' + workspaceText },
+                h('span', { className: 'atb_mgr_wsico', 'aria-hidden': 'true' }, '📁'),
+                h('span', { className: 'atb_mgr_wsname' }, workspaceText),
+              ),
+              h('div', { className: 'atb_mgr_chips' },
+                record.turns.map(turnNo =>
+                  editing
+                    ? h('button', {
+                        key: turnNo,
+                        type: 'button',
+                        className: 'atb_mgr_chip',
+                        title: t('remove'),
+                        onClick: () => removeTurn(record.sessionId, turnNo),
+                      },
+                        turnText(t, turnNo),
+                        h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
+                      )
+                    : h('span', { key: turnNo, className: 'atb_mgr_chipstatic' }, turnText(t, turnNo)),
+                ),
+              ),
+              h('div', { className: 'atb_mgr_foot' },
+                h('span', { className: 'atb_mgr_count' }, countText(t, record.turns.length)),
+                editing
+                  ? h('button', {
+                      type: 'button',
+                      className: 'atb_mgr_btn atb_mgr_clear',
+                      'data-armed': armed === record.sessionId ? '1' : '0',
+                      onClick: () => clearSession(record.sessionId),
+                    }, armed === record.sessionId ? t('confirmClear') : t('clear'))
+                  : null,
+              ),
+            ),
+          );
+        }
+      }
+
+      return h('div', { className: 'atb_mgr' }, children);
+    }
+
+    /** 官方设置左侧导航的书签图标（可选；不注册就用默认齿轮）。 */
+    function BookmarkGlyph(props) {
+      const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18;
+      const active = props.active === true;
+      return h(
+        'svg',
+        { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', {
+          d: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
+          fill: active ? PINK : 'none',
+          stroke: active ? PINK : 'currentColor',
+          'stroke-width': 1.8,
+          'stroke-linejoin': 'round',
+        }),
+      );
+    }
+
     function apply(ctx) {
       ctx.effect(() => addStyles(), 'adg-turn-bookmarks: styles');
       const t = ctx.locale.bind(NS);
@@ -360,6 +945,42 @@ window.__ModuleLoader__.load({
             locale: NS,
           },
           props => h(TurnBookmarkStar, { ...props, t }),
+        ),
+      );
+
+      // 官方设置「更多 → 设置」弹窗里的独立书签管理页：注册一个 settings.section（左侧导航入口）
+      // 与可选的 settings.section.icon（书签图标；不注册则用默认齿轮）。
+      // inject face 在渲染时求值：sessions 取会话标题，openSession 走 uiWorkspace 跳转。
+      ctx.slots.inject('settings.section', () =>
+        ctx.slots.register(
+          {
+            name: 'settings.section',
+            id: SECTION_ID,
+            order: 100,
+            locale: NS,
+            label: () => t('nav'),
+            inject: () => ({
+              t,
+              sessions: ctx.get('sessions'),
+              workspaces: ctx.get('workspaces'),
+              openSession: sessionId => {
+                const workspace = ctx.get('uiWorkspace');
+                if (workspace && typeof workspace.openSession === 'function') workspace.openSession(sessionId);
+              },
+            }),
+          },
+          BookmarkManagerPage,
+        ),
+      );
+
+      ctx.slots.inject('settings.section.icon', () =>
+        ctx.slots.register(
+          {
+            name: 'settings.section.icon',
+            id: SECTION_ID,
+            locale: NS,
+          },
+          props => h(BookmarkGlyph, { size: props.size, active: props.active }),
         ),
       );
 

@@ -6,6 +6,8 @@
  * （dsh-session-persistence-jsonl 的 format 里 sessionDir() 就是这么写的），删会话即删目录。
  *
  * 路由（前缀 /api/adg-turn-bookmarks）：
+ *   GET    /                    -> { ok, sessions: [{ sessionId, project, updatedAt, turns, status }], counts }
+ *                                  （聚合：列出所有有书签的会话并标注 active/archived/deleted，书签管理页用）
  *   GET    /<sessionId>  -> { ok, sessionId, turns }（会话目录不在时也给空列表）
  *   PUT    /<sessionId>  <- { turns: number[] }（整份替换）；目录不在 -> 409
  *   DELETE /<sessionId>  -> 删掉 sidecar
@@ -44,6 +46,60 @@ export function sessionsRoot(ctx) {
   if (typeof root === 'string' && root !== '') return root;
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
   return path.join(home, 'sessions');
+}
+
+/** DSH 主目录（工作区归档集落在 <home>/storages/workspace.json）。 */
+function dshHome() {
+  return process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+}
+
+/** 归一化会话 id：去掉 'session-' 前缀、统一小写，用来和归档集比对。 */
+export function normSessionId(value) {
+  return String(value).replace(/^session-/i, '').toLowerCase();
+}
+
+/**
+ * 读"已归档会话"集合：优先问 workspaceRegistry 服务，拿不到再读
+ * <home>/storages/workspace.json 的 global.archivedSessionIds。
+ * 都拿不到就当空集（分类退化为"只分活跃/已删除"，不阻塞页面）。
+ * @returns {Set<string>} 归一化后的会话 id 集合
+ */
+export function archivedIdSet(ctx) {
+  let raw = [];
+  try {
+    const registry = ctx.get?.('workspaceRegistry');
+    if (registry !== null && registry !== undefined && Array.isArray(registry.archivedSessionIds)) {
+      raw = registry.archivedSessionIds;
+    }
+  } catch {
+    // 服务取不到走文件兜底
+  }
+  if (raw.length === 0) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(dshHome(), 'storages', 'workspace.json'), 'utf8'));
+      const list = data && data.global && data.global.archivedSessionIds;
+      if (Array.isArray(list)) raw = list;
+    } catch {
+      raw = [];
+    }
+  }
+  const set = new Set();
+  for (const value of raw) set.add(normSessionId(value));
+  return set;
+}
+
+/** 会话目录里是否还有会话日志文件（有=会话还在；只剩书签 sidecar=会话已删）。 */
+export function dirHasSessionLog(dir) {
+  let files;
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return false;
+  }
+  for (const file of files) {
+    if (/\.jsonl(\.zstd)?$/i.test(file)) return true;
+  }
+  return false;
 }
 
 /** 在 <root>/<projectSlug>/<sessionDirName> 里找这个会话的目录；找不到返回 undefined。 */
@@ -169,6 +225,67 @@ function readJson(req) {
   });
 }
 
+/**
+ * 列出所有"有书签"的会话（书签管理页用），并给每条标注状态：
+ *   active   —— 会话日志还在、未归档 → 主列表
+ *   archived —— 会话日志还在、已归档 → 「已归档」页
+ *   deleted  —— 会话日志已不在（只剩书签 sidecar）→ 维护时清理
+ *
+ * 以磁盘为准：sidecar 在 = 有书签；日志在 = 会话还在；archivedSessionIds = 归档集。
+ * 不调 sessionPersistence.list()（那要读全库 header，进页面会慢）——本函数只扫 sidecar 并核对状态。
+ * 空书签不列。读不到根目录给空列表（页面表现"还没有书签"）。
+ * @returns {Promise<{ok: true, sessions: Array<object>, counts: object}>}
+ */
+export async function listBookmarkedSessions(ctx) {
+  const root = sessionsRoot(ctx);
+  const archived = archivedIdSet(ctx);
+  const records = [];
+  let slugEntries = [];
+  try {
+    slugEntries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    slugEntries = [];
+  }
+  for (const slug of slugEntries) {
+    if (!slug.isDirectory()) continue;
+    const slugPath = path.join(root, slug.name);
+    let sessionEntries = [];
+    try {
+      sessionEntries = fs.readdirSync(slugPath, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const session of sessionEntries) {
+      if (!session.isDirectory()) continue;
+      const dirPath = path.join(slugPath, session.name);
+      const file = path.join(dirPath, STORE_FILE);
+      let updatedAt;
+      let turns;
+      try {
+        updatedAt = fs.statSync(file).mtimeMs;
+        turns = readTurns(file);
+      } catch {
+        continue; // 没有 sidecar 的会话不是书签会话
+      }
+      if (turns.length === 0) continue;
+      const hasLog = dirHasSessionLog(dirPath);
+      const isArchived =
+        hasLog && sessionDirCandidates(session.name).some((candidate) => archived.has(normSessionId(candidate)));
+      records.push({
+        sessionId: session.name,
+        project: slug.name,
+        updatedAt,
+        turns,
+        status: hasLog ? (isArchived ? 'archived' : 'active') : 'deleted',
+      });
+    }
+  }
+  records.sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
+  const counts = { active: 0, archived: 0, deleted: 0 };
+  for (const record of records) counts[record.status] += 1;
+  return { ok: true, sessions: records, counts };
+}
+
 const ERROR_TEXT = { 401: 'unauthorized', 403: 'forbidden' };
 
 /**
@@ -198,7 +315,15 @@ export function apply(ctx) {
               return send(rejection === 401 ? 401 : 403, { error: ERROR_TEXT[rejection] || 'forbidden' });
             }
 
+            const method = String(req.method === undefined ? 'GET' : req.method).toUpperCase();
             const url = new URL(req.url === undefined ? '/' : req.url, 'http://localhost');
+
+            // 聚合入口：GET <前缀> 或 <前缀>/ 列出所有有书签的会话（书签管理页用）。
+            if (url.pathname === ROUTE_PATH || url.pathname === ROUTE_PATH + '/') {
+              if (method !== 'GET') return send(405, { error: 'method not allowed' });
+              return send(200, await listBookmarkedSessions(ctx));
+            }
+
             const rest = url.pathname
               .slice(ROUTE_PATH.length)
               .replace(/^[/]+/, '')
@@ -215,7 +340,6 @@ export function apply(ctx) {
 
             const dir = locateSessionDir(sessionsRoot(ctx), sessionId);
             const file = dir === undefined ? undefined : path.join(dir, STORE_FILE);
-            const method = String(req.method === undefined ? 'GET' : req.method).toUpperCase();
 
             if (method === 'GET') {
               return send(200, { ok: true, sessionId, turns: file === undefined ? [] : readTurns(file) });

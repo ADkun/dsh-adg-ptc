@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { STORE_FILE } from '../lib/bookmarks.mjs';
+import { STORE_FILE, serializeStore } from '../lib/bookmarks.mjs';
 import { ROUTE_PATH, apply, name as pluginName } from '../index.mjs';
 
 /** 一个临时会话根：<root>/<slug>/<sessionDirName>/（模拟 dsh 的真实两层结构）。 */
@@ -148,11 +148,103 @@ test('DELETE 清空 sidecar；再 GET 回空列表', async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('GET 聚合：列出有书签的会话，跳过空书签与无 sidecar 的会话', async () => {
+  const { root } = makeRoot('session-abc'); // 有目录、无 sidecar，不该被列出
+  const slug = path.join(root, 'E-project');
+  const bookmarked = path.join(slug, 'session-xyz');
+  fs.mkdirSync(bookmarked, { recursive: true });
+  fs.writeFileSync(path.join(bookmarked, STORE_FILE), serializeStore([2, 5]));
+  const empty = path.join(slug, 'session-empty');
+  fs.mkdirSync(empty, { recursive: true });
+  fs.writeFileSync(path.join(empty, STORE_FILE), serializeStore([]));
+
+  const route = harness(root);
+  const { status, json } = await request(route, 'GET', '');
+  assert.equal(status, 200);
+  assert.equal(json.ok, true);
+  assert.equal(Array.isArray(json.sessions), true);
+  assert.equal(json.sessions.length, 1, '只列有书签的会话（空书签、无 sidecar 都不算）');
+  const only = json.sessions[0];
+  assert.equal(only.sessionId, 'session-xyz');
+  assert.equal(only.project, 'E-project');
+  assert.deepEqual(only.turns, [2, 5]);
+  assert.equal(typeof only.updatedAt, 'number');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-turn-bookmarks-'));
+  const slug = path.join(root, 'D-slug');
+  const activeDir = path.join(slug, 'session-active');
+  const archivedDir = path.join(slug, 'session-archived');
+  const deletedDir = path.join(slug, 'session-deleted');
+  for (const dir of [activeDir, archivedDir, deletedDir]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, STORE_FILE), serializeStore([1]));
+  }
+  // 有会话日志 = 会话还在；没有日志 = 会话已删除（只剩 sidecar）。
+  fs.writeFileSync(path.join(activeDir, 'session.v4.jsonl.zstd'), 'x');
+  fs.writeFileSync(path.join(archivedDir, 'session.v4.jsonl.zstd'), 'x');
+
+  const routes = [];
+  const ctx = {
+    logger: { warn: () => {}, info: () => {}, debug: () => {} },
+    get: (service) => {
+      if (service === 'sessionPersistence') return { root };
+      if (service === 'workspaceRegistry') return { archivedSessionIds: ['session-archived'] };
+      return undefined;
+    },
+    inject: (_names, run) =>
+      run({ logger: ctx.logger, get: ctx.get, effect: (body) => body(), webServer: { register: (route) => routes.push(route) } }),
+  };
+  apply(ctx);
+  const { json } = await request(routes[0], 'GET', '');
+  const byId = Object.fromEntries(json.sessions.map(record => [record.sessionId, record]));
+  assert.equal(byId['session-active'].status, 'active');
+  assert.equal(byId['session-archived'].status, 'archived');
+  assert.equal(byId['session-deleted'].status, 'deleted');
+  assert.deepEqual(json.counts, { active: 1, archived: 1, deleted: 1 });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, 'section id 固定为 turn-bookmarks');
+  assert.equal(source.includes("name: 'settings.section'"), true, '必须注册 settings.section（入口进官方设置）');
+  assert.equal(source.includes("name: 'settings.section.icon'"), true, '顺带注册书签图标');
+  assert.equal(source.includes('.atb_mgr{'), true, '书签管理页样式前缀 atb_mgr');
+});
+
+test('书签管理页：标题取会话标题、点标题跳转并关设置、全局单一编辑态、显示工作区', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  // 标题来自客户端会话目录（displayTitle），要用 sessions 服务；工作区要用 workspaces 服务
+  assert.equal(source.includes("'sessions'"), true, 'inject 要带上 sessions 服务以取会话标题');
+  assert.equal(source.includes("'workspaces'"), true, 'inject 要带上 workspaces 服务以显示工作区');
+  assert.equal(source.includes("'uiWorkspace'"), true, 'inject 要带上 uiWorkspace 以跳转');
+  assert.equal(source.includes('displayTitle'), true, '标题取 SessionSummary.displayTitle');
+  assert.equal(source.includes('openSession'), true, '跳转走 ctx.uiWorkspace.openSession');
+  assert.equal(source.includes('props.close'), true, '跳转后关闭设置弹窗');
+  // 全局单一「编辑」按钮：不再有逐卡的 editingId，编辑态是一个布尔 editing
+  assert.equal(source.includes('editingId'), false, '不要每个书签一个编辑：去掉 editingId 单卡态');
+  assert.equal(/setEditing\b/.test(source), true, '编辑态改用全局布尔 editing');
+  assert.equal(source.includes('atb_mgr_chipstatic'), true, '非编辑态渲染只读 chip（无 ×）');
+  assert.equal(source.includes('atb_mgr_jump'), true, '标题在可跳转时渲染为按钮');
+  // 活跃/已归档分页 + 维护按钮 + 工作区展示
+  assert.equal(source.includes('atb_mgr_tabs'), true, '要有活跃/已归档分页');
+  assert.equal(source.includes('maintain'), true, '要有维护按钮（清理已删除会话的书签）');
+  assert.equal(source.includes('atb_mgr_ws'), true, '卡片要显示工作区');
+  // 文案键 zh/en 各一份
+  for (const key of ['edit:', 'done:', 'open:', 'tabActive:', 'tabArchived:', 'maintain:', 'workspace:', 'deletedNotice:', 'archivedBadge:']) {
+    const count = source.split(key).length - 1;
+    assert.equal(count >= 2, true, '文案键 ' + key + ' 需要 zh 与 en 各一份，实际 ' + count);
+  }
+});
+
 test('方法与路径栅栏：POST 405、缺 session id 404、坏 id 400', async () => {
   const { root } = makeRoot('session-abc');
   const route = harness(root);
   assert.equal((await request(route, 'POST', '/session-abc', {})).status, 405);
-  assert.equal((await request(route, 'GET', '')).status, 404);
+  // 前缀根的空路径 GET 是「聚合列表」入口，由下面两条聚合用例覆盖；这里只钉方法/路径栅栏。
   // 路径穿越被 URL 归一化直接吃掉，落成「缺 session id」，比 400 更早；编码过的斜杠才轮到 id 校验。
   assert.equal((await request(route, 'GET', '/..')).status, 404);
   assert.equal((await request(route, 'GET', '/a%2Fb')).status, 400);

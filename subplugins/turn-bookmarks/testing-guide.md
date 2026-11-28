@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 19 / pass 19 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 23 / pass 23 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -40,7 +40,11 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | PUT：请求体不是 `{turns:number[]}` -> 400 | 三种坏 body |
 | PUT：超过上限是 400，不静默截断 | R10：并断言没写盘 |
 | DELETE 清空 sidecar；再 GET 回空列表 | 删文件后 GET 仍是空 |
-| 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400 |
+| GET 聚合：列出有书签的会话，跳过空书签与无 sidecar | 前缀根空路径 GET 返回 `{ok,sessions,counts}`；只列有 sidecar 且 turns 非空的会话，字段 sessionId/project/updatedAt/turns/status 齐全，counts 三态合计正确 |
+| GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态 | R15：造 sidecar+写 `session.v4.jsonl.zstd`=active；无日志=deleted；`ctx.get('workspaceRegistry')` 返回 `archivedSessionIds:['session-archived']`→archived；断言 `status` 与 `counts {active:1,archived:1,deleted:1}` |
+| 书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `settings.section` 与 `settings.section.icon`、样式前缀 `.atb_mgr` |
+| 书签管理页：全局单一编辑态、显示工作区 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`atb_mgr_ws`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
 | 同源栅栏 | 跨站来源 403、回环同源放行 |
 | connection 服务在场时以它的判定为准 | R9：401 直接生效，绕过本地栅栏 |
 | 跨半边漂移 | `client.js` 里的 factory id / `ROUTE` / DICT 的 zh-en 键与宿主一致 |
@@ -77,3 +81,4 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **未观测**：刷新页面 / 重启 dsh 后收藏是否还在；量法：收藏后刷新页面，看星标是否仍为实心、轨道是否仍为粉色（读的是 sidecar）。
 - **未观测**：悬停刻度弹出的问题预览（dsh 自带）是否不受影响；量法：鼠标悬停任一**未收藏**与**已收藏**的刻度，确认气泡仍正常出现、文字颜色未被粉色污染。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
+- **未观测**：设置弹窗「更多 / 账号菜单」→「设置」里是否出现「书签管理」入口、点开后能否列出跨会话书签、**每张卡是否显示所属工作区与会话标题**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题是否跳到该会话并关掉设置弹窗；量法：重启 dsh → 左下「更多 / 账号菜单」→「设置」→ 左侧导航点「书签管理」→ 看到每张卡（工作区 + 会话标题 + 短 id + 更新时间 + 轮次 chip）→ 切「已归档」页确认归档会话在那儿、且不可点跳；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题确认跳到该会话且设置弹窗关闭。
