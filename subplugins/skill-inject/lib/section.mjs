@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * 出厂注入技能：与登记表（`subplugins/settings/lib/schema.mjs` 的 `skillInjectSkill.default`）一致。
+ * 出厂注入技能：与登记表（`subplugins/settings/lib/schema.mjs` 的 `skillInjectSkills.default`）一致。
  * 值就是该技能在用户技能根下的目录名。
  */
 export const DEFAULT_SKILL = 'execution-framework';
@@ -106,31 +106,57 @@ export function sectionTextFor(skillPath, skill = DEFAULT_SKILL) {
 }
 
 /**
- * 设置页的自定义正文优先，留空才回落到所选技能文件。
+ * 规范化技能列表：非数组 → 空数组；逐项要求是合法技能名（`SKILL_NAME`）且不重复，
+ * 不合法的项直接丢弃（宁缺勿错：一个写错的技能名不该把整段注入拖成降级）。
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function normalizeSkills(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || item.trim() === '') continue;
+    if (!SKILL_NAME.test(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * 组装 section 正文：先按顺序拼接每个技能的 SKILL.md 正文，再把设置页的自定义正文接在**最后**。
  *
- * 用户填了正文就**原样注入**（不再读文件，也不再剥 frontmatter —— 那份文本不是技能文件）；
- * 留空 / 全空白算「跟随所选技能文件」，与设置页的「留空即默认」口径一致。
+ * 语义（见 design.md 的「InjectedSection」）：
+ *   - 技能列表可空、可多个；顺序即注入顺序（列表顺序 = 系统提示词里的先后）；
+ *   - 每个技能正文取自它的 SKILL.md（`resolvePath(skill)` 可注入，测试用），缺文件/空文件走降级指令；
+ *   - 自定义正文（`customText` 非空白）**永远排在所有技能正文之后**，原样注入、不读文件、不剥 frontmatter；
+ *   - 段落之间用两个换行分隔；全都没有时返回空串（空 section 渲染时被丢弃）。
  *
- * @param {{customText?: string, skill?: string, skillPath?: string}} [options]
- * @returns {{text: string, degraded: boolean, source: 'custom' | 'skill', skill: string}}
+ * @param {{skills?: string[], customText?: string, resolvePath?: (skill: string) => string}} [options]
+ * @returns {{text: string, degraded: boolean}}
  */
 export function resolveSectionText(options = {}) {
-  const skill = typeof options.skill === 'string' && options.skill.trim() !== '' ? options.skill : DEFAULT_SKILL;
-  if (!SKILL_NAME.test(skill)) {
-    return { text: fallbackText(DEFAULT_SKILL), degraded: true, source: 'skill', skill };
+  const { customText, resolvePath } = options;
+  const pathFor = typeof resolvePath === 'function' ? resolvePath : skillPathFor;
+  const pieces = [];
+  let degraded = false;
+  for (const skill of normalizeSkills(options.skills)) {
+    const { text, degraded: missing } = sectionTextFor(pathFor(skill), skill);
+    if (missing) degraded = true;
+    if (text !== '') pieces.push(text);
   }
-  const skillPath = options.skillPath ?? skillPathFor(skill);
-  const { customText } = options;
   if (typeof customText === 'string' && customText.trim() !== '') {
-    return { text: customText.trim(), degraded: false, source: 'custom', skill };
+    pieces.push(customText.trim());
   }
-  return { ...sectionTextFor(skillPath, skill), source: 'skill', skill };
+  return { text: pieces.join('\n\n'), degraded };
 }
 
 /**
  * 这个 agent 是不是子代理：dsh-subagent 给每个子代理的会话头写 `origin: 'subagent'`（durable）。
  *
- * 子代理**是否也注入**由内容层闸门（设置键 `skillInjectSubagent`）决定，判据层不再排除它。
+ * 子代理**是否也注入**由内容层闸门（设置键 `skillInjectSkillsSubagent` / `skillInjectTextSubagent`）决定，判据层不再排除它。
  *
  * @param {{origin?: string, agentPreset?: string} | undefined} header 会话头（durable meta）
  * @returns {boolean} 是否是子代理
@@ -146,7 +172,7 @@ export function isSubagentHeader(header) {
  *   - preset 判定：运行期优先 `composedPreset(ctx)`（standing mount，读 scope 链），
  *     会话头 `agentPreset` 字段作后备（两个都由 dsh-subagent / agent-preset-registry 写入）；
  *   - 拿不到时**不注入**：宁可漏，不可把框架塞给非 Adg 会话。
- *   - 子代理排除已按用户要求移到**内容层**闸门（设置键 `skillInjectSubagent`，默认关）。
+ *   - 子代理排除已按用户要求移到**内容层**闸门（设置键 `skillInjectSkillsSubagent` / `skillInjectTextSubagent`，默认都关）。
  *
  * @param {{origin?: string, agentPreset?: string} | undefined} header 会话头（durable meta）
  * @param {string | undefined} composedPresetId 该 agent 的 standing mount preset id

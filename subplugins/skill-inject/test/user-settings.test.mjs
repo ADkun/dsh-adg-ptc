@@ -18,6 +18,17 @@ import {
   settingsFile,
 } from '../lib/user-settings.mjs';
 
+/** 一份「出厂默认」的期望对象工厂（每次新建数组，避免被互相改动）。 */
+function DEFAULT() {
+  return {
+    skillInjectEnabled: true,
+    skillInjectSkills: ['execution-framework'],
+    skillInjectSkillsSubagent: false,
+    skillInjectText: '',
+    skillInjectTextSubagent: false,
+  };
+}
+
 /** 跑一段代码，期间把两个环境变量换成临时目录，跑完恢复并删目录。 */
 function withTempDir(run) {
   const saved = { profile: process.env.DSH_PROFILE_DIR, home: process.env.DSH_HOME };
@@ -35,14 +46,10 @@ function withTempDir(run) {
   }
 }
 
-test('USER_DEFAULTS: 出厂默认是「开着 + 执行框架 + 不注入子代理 + 留空即跟随技能文件」', () => {
-  assert.deepEqual(USER_DEFAULTS, {
-    skillInjectEnabled: true,
-    skillInjectSkill: 'execution-framework',
-    skillInjectSubagent: false,
-    skillInjectText: '',
-  });
+test('USER_DEFAULTS: 出厂默认是「开着 + 一份执行框架 + 两个子代理开关都关 + 正文留空」', () => {
+  assert.deepEqual(USER_DEFAULTS, DEFAULT());
   assert.equal(Object.isFrozen(USER_DEFAULTS), true);
+  assert.equal(Object.isFrozen(USER_DEFAULTS.skillInjectSkills), true, '出厂技能数组也冻结');
   assert.equal(STORE_NAME, 'adg-settings.json');
   assert.equal(MAX_TEXT_LENGTH, 20000);
   assert.equal(MAX_SKILL_LENGTH, 100);
@@ -66,13 +73,13 @@ test('settingsFile(): 与宿主同口径（DSH_PROFILE_DIR 优先，其次 DSH_H
 
 test('readUserDefaults: 文件不存在 / 坏 JSON / 不是对象 -> 出厂默认，不抛错', () => {
   withTempDir((dir) => {
-    assert.deepEqual(readUserDefaults(), { ...USER_DEFAULTS });
+    assert.deepEqual(readUserDefaults(), DEFAULT());
     fs.writeFileSync(path.join(dir, STORE_NAME), '{ not json');
-    assert.deepEqual(readUserDefaults(), { ...USER_DEFAULTS });
+    assert.deepEqual(readUserDefaults(), DEFAULT());
     fs.writeFileSync(path.join(dir, STORE_NAME), '[1,2,3]');
-    assert.deepEqual(readUserDefaults(), { ...USER_DEFAULTS });
+    assert.deepEqual(readUserDefaults(), DEFAULT());
     fs.writeFileSync(path.join(dir, STORE_NAME), 'null');
-    assert.deepEqual(readUserDefaults(), { ...USER_DEFAULTS });
+    assert.deepEqual(readUserDefaults(), DEFAULT());
   });
 });
 
@@ -80,60 +87,89 @@ test('readUserDefaults: 缺项 / 项坏只影响那一项（含字符串形式�
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: 'false' }));
-    assert.deepEqual(readUserDefaults(), {
-      skillInjectEnabled: false,
-      skillInjectSkill: 'execution-framework',
-      skillInjectSubagent: false,
-      skillInjectText: '',
-    });
+    assert.deepEqual(readUserDefaults(), { ...DEFAULT(), skillInjectEnabled: false });
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: 'yes', skillInjectText: '正文', extraKey: 1 }));
-    assert.deepEqual(readUserDefaults(), {
-      skillInjectEnabled: true,
-      skillInjectSkill: 'execution-framework',
-      skillInjectSubagent: false,
-      skillInjectText: '正文',
-    });
+    assert.deepEqual(readUserDefaults(), { ...DEFAULT(), skillInjectText: '正文' });
     fs.writeFileSync(file, JSON.stringify({ skillInjectText: 42 }));
-    assert.deepEqual(readUserDefaults(), { ...USER_DEFAULTS });
+    assert.deepEqual(readUserDefaults(), DEFAULT());
   });
 });
 
-test('readUserDefaults: skillInjectSkill 的读出 / 非法回落 / 出厂默认', () => {
+test('readUserDefaults: skillInjectSkills 宽容读法——逐项丢坏项、保留好项、保序去重、可空', () => {
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
-    for (const good of ['execution-framework', 'thinking-framework', 'my-skill', 'a1']) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkill: good }));
-      assert.equal(readUserDefaults().skillInjectSkill, good);
+    for (const good of [
+      ['thinking-framework'],
+      ['execution-framework', 'thinking-framework'],
+      ['my-skill', 'a1'],
+    ]) {
+      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: good }));
+      assert.deepEqual(readUserDefaults().skillInjectSkills, good);
     }
-    // 缺项 / 类型不对 / 大写 / 带空白 / 路径分隔符 / 认不得的写法 —— 一律回落到执行框架（出厂）。
+    // 空数组合法（＝不注入任何技能）
+    fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: [] }));
+    assert.deepEqual(readUserDefaults().skillInjectSkills, []);
+    // 缺项 → 出厂默认
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.equal(readUserDefaults().skillInjectSkill, 'execution-framework');
-    for (const bad of ['Elegant', ' elegant', 'elegant ', '', 'a/b', '../etc', 'a b', '-x', 'x-', 'x'.repeat(MAX_SKILL_LENGTH + 1), null, true, 1, {}, []]) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkill: bad }));
-      assert.equal(readUserDefaults().skillInjectSkill, 'execution-framework', JSON.stringify(bad));
+    assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework']);
+    // 非数组（读不出“列表”这个形状）→ 出厂默认
+    for (const nonArray of ['execution-framework', 1, true, null, {}]) {
+      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: nonArray }));
+      assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework'], JSON.stringify(nonArray));
+    }
+    // 数组：逐项丢坏项、保留好项（保序去重）
+    const partials = [
+      { input: ['Elegant'], want: [] },
+      { input: [' elegant'], want: [] },
+      { input: [''], want: [] },
+      { input: ['a/b'], want: [] },
+      { input: ['../etc'], want: [] },
+      { input: ['a b'], want: [] },
+      { input: ['-x', 'x-'], want: [] },
+      { input: ['x'.repeat(MAX_SKILL_LENGTH + 1)], want: [] },
+      { input: ['execution-framework', 'execution-framework'], want: ['execution-framework'] },
+      { input: ['execution-framework', 'Bad'], want: ['execution-framework'] },
+      { input: ['thinking-framework', 'a/b', 'execution-framework'], want: ['thinking-framework', 'execution-framework'] },
+      { input: [1, 'execution-framework', {}], want: ['execution-framework'] },
+    ];
+    for (const { input, want } of partials) {
+      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: input }));
+      assert.deepEqual(readUserDefaults().skillInjectSkills, want, JSON.stringify(input));
     }
   });
 });
 
-test('readUserDefaults: skillInjectSubagent 的读出 / 回落 / 字符串写法', () => {
+test('readUserDefaults: 技能 / 正文分别的子代理开关（读出 / 回落 / 字符串写法）', () => {
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
-    fs.writeFileSync(file, JSON.stringify({ skillInjectSubagent: true }));
-    assert.equal(readUserDefaults().skillInjectSubagent, true);
-    fs.writeFileSync(file, JSON.stringify({ skillInjectSubagent: false }));
-    assert.equal(readUserDefaults().skillInjectSubagent, false);
-    fs.writeFileSync(file, JSON.stringify({ skillInjectSubagent: 'true' }));
-    assert.equal(readUserDefaults().skillInjectSubagent, true);
-    fs.writeFileSync(file, JSON.stringify({ skillInjectSubagent: 'false' }));
-    assert.equal(readUserDefaults().skillInjectSubagent, false);
-    for (const bad of ['yes', 1, 0, null, {}, []]) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSubagent: bad }));
-      assert.equal(readUserDefaults().skillInjectSubagent, false);
+    for (const key of ['skillInjectSkillsSubagent', 'skillInjectTextSubagent']) {
+      fs.writeFileSync(file, JSON.stringify({ [key]: true }));
+      assert.equal(readUserDefaults()[key], true, key);
+      fs.writeFileSync(file, JSON.stringify({ [key]: 'true' }));
+      assert.equal(readUserDefaults()[key], true, key);
+      fs.writeFileSync(file, JSON.stringify({ [key]: false }));
+      assert.equal(readUserDefaults()[key], false, key);
+      fs.writeFileSync(file, JSON.stringify({ [key]: 'false' }));
+      assert.equal(readUserDefaults()[key], false, key);
+      for (const bad of ['yes', 1, 0, null, {}, []]) {
+        fs.writeFileSync(file, JSON.stringify({ [key]: bad }));
+        assert.equal(readUserDefaults()[key], false, `${key} ${JSON.stringify(bad)}`);
+      }
+      fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
+      assert.equal(readUserDefaults()[key], false, `${key} 缺项`);
     }
-    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.equal(readUserDefaults().skillInjectSubagent, false);
   });
 });
+
+test('readUserDefaults: 返回的技能列表是全新数组（改它不影响出厂默认）', () => {
+  withTempDir(() => {
+    const got = readUserDefaults();
+    got.skillInjectSkills.push('mutated');
+    assert.deepEqual(USER_DEFAULTS.skillInjectSkills, ['execution-framework']);
+    assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework']);
+  });
+});
+
 test('readUserDefaults: 正文的长度上限（正好 20000 收，20001 不收）', () => {
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);

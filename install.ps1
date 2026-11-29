@@ -459,10 +459,11 @@ if ($SkipPackages) {
 # ── 2b-4. subplugins/skill-inject/ 插件（框架注入）──────────────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
 # 它不注册任何工具：在 agent/created 时判定"这个 agent 的 preset 是不是 adg"（判定只看
-# preset；子代理是否也注入由设置键 skillInjectSubagent 决定，默认关），是就在它自己的
-# agent.ctx 上注册一段系统提示词 section，正文按设置键 skillInjectSkill 取用户技能根下
-# skills\<技能名>\SKILL.md 的一份（技能列表由设置页从当前可用技能里列出；出厂默认
-# execution-framework）。技能文件都是本脚本第 1 节拷的 —— 注入正文与技能文件永远来自同一次安装。
+# preset；子代理是否也注入由两个设置键 skillInjectSkillsSubagent / skillInjectTextSubagent
+# 分别决定，默认都关），是就在它自己的 agent.ctx 上注册一段系统提示词 section，正文按设置键
+# skillInjectSkills 有序列表逐个取用户技能根下的 skills\<技能名>\SKILL.md（列表由设置页从
+# 当前可用技能里增删排序，出厂默认 execution-framework），自定义正文追加在技能正文之后。
+# 技能文件都是本脚本第 1 节拷的 —— 注入正文与技能文件永远来自同一次安装。
 # 漏装的症状是调度者的系统提示词里没有框架段
 # （退回"靠模型自觉 read"的旧状态），不报错。
 $injectSrc = Join-Path $here 'subplugins\skill-inject'
@@ -1413,7 +1414,7 @@ Write-Host "  install -> $installNote（安装脚本自己的稳定副本；repo
 Write-Host "  notify  -> $notifyNote（notify_user 工具；每个 profile 的安装结果见下面 profile 行）"
 Write-Host "  delegate -> $delegateNote（delegate 工具 —— 现有的**唯一委派入口**；只有调度智能体拿得到，子代理的永禁名单里有 delegate / ask_user_question / agent。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
 Write-Host "  settings -> $settingsNote（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
-Write-Host "  skill-inject -> $injectNote（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪个技能由设置页的 skillInjectSkill 决定（从当前可用技能里选，默认 execution-framework）；子代理是否也注入由设置页的 skillInjectSubagent 决定，默认关）"
+Write-Host "  skill-inject -> $injectNote（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 execution-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
 Write-Host "  turn-bookmarks -> $tbNote（轮次书签：每轮末尾一颗星标，收藏的轮次在右侧目录栏轨道条上染成粉色、正文提问行左侧加粉线；跳转仍走 dsh 原生轨道按钮；书签存会话目录 sidecar，不注册工具）"
 Write-Host "  ptc-parallel -> $parallelNote（PTC 并行执行提示：给 PTC 呈现的 agent（调度者与子代理）在自己的 scope 上注册一段系统提示词，说清无依赖的调用该一次全发；末尾那份可并发/独占清单每次组装时现算，不写死工具名；不注册工具）"
 Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段：给每个 adg-ptc 的 agent 在自己的 scope 上注册三段同名（harness:identity / harness:source / app:web-surface）空文本 section，覆盖掉平台开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段；不注册工具）"

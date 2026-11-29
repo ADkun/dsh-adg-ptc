@@ -11,16 +11,22 @@
 //      核对读的键都还在这张表里、默认值与界也一致。
 //   I2 每个字段的 `default` 都必须能通过自己的 `validValue` —— 页面「恢复默认」与宿主的
 //      最后一层回退都指它，一个不合法或不合界的 default 会让设置页一开就是红的。
-//   I3 kind 只有这五种（`boolean` / `string` / `integer` / `enum` / `skill`）。新增一种要同时改宿主的
+//   I3 kind 只有这六种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList`）。新增一种要同时改宿主的
 //      `validValue` / `refuseMessage` 与客户端的控件选择，属于「改框架」，不属于「加一项」。
 //      `skill` 是「从当前 DSH 技能列表里选一个」的专用 kind：宿主按技能名语法校验，客户端画下拉，
 //      选项由宿主 GET 时实时枚举技能根（`lib/skills.mjs`）算好塞进该字段的 `options`。
+//      `skillList` 是「从技能列表里选多个（有序、可空）」的专用 kind：值是技能名数组，每项按技能名
+//      语法校验、不许重复；`maxItems` 是条目上限，`maxLength` 是每个技能名的长度上限；下拉候选项同样
+//      由宿主 GET 时实时枚举、塞进 `options`，客户端画成「可增删、可上下移」的列表编辑器。
 //
 // 为什么登记表住宿主侧：页面能写哪些键、什么值算合法，必须由宿主说了算（客户端只是画
 // 控件）。一个手改过的设置文件、或一个越界的 POST，都不会把值带进系统。
 
 /** 支持的控件 / 校验类别。 */
-export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill']);
+export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList']);
+
+/** 技能目录名的合法语法（与 subplugins/skill-inject/lib/section.mjs 的 SKILL_NAME 同一条正则；防路径穿越）。 */
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * 字段登记表。数组顺序 = 页面顺序；`group` 相同的一组进同一张卡片。
@@ -36,6 +42,11 @@ export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'ski
  * `kind: 'skill'` 用 `maxLength` 作长度上限（与 string 同），并按 DSH 的技能名语法校验；
  * 它的下拉选项不写在这里，而是宿主 GET 时用 `lib/skills.mjs` 实时枚举技能根、塞进字段的
  * `options`（[{value, label}]），客户端照画。
+ *
+ * `kind: 'skillList'` 是「有序、可空」的技能名数组：同样用 `maxLength` 限每个技能名长度，另用
+ * `maxItems` 限条目数；候选项同样由宿主 GET 时实时枚举塞进 `options`，客户端画成可增删/可排序的列表。
+ * 写半边（`validValue`，POST 用）严格：任一项非法即整表拒；读半边（`sanitizeSkillList`，
+ * `normalizeSettings` 读文件用）宽容：逐项丢弃坏项、保留好项（去重、保序、超 `maxItems` 截断）。
  */
 export const FIELDS = Object.freeze([
   Object.freeze({
@@ -48,23 +59,24 @@ export const FIELDS = Object.freeze([
     hintKey: 'field.skillInjectEnabled.hint',
   }),
   Object.freeze({
-    key: 'skillInjectSkill',
-    kind: 'skill',
+    key: 'skillInjectSkills',
+    kind: 'skillList',
     group: 'skillInject',
-    default: 'execution-framework',
+    default: Object.freeze(['execution-framework']),
     maxLength: 100,
+    maxItems: 50,
     consumer: 'adg-skill-inject',
-    labelKey: 'field.skillInjectSkill.label',
-    hintKey: 'field.skillInjectSkill.hint',
+    labelKey: 'field.skillInjectSkills.label',
+    hintKey: 'field.skillInjectSkills.hint',
   }),
   Object.freeze({
-    key: 'skillInjectSubagent',
+    key: 'skillInjectSkillsSubagent',
     kind: 'boolean',
     group: 'skillInject',
     default: false,
     consumer: 'adg-skill-inject',
-    labelKey: 'field.skillInjectSubagent.label',
-    hintKey: 'field.skillInjectSubagent.hint',
+    labelKey: 'field.skillInjectSkillsSubagent.label',
+    hintKey: 'field.skillInjectSkillsSubagent.hint',
   }),
   Object.freeze({
     key: 'skillInjectText',
@@ -77,6 +89,15 @@ export const FIELDS = Object.freeze([
     consumer: 'adg-skill-inject',
     labelKey: 'field.skillInjectText.label',
     hintKey: 'field.skillInjectText.hint',
+  }),
+  Object.freeze({
+    key: 'skillInjectTextSubagent',
+    kind: 'boolean',
+    group: 'skillInject',
+    default: false,
+    consumer: 'adg-skill-inject',
+    labelKey: 'field.skillInjectTextSubagent.label',
+    hintKey: 'field.skillInjectTextSubagent.hint',
   }),
   Object.freeze({
     key: 'notifyTitle',
@@ -136,6 +157,9 @@ export function refuseMessage(field) {
   if (field.kind === 'skill') {
     return `${field.key} must be a skill name (lowercase letters, digits and single hyphens), at most ${field.maxLength} characters`;
   }
+  if (field.kind === 'skillList') {
+    return `${field.key} must be a list of at most ${field.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${field.maxLength} characters`;
+  }
   if (field.kind === 'integer') {
     return `${field.key} must be an integer between ${field.min} and ${field.max}`;
   }
@@ -176,7 +200,23 @@ export function validValue(field, raw) {
     // 技能名语法与 DSH 的 isSkillName 一致：小写字母/数字，段间单连字符；含 / \\ .. 即拒（防路径穿越）。
     if (typeof raw !== 'string') return undefined;
     if (raw.length > field.maxLength) return undefined;
-    return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(raw) ? raw : undefined;
+    return SKILL_NAME.test(raw) ? raw : undefined;
+  }
+  if (field.kind === 'skillList') {
+    // 有序技能名数组：可空、每项合法技能名、不许重复、不超条目上限。返回规范化后的新数组。
+    if (!Array.isArray(raw)) return undefined;
+    if (raw.length > field.maxItems) return undefined;
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') return undefined;
+      if (item.length > field.maxLength) return undefined;
+      if (!SKILL_NAME.test(item)) return undefined;
+      if (seen.has(item)) return undefined;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
   }
   if (field.kind === 'integer') {
     const value = integerValue(raw);
@@ -192,7 +232,28 @@ export function validValue(field, raw) {
 }
 
 /**
- * 一份（可能被手改过的）设置：只留认得的键、只留合法的值。
+ * 读文件时的宽容版 skillList 校验：数组里**逐项**丢掉坏项（非字符串 / 空串 / 超长 / 非法技能名 /
+ * 重复项），保留好项（保序、去重、最多 `maxItems` 条）。非数组返回 `undefined`（调用方按 dropped 处理）。
+ * 与 `validValue` 的严格面相对：写半边（POST）整表拒，读半边（normalizeSettings）逐项容错。
+ */
+export function sanitizeSkillList(field, raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    if (item.length === 0 || item.length > field.maxLength) continue;
+    if (!SKILL_NAME.test(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= field.maxItems) break;
+  }
+  return out;
+}
+
+/**
+ * 一份（可能被手改过的）设置：只留认得的键、只留合法的值。`skillList` 读侧逐项容错（见 sanitizeSkillList）。
  *
  * 读文件时用它的宽容面（坏值丢掉 + 警告），POST 时用它的严格面（宿主自己按 `validValue`
  * 逐键拒），两种调用共用同一套判据 —— 区别只在调用方怎么处理回报的三个列表。
@@ -213,13 +274,19 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       unknown.push(key);
       continue;
     }
-    const accepted = validValue(field, value);
+    const accepted =
+      field.kind === 'skillList' ? sanitizeSkillList(field, value) : validValue(field, value);
     if (accepted === undefined) {
       dropped.push(key);
       logger?.warn?.(
         `adg-settings: dropping ${key}=${JSON.stringify(value)} in ${where} (${refuseMessage(field)})`,
       );
       continue;
+    }
+    if (field.kind === 'skillList' && Array.isArray(value) && accepted.length < value.length) {
+      logger?.warn?.(
+        `adg-settings: trimming ${key} in ${where} to ${accepted.length}/${value.length} valid unique skill names`,
+      );
     }
     settings[key] = accepted;
   }
@@ -258,7 +325,7 @@ export function buildEffective({ stored = {}, configured = {}, defaults = DEFAUL
  */
 export function describeFields(skillNames = []) {
   return FIELDS.map((field) =>
-    field.kind === 'skill'
+    field.kind === 'skill' || field.kind === 'skillList'
       ? { ...field, options: skillNames.map((value) => ({ value, label: value })) }
       : { ...field },
   );

@@ -49,16 +49,19 @@ window.__ModuleLoader__.load({
         'group.skillInject': '框架注入',
         'field.skillInjectEnabled.label': '注入框架',
         'field.skillInjectEnabled.hint':
-          '开启后，Adg 调度智能体的系统提示词里会带上所选技能的正文；子代理是否也带由下面那颗开关决定（默认不带）。',
-        'field.skillInjectSkill.label': '注入哪个技能',
-        'field.skillInjectSkill.hint':
-          '从当前 DSH 能使用的技能列表里选一个，注入它的 SKILL.md 正文（skills/<技能>/SKILL.md）；出厂默认执行框架（execution-framework）。下面的「注入正文」若填了内容，仍以那份自定义正文为准。',
-        'field.skillInjectSubagent.label': '同时注入子代理',
-        'field.skillInjectSubagent.hint':
-          '开启后，Adg 调度者派出的子代理也会拿到同一段正文；关闭时只注入调度者自己（出厂默认）。',
+          '开启后，Adg 调度智能体的系统提示词里会带上所选技能（可多个）的正文；子代理是否也带由下面那颗开关决定（默认不带）。',
+        'field.skillInjectSkills.label': '注入哪些技能',
+        'field.skillInjectSkills.hint':
+          '从当前 DSH 能使用的技能里挑，可加多个、也可留空；列表顺序就是它们在系统提示词里的先后（技能正文在前，下面的「注入正文」永远排在最后）。出厂默认执行框架（execution-framework）。',
+        'field.skillInjectSkillsSubagent.label': '技能也注入子代理',
+        'field.skillInjectSkillsSubagent.hint':
+          '开启后，Adg 调度者派出的子代理也会拿到这些技能正文；关闭时只注入调度者自己（出厂默认）。',
         'field.skillInjectText.label': '注入正文',
         'field.skillInjectText.hint':
-          '留空就用所选技能（skills/<所选技能>/SKILL.md）的正文，改技能文件即改注入内容；填了就以这里的文本为准（不再读文件）。保存后下一次请求生效。',
+          '可留空。这里填的内容会原样追加在所有技能正文之后（不再读文件）；它与上面的技能列表相互独立，两者都会注入。保存后下一次请求生效。',
+        'field.skillInjectTextSubagent.label': '正文也注入子代理',
+        'field.skillInjectTextSubagent.hint':
+          '开启后，子代理也会拿到上面那段自定义正文；关闭时只注入调度者自己（出厂默认）。',
         'group.toolTimeout': '工具超时',
         'field.runCodeTimeoutSeconds.label': 'run_code 超时（秒）',
         'field.runCodeTimeoutSeconds.hint':
@@ -88,6 +91,13 @@ window.__ModuleLoader__.load({
         errText: '「{label}」不能为空，且最多 {max} 个字符',
         errInt: '「{label}」必须是 {min}–{max} 之间的整数',
         errEnum: '「{label}」只能从下拉里选一个值',
+        errSkillList: '「{label}」最多 {max} 个技能，每项最多 {maxLength} 个字符，且不能重复',
+        skillAdd: '添加',
+        skillPick: '选一个技能添加…',
+        skillRemove: '移除',
+        skillUp: '上移',
+        skillDown: '下移',
+        skillEmpty: '（还没有技能，不注入技能正文）',
         loading: '正在读取…',
         failed: '读取失败，无法连接插件后端',
         retry: '重试',
@@ -114,16 +124,19 @@ window.__ModuleLoader__.load({
         'group.skillInject': 'Framework injection',
         'field.skillInjectEnabled.label': 'Inject the selected framework',
         'field.skillInjectEnabled.hint':
-          'When on, the Adg scheduler prompt carries the text of the selected skill; whether subagents also get it is decided by the toggle below (off by default).',
-        'field.skillInjectSkill.label': 'Which skill to inject',
-        'field.skillInjectSkill.hint':
-          'Pick one skill from the ones DSH can use right now; its SKILL.md text (skills/<skill>/SKILL.md) is injected. Ships with the execution framework (execution-framework) as the default. If “Injected text” below is filled in, that custom text still wins.',
-        'field.skillInjectSubagent.label': 'Also inject into subagents',
-        'field.skillInjectSubagent.hint':
-          'When on, subagents spawned by the Adg scheduler get the same text; when off, only the scheduler does (the default).',
+          'When on, the Adg scheduler prompt carries the text of the selected skill(s); whether subagents also get it is decided by the toggle below (off by default).',
+        'field.skillInjectSkills.label': 'Skills to inject',
+        'field.skillInjectSkills.hint':
+          'Pick from the skills DSH can use right now; add several or leave it empty. The list order is their order in the system prompt (skill text first; the “Injected text” below always comes last). Ships with the execution framework (execution-framework) as the default.',
+        'field.skillInjectSkillsSubagent.label': 'Also inject skills into subagents',
+        'field.skillInjectSkillsSubagent.hint':
+          'When on, subagents spawned by the Adg scheduler also get these skill texts; when off, only the scheduler does (the default).',
         'field.skillInjectText.label': 'Injected text',
         'field.skillInjectText.hint':
-          'Leave empty to use the selected skill’s file (skills/<selected skill>/SKILL.md); fill it in to inject exactly this text instead (the file is then ignored). Applies from the next request.',
+          'May be empty. Anything you put here is appended verbatim after all skill texts (the file is not read); it is independent of the skill list — both are injected. Applies from the next request.',
+        'field.skillInjectTextSubagent.label': 'Also inject text into subagents',
+        'field.skillInjectTextSubagent.hint':
+          'When on, subagents also get the custom text above; when off, only the scheduler does (the default).',
         'group.toolTimeout': 'Tool timeout',
         'field.runCodeTimeoutSeconds.label': 'run_code timeout (seconds)',
         'field.runCodeTimeoutSeconds.hint':
@@ -153,6 +166,13 @@ window.__ModuleLoader__.load({
         errText: '“{label}” cannot be empty and takes at most {max} characters',
         errInt: '“{label}” must be an integer between {min} and {max}',
         errEnum: '“{label}” must be one of the values listed',
+        errSkillList: '“{label}” allows at most {max} skills, each up to {maxLength} characters, with no duplicates',
+        skillAdd: 'Add',
+        skillPick: 'Pick a skill to add…',
+        skillRemove: 'Remove',
+        skillUp: 'Move up',
+        skillDown: 'Move down',
+        skillEmpty: '(no skills yet — no skill text will be injected)',
         loading: 'Reading…',
         failed: 'Could not reach the plugin backend',
         retry: 'Retry',
@@ -210,6 +230,13 @@ window.__ModuleLoader__.load({
       '.as_ok{color:var(--dsw-alias-state-success-primary)}',
       '.as_err{color:var(--dsw-alias-state-error-primary)}',
       '.as_fieldErr{font-size:11.5px;color:var(--dsw-alias-state-error-primary)}',
+      '.as_skillList{display:flex;flex-direction:column;gap:6px}',
+      '.as_skillItem{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base)}',
+      '.as_skillName{flex:1 1 auto;min-width:0;font-size:12.5px;word-break:break-all}',
+      '.as_skillBtn{font:inherit;font-size:12px;line-height:1;padding:4px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+      '.as_skillBtn:disabled{opacity:.4;cursor:default}',
+      '.as_skillAdd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.as_skillPicker{max-width:320px}',
     ].join('');
 
     /** `{name}` 占位替换（宿主与客户端都不认识别的模板语法）。 */
@@ -217,9 +244,10 @@ window.__ModuleLoader__.load({
       return String(text).replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
     }
 
-    /** 生效值 → 控件里的草稿：布尔是布尔，其余（含 enum）一律先当字符串。 */
+    /** 生效值 → 控件里的草稿：布尔是布尔，技能列表是数组拷贝，其余（含 enum）一律先当字符串。 */
     function draftValue(field, value) {
       if (field.kind === 'boolean') return value === true;
+      if (field.kind === 'skillList') return Array.isArray(value) ? value.slice() : [];
       return value === undefined || value === null ? '' : String(value);
     }
 
@@ -229,6 +257,18 @@ window.__ModuleLoader__.load({
      */
     function checkField(t, field, draft) {
       if (field.kind === 'boolean') return '';
+      if (field.kind === 'skillList') {
+        // 列表就是数组；条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义界）。
+        const list = Array.isArray(draft) ? draft : null;
+        const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
+        const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
+        const bad =
+          list === null ||
+          list.length > maxItems ||
+          list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
+          new Set(list).size !== list.length;
+        return bad ? fill(t('errSkillList'), { label: t(field.labelKey), max: maxItems, maxLength }) : '';
+      }
       if (field.kind === 'enum') {
         // 界来自宿主回报的 `allowValues`，这里不写第二份界（R4）。
         const values = Array.isArray(field.allowValues) ? field.allowValues : [];
@@ -257,6 +297,7 @@ window.__ModuleLoader__.load({
       const body = {};
       for (const field of fields) {
         if (field.kind === 'boolean') body[field.key] = draft[field.key] === true;
+        else if (field.kind === 'skillList') body[field.key] = Array.isArray(draft[field.key]) ? draft[field.key].slice() : [];
         else if (field.kind === 'integer') body[field.key] = Number(draft[field.key]);
         else if (field.kind === 'enum') body[field.key] = String(draft[field.key] ?? '');
         else body[field.key] = String(draft[field.key] ?? '');
@@ -267,6 +308,10 @@ window.__ModuleLoader__.load({
     /** 「当前生效」里的一个值：开关说开/关，enum 说选项文案，别的原样。 */
     function displayValue(t, field, value) {
       if (field.kind === 'boolean') return value === true ? t('on') : t('off');
+      if (field.kind === 'skillList') {
+        const list = Array.isArray(value) ? value : [];
+        return list.length === 0 ? t('skillEmpty') : list.join(' → ');
+      }
       if (field.kind === 'enum') return t(`option.${field.key}.${String(value ?? '')}`);
       const text = String(value ?? '');
       if (field.allowEmpty === true && text.trim() === '') return t('emptyValue');
@@ -279,6 +324,57 @@ window.__ModuleLoader__.load({
       if (origin === 'stored') return t('originStored');
       if (origin === 'configured') return t('originConfigured');
       return t('originDefault');
+    }
+
+    /**
+     * 技能列表控件：按顺序列出已选技能，可上移 / 下移 / 移除，从下拉里挑未选的加上。
+     * 值就是有序的技能目录名数组（顺序＝系统提示词里的先后）；候选来自宿主回报的 field.options。
+     */
+    function SkillListControl({ t, field, value, locked, error, onChange }) {
+      const list = Array.isArray(value) ? value : [];
+      const options = Array.isArray(field.options) ? field.options : [];
+      const available = options.filter(option => !list.includes(option.value));
+      const [pick, setPick] = useState('');
+
+      const add = () => {
+        if (pick === '' || list.includes(pick)) return;
+        onChange([...list, pick]);
+        setPick('');
+      };
+      const removeAt = index => onChange(list.filter((_, i) => i !== index));
+      const move = (index, delta) => {
+        const target = index + delta;
+        if (target < 0 || target >= list.length) return;
+        const next = list.slice();
+        const [item] = next.splice(index, 1);
+        next.splice(target, 0, item);
+        onChange(next);
+      };
+
+      return h('div', { className: 'as_field' },
+        h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
+        list.length === 0
+          ? h('span', { className: 'as_hint' }, t('skillEmpty'))
+          : h('div', { className: 'as_skillList' },
+              list.map((skill, index) =>
+                h('div', { className: 'as_skillItem', key: `${skill}-${index}` },
+                  h('span', { className: 'as_skillName' }, `${index + 1}. ${skill}`),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === 0, onClick: () => move(index, -1), 'aria-label': t('skillUp') }, '↑'),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === list.length - 1, onClick: () => move(index, 1), 'aria-label': t('skillDown') }, '↓'),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked, onClick: () => removeAt(index), 'aria-label': t('skillRemove') }, '✕')))),
+        h('div', { className: 'as_skillAdd' },
+          h('select', {
+            className: 'as_select as_skillPicker',
+            value: pick,
+            disabled: locked || available.length === 0,
+            'aria-label': t(field.labelKey),
+            onChange: event => setPick(event.target.value),
+          },
+            h('option', { value: '' }, t('skillPick')),
+            available.map(option => h('option', { key: option.value, value: option.value }, option.label))),
+          h('button', { className: 'as_btn', type: 'button', disabled: locked || pick === '', onClick: add }, t('skillAdd'))),
+        error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
+        h('span', { className: 'as_hint' }, t(field.hintKey)));
     }
 
     // ── the section ───────────────────────────────────────────────────────────
@@ -452,6 +548,17 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'as_optLabel' }, t(field.labelKey)),
                 h('span', { className: 'as_hint' }, t(field.hintKey)),
                 error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
+          }
+          if (field.kind === 'skillList') {
+            return h(SkillListControl, {
+              key: field.key,
+              t,
+              field,
+              value: draft[field.key],
+              locked,
+              error,
+              onChange: next => patch(field.key, next),
+            });
           }
           const input = {
             className: error === '' ? 'as_input' : 'as_input as_inputBad',

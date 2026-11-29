@@ -2,7 +2,7 @@
 title: settings 模块设计 —— 设置页的登记表驱动框架（adg-settings）
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-10-15
+last_reviewed: 2026-11-29
 ---
 
 # design.md — settings（Adg 设置页框架：对象、不变量、接口）
@@ -27,16 +27,16 @@ last_reviewed: 2026-10-15
 | 字段 | 含义 | 谁用 |
 |---|---|---|
 | `key` | 设置文件的键名（也是 POST body 的键名） | 宿主、客户端、消费方 |
-| `kind` | `boolean` / `string` / `integer` / `enum` / `skill`（`KINDS`） | 宿主校验、客户端选控件 |
+| `kind` | `boolean` / `string` / `integer` / `enum` / `skill` / `skillList`（`KINDS`） | 宿主校验、客户端选控件 |
 | `group` | 页面上的分组名（现只有 `notify` 与 `skillInject`） | 客户端聚卡片 |
 | `default` | 内置默认（三层里的第三层） | 宿主、客户端 |
 | `consumer` | 谁读它（现只有 `adg-notify` 与 `adg-skill-inject`）；漂移检查按它分组 | 测试 |
 | `labelKey` / `hintKey` | 客户端 DICT 的取字键（约定 `field.<key>.label` / `.hint`） | 客户端 |
-| `maxLength`（string 与 skill）/ `min`+`max`（integer）/ `allowValues`（enum） | 界；字符串的界同时是消费方的长度上限；enum 的界就是它的取值集合；skill 按技能名语法 + `maxLength` 校验 | 宿主、客户端、消费方 |
+| `maxLength`（string 与 skill）/ `min`+`max`（integer）/ `allowValues`（enum）/ `maxItems`（skillList） | 界；字符串的界同时是消费方的长度上限；enum 的界就是它的取值集合；skill 按技能名语法 + `maxLength` 校验；skillList 是技能名数组，每项按技能名语法 + `maxLength`、数组长度 ≤ `maxItems`、不许重复 | 宿主、客户端、消费方 |
 | `allowEmpty`（string，可选） | `true` ＝ 空串 / 全空白算合法值（语义由消费方定义，如「留空＝跟随默认」） | 宿主校验、客户端 |
 | `multiline`（string，可选） | `true` ＝ 客户端画多行文本框（仍是 `kind: 'string'`，**不是**新 kind） | 客户端 |
 
-`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存八条、三个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」，再「通知」，最后「工具超时」）**：`skillInject` 组的 `skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkill`（skill，默认 `'execution-framework'` ＝ 注入执行框架那份技能文件；下拉选项由宿主实时枚举技能根）、`skillInjectSubagent`（boolean，默认 `false` ＝ 子代理不注入，与这条开关引入前的行为一致）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 跟随技能文件），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`；`toolTimeout` 组的 `runCodeTimeoutSeconds`（integer，`min: 1`、`max: 3600`，默认 `300` ＝ run_code 省略 timeoutMs 时的默认执行预算秒数），`consumer` 是 `adg-tool-timeout-mgm`。
+`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存九条、三个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」，再「通知」，最后「工具超时」）**：`skillInject` 组的 `skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkills`（skillList，默认 `['execution-framework']` ＝ 按顺序注入这些技能文件；可空、可多个，顺序即注入顺序；下拉/列表候选由宿主实时枚举技能根）、`skillInjectSkillsSubagent`（boolean，默认 `false` ＝ 子代理不注入技能正文）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 不追加自定义正文）、`skillInjectTextSubagent`（boolean，默认 `false` ＝ 子代理不注入自定义正文），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`；`toolTimeout` 组的 `runCodeTimeoutSeconds`（integer，`min: 1`、`max: 3600`，默认 `300` ＝ run_code 省略 timeoutMs 时的默认执行预算秒数），`consumer` 是 `adg-tool-timeout-mgm`。
 
 `allowEmpty` 与 `multiline` 是**修饰**，不是新的 `kind`：它们只影响「这个字符串允许什么值」与「客户端画成什么控件」，宿主的 `validValue` / `refuseMessage` 与客户端的控件选择都读同一条登记项 —— 所以加一个多行可空文本项仍然只是「加一条登记 + 两条文案」。
 
@@ -44,7 +44,9 @@ last_reviewed: 2026-10-15
 
 `kind: 'enum'`：界不是长度、也不是区间，而是一个**取值集合**（`allowValues`，冻结数组）。宿主只收与集合成员**严格相等**的字符串（不折叠大小写、不 trim），客户端照它画 `<select>`、选项文案走 `option.<键>.<值>`。**当前 `FIELDS` 里没有 enum 项**（原先的框架枚举项已改成下面的 `skill` kind）—— 它像 `integer` 一样是框架备好、由自测用合成字段覆盖的分支。
 
-`kind: 'skill'`（`KINDS` 的第五种，当前唯一使用者是 `skillInjectSkill`）：值是**技能目录名**（`<DSH_HOME>/skills/<名字>/SKILL.md`）。宿主按 DSH 技能名语法（`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`）+ `maxLength` 校验，含路径分隔符（`/`、`..`）即拒（防穿越）；**不强制**成员必须在当前列表里（技能被移除时容忍，注入时降级）。下拉的候选**不写进 `FIELDS`**：宿主 `GET` 时用 `lib/skills.mjs` 实时枚举技能根，把 `options: [{value, label}]` 塞进 `describeFields(skillNames)` 的该字段，客户端照它画 `<select>`、选项标签直接用 `option.label`（不进 DICT）。
+`kind: 'skill'`：值是**单个技能目录名**（`<DSH_HOME>/skills/<名字>/SKILL.md`）。宿主按 DSH 技能名语法（`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`）+ `maxLength` 校验，含路径分隔符（`/`、`..`）即拒（防穿越）；**不强制**成员必须在当前列表里（技能被移除时容忍，注入时降级）。**当前 `FIELDS` 里没有 `skill` 项**（原先的 `skillInjectSkill` 已改成下面的 `skillList`）—— 与 `enum` 一样是框架备好、由自测用合成字段覆盖的分支。
+
+`kind: 'skillList'`（`KINDS` 的第六种，当前唯一使用者是 `skillInjectSkills`）：值是一串**有序**技能目录名（数组，可空、可多个，顺序即注入顺序）。宿主逐项按技能名语法 + `maxLength` 校验、整表长度 ≤ `maxItems`（50）、不许重复。**写半边（POST，走 `validValue`）严格：任一项非法即整表拒（400）**；**读半边（`normalizeSettings` 与消费方 `readUserDefaults`）宽容：逐项丢弃坏项、保留好项**（去重保序、超 `maxItems` 截断；非数组才整项回落出厂默认，全坏项则得空列表＝不注入）。候选同样**不写进 `FIELDS`**：宿主 `GET` 时用 `lib/skills.mjs` 实时枚举技能根，把 `options: [{value, label}]` 塞进 `describeFields(skillNames)` 的该字段，客户端画成「已选项列表 + 上移/下移/删除 + 下拉添加」的控件（选项标签直接用 `option.label`，不进 DICT）。
 
 ### 2.2 三层优先级
 
@@ -78,16 +80,16 @@ subplugins/notify/lib/user-settings.mjs:
   resolveRequest(args, defaults) # 本次调用参数 > 设置页值；只写偏离默认的字段
 
 subplugins/skill-inject/lib/user-settings.mjs:
-  readUserDefaults()            # 同一个文件、同一种宽容读法，只读自己那四键（skillInjectEnabled / skillInjectSkill / skillInjectSubagent / skillInjectText）
+  readUserDefaults()            # 同一个文件、同一种宽容读法，只读自己那五键（skillInjectEnabled / skillInjectSkills / skillInjectSkillsSubagent / skillInjectText / skillInjectTextSubagent）
 ```
 
-生产接线：`subplugins/notify/index.mjs` 的 `apply()` 里 `defaults: () => readUserDefaults()` —— 每次调用重读一次文件；`subplugins/skill-inject/index.mjs` 的 `sectionTextNow()` 在**每次组装系统提示词**时重读一次文件（总开关关、或总开关开但这是子代理而 `skillInjectSubagent` 关，都返回空串，空 section 渲染时被丢弃）。**这是"保存后立即生效"的全部实现**：文件是契约，不是热重载通道。两个消费方都**不 import `adg-settings` 包**（I1）。
+生产接线：`subplugins/notify/index.mjs` 的 `apply()` 里 `defaults: () => readUserDefaults()` —— 每次调用重读一次文件；`subplugins/skill-inject/index.mjs` 的 `sectionTextNow()` 在**每次组装系统提示词**时重读一次文件（总开关关、或这是子代理而两个子代理开关都关，都返回空串，空 section 渲染时被丢弃）。**这是"保存后立即生效"的全部实现**：文件是契约，不是热重载通道。两个消费方都**不 import `adg-settings` 包**（I1）。
 
 ## 3. 不变量
 
-- **I1 键名 / 默认值 / 界的真相只在 `lib/schema.mjs`。** 消费方按**文件契约**读，不许 `import` 本包（两者在 profile 里可能各装一半；import 解析不到会在挂载期炸掉整个插件）。守卫：`subplugins/settings/test/settings.test.mjs` 的漂移用例（通知三项 + 注入四项各自的键集合、默认值与界逐项相等）；patch config 的出厂值与登记表 default 的一致性由 `subplugins/settings/test` 的漂移守卫用例钉住。
+- **I1 键名 / 默认值 / 界的真相只在 `lib/schema.mjs`。** 消费方按**文件契约**读，不许 `import` 本包（两者在 profile 里可能各装一半；import 解析不到会在挂载期炸掉整个插件）。守卫：`subplugins/settings/test/settings.test.mjs` 的漂移用例（通知三项 + 注入五项各自的键集合、默认值与界逐项相等）；patch config 的出厂值与登记表 default 的一致性由 `subplugins/settings/test` 的漂移守卫用例钉住。
 - **I2 每条 `default` 必须能过自己的 `validValue`。** 否则页面一开就是红的。守卫：「I2」用例。
-- **I3 `kind` 只有五种（`boolean` / `string` / `integer` / `enum` / `skill`）；新增一种 kind = 改框架。** 要同时改三处：`validValue` / `refuseMessage` / 客户端的控件选择；**另外** `describeFields()` 必须把这一 kind 需要的界一并 JSON 出去（enum 的 `allowValues`、skill 的 `options`），否则客户端只能自己定义界，撞上 I4。守卫：「I1」用例断言 `KINDS`。
+- **I3 `kind` 只有六种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList`）；新增一种 kind = 改框架。** 要同时改三处：`validValue` / `refuseMessage` / 客户端的控件选择；**另外** `describeFields()` 必须把这一 kind 需要的界一并 JSON 出去（enum 的 `allowValues`、skill / skillList 的 `options` 与 skillList 的 `maxItems`/`maxLength`），否则客户端只能自己定义界，撞上 I4。守卫：「I1」用例断言 `KINDS`。
 - **I4 `describeFields()` 只吐数据**（可 JSON 化），客户端不吃函数。守卫：「I3」用例。
 - **I5 认不得的键与非法值一律 400，且都不落盘、都不动已保存的值。** 静默吞掉会让「设置怎么没生效」变成谜。守卫：两条 400 用例。
 - **I6 POST 是逐键合并**（读旧文件 → 覆盖/加入本次键 → 写回），不是整份替换。守卫：「逐键合并」用例。
@@ -97,8 +99,8 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - **I10 请求体上限 64KB**，超限 `destroy()` 掉并答 400。守卫：超限用例。
 - **I11 路由只认 `/settings`**（其余 404）、**方法只认 `GET` / `POST` / `DELETE`**（其余 405）。守卫：「路由表」用例。
 - **I12 `export const name` === `cordis.patch.yml` 的 `id` === 包名。** 行落全局层，重名注册会拖垮整个 profile。守卫：契约用例 + 仓库根 `node tools/check-preset.mjs`。
-- **I13 客户端 DICT 覆盖登记表里的每一条 `labelKey` / `hintKey`（zh 与 en 各一份），enum 还覆盖每个取值的 `option.<键>.<值>`；`skill` 的下拉选项来自宿主回报的 `field.options`，不进 DICT。** 守卫：文本级计数用例。
-- **I14 设置生效不需要重启。** 保存后第二次 `GET` 就反映真相；`adg-notify` 的下一次调用、`adg-skill-inject` 的下一次系统提示词组装都读到新值 —— 翻 `skillInjectSubagent` 也不例外：下一次组装时子代理是否拿到正文就变了，不必重建会话；换 `skillInjectSkill` 同理 —— 下一轮组装就读到另一份技能文件的正文。**输入框里那颗「注入」开关**（`subplugins/skill-inject/client.js`）走的是同一个 `POST`，所以它和设置页是同一份真相的两个入口，不存在第二份开关状态。
+- **I13 客户端 DICT 覆盖登记表里的每一条 `labelKey` / `hintKey`（zh 与 en 各一份），enum 还覆盖每个取值的 `option.<键>.<值>`；`skill` / `skillList` 的选项来自宿主回报的 `field.options`，不进 DICT。** 守卫：文本级计数用例。
+- **I14 设置生效不需要重启。** 保存后第二次 `GET` 就反映真相；`adg-notify` 的下一次调用、`adg-skill-inject` 的下一次系统提示词组装都读到新值 —— 翻两个子代理开关也不例外：下一次组装时子代理是否拿到技能正文 / 自定义正文就变了，不必重建会话；改 `skillInjectSkills` 列表同理 —— 下一轮组装就按新顺序/数量读技能文件。**输入框里那颗「注入」开关**（`subplugins/skill-inject/client.js`）走的是同一个 `POST`，所以它和设置页是同一份真相的两个入口，不存在第二份开关状态。
 
 ## 4. 接口
 
@@ -133,7 +135,7 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - `subplugins/settings/lib/schema.mjs`：`KINDS` / `FIELDS` / `DEFAULTS` / `fieldFor(key)` / `refuseMessage(field)` / `validValue(field, raw)` / `normalizeSettings(raw, logger?, where?)` → `{settings, unknown, dropped}` / `buildEffective({stored, configured, defaults})` → `{value, origin}` / `describeFields()`。
 - `subplugins/settings/client.js`：`exports.apply` / `exports.inject = ['slots','locale']` / `exports.name`（ModuleLoader bundle 的三件套）。
 - `subplugins/notify/lib/user-settings.mjs`（消费方）：`STORE_NAME` / `MAX_TITLE_LENGTH` / `AUTO_DISMISS_MS` / `USER_DEFAULTS` / `settingsFile()` / `readUserDefaults(file?)` / `resolveRequest(args?, defaults?)`。
-- `subplugins/skill-inject/lib/user-settings.mjs`（第二个消费方）：`STORE_NAME` / `MAX_TEXT_LENGTH` / `USER_DEFAULTS` / `settingsFile()` / `readUserDefaults(file?)`。它与 `adg-notify` 那份**故意各写一份**（同样的理由：不许 import 本包），两边同名常量靠 `subplugins/settings/test` 的漂移用例钉住。
+- `subplugins/skill-inject/lib/user-settings.mjs`（第二个消费方）：`STORE_NAME` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `USER_DEFAULTS` / `settingsFile()` / `readUserDefaults(file?)`。它与 `adg-notify` 那份**故意各写一份**（同样的理由：不许 import 本包），两边同名常量靠 `subplugins/settings/test` 的漂移用例钉住。
 
 ## 5. 加一项配置的步骤
 
@@ -151,8 +153,8 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - **为什么显示 `origin`**：三层优先级的代价是"我改的为什么没生效"。把来源打在页面上，把排查变成看一眼。
 - **为什么未知键 400 而不是忽略**：一个旧页面写回一个已经删掉的键，静默吞掉会让用户以为保存成功；400 让 STS/页面当场报错。
 - **为什么消费方读文件而不是 import**：见 I1（profile 可能只装一半）。
-- **为什么 `skillInjectText` 用「空串＝跟随技能文件」而不是「空串＝不注入」**：两个诉求（"我要自己写框架"和"我想用仓库那份"）不该靠两套开关表达。空串是一个**合法值**（所以有 `allowEmpty`），语义由消费方定 —— 空串就去读**当前选中的那份**技能文件（`skillInjectSkill` 定，出厂＝`skills/execution-framework/SKILL.md`）；要"完全不注入"用旁边那个布尔开关，"用哪一份"用下拉，三者语义都不重叠。
-- **为什么「子代理是否也注入」单独一条登记（`skillInjectSubagent`）而不是绑进 `skillInjectEnabled`**：两个诉求正交（我要不要注入 / 注入给谁），绑在一起就没法表达「我要注入，但只注入调度者」。它的出厂值落在 `false` ＝ 与这条开关引入前完全一致（只注入调度者），所以升级本身不改变任何人的行为；开关的语义与生效时机在消费方那侧（`adg-skill-inject` 的内容层闸门），本模块只负责把一个布尔暴露出来。
+- **为什么 `skillInjectText` 是「追加」而不是「替换」**：`skillInjectSkills` 已经表达"注入哪些技能"，自定义正文回答的是另一个诉求——"在这些技能之外，我还想补一段自己的话"。所以正文**永远追加在技能正文之后**（空串＝不追加，仍是合法值 `allowEmpty`）；要"完全不注入"用总开关 `skillInjectEnabled`，"注入哪些技能"用列表，三者语义不重叠。
+- **为什么「子代理是否也注入」拆成两条登记（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）而不是一条、也不绑进 `skillInjectEnabled`**：三个诉求正交（要不要注入 / 注入给谁 / 技能与自定义正文分别给不给）。技能与正文来源不同，用户可能只想让子代理看到技能正文、不想让它背自定义补充，所以两个开关各管一半；出厂都 `false` ＝ 与这两条键引入前完全一致（只注入调度者）。开关的语义与生效时机在消费方那侧（`adg-skill-inject` 的内容层闸门），本模块只负责把两个布尔暴露出来。
 - **为什么注入开关同时出现在设置页和输入框**：设置页是"我改配置"的入口，输入框 chip 是"这次我想临时关掉"的入口；两者都写同一个键、都走同一条 `POST`，所以不存在"两个开关打架"的第三种状态。
 - **为什么 `notifyPersist` 用布尔而不是毫秒数**：用户要的是"常驻 / 不常驻"这一个决定；毫秒数属于技术细节。关掉常驻时用的是**改成常驻之前的原有默认值** `8000ms`（`AUTO_DISMISS_MS`），不引入新的旋钮。
 - **为什么是侧边栏入口 + main 面板，而不是设置弹窗里的一页**：用户要把它放到左侧边栏「扩展」区（「工作区」之上）。再注册一个 `sidebar.panellist` entry 即可自动进那个折叠组（组的折叠/排序由第三方 `dsh-sidebar-manager` 负责，本模块不碰它）；`order: 20` 让它在官方面板（插件 `0` / 自动化任务 `10`）之后。点入口经 `layout.selectPanel` 切到同名 `main` 面板 —— 侧边栏 entry 的 `id` 与 main 面板的 `key` 都必须是 `'adg-settings'`（`selectPanel` 找不到已注册的同名 main key 会抛错）。

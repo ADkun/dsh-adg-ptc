@@ -17,7 +17,8 @@
         notifySound: true
         notifyPersist: true
         skillInjectEnabled: true
-        skillInjectSkill: 'execution-framework'
-        skillInjectSubagent: false
+        skillInjectSkills: [execution-framework]
+        skillInjectSkillsSubagent: false
         skillInjectText: ''
+        skillInjectTextSubagent: false
         runCodeTimeoutSeconds: 300

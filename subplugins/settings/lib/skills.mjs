@@ -1,4 +1,4 @@
-// 设置页「注入哪个技能」下拉的技能来源：枚举 ${DSH_HOME:-~/.dsh}/skills 下含 SKILL.md 的子目录。
+// 设置页「注入技能列表」下拉的技能来源：枚举 ${DSH_HOME:-~/.dsh}/skills 下含 SKILL.md 的子目录。
 //
 // 为什么枚举目录而不是调 `skills` 服务：adg-skill-inject 的 section text 必须同步求值
 // （dsh-system-prompt/lib/index.js:389 不 await），而设置页的下拉与注入必须看到同一份磁盘真相。

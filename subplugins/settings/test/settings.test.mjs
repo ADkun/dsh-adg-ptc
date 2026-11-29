@@ -22,6 +22,7 @@ import {
   fieldFor,
   normalizeSettings,
   refuseMessage,
+  sanitizeSkillList,
   validValue,
 } from '../lib/schema.mjs';
 import { listSkillNames } from '../lib/skills.mjs';
@@ -34,6 +35,7 @@ import {
   resolveRequest,
 } from '../../notify/lib/user-settings.mjs';
 import {
+  MAX_SKILLS,
   MAX_SKILL_LENGTH,
   MAX_TEXT_LENGTH,
   STORE_NAME as INJECT_STORE_NAME,
@@ -163,15 +165,16 @@ function request(route, method, body, headers = {}, path_ = '/settings') {
 // ── 框架不变量 ────────────────────────────────────────────────────────────────
 
 test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、界与 kind 配套', () => {
-  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill']);
+  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那八项（注入四项 + 通知三项 + run_code 超时一项），顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏）。
+  // 键集合就是那九项（注入五项 + 通知三项 + run_code 超时一项），顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏）。
   assert.deepEqual(keys, [
     'skillInjectEnabled',
-    'skillInjectSkill',
-    'skillInjectSubagent',
+    'skillInjectSkills',
+    'skillInjectSkillsSubagent',
     'skillInjectText',
+    'skillInjectTextSubagent',
     'notifyTitle',
     'notifySound',
     'notifyPersist',
@@ -208,6 +211,16 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
       assert.equal(typeof field.default, 'string');
       assert.match(field.default, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${field.key}: default 要是合法技能名`);
     }
+    if (field.kind === 'skillList') {
+      // 'skillList' 用 maxLength 限每个技能名、maxItems 限条目数；default 是合法技能名数组（可空、冻结）。
+      assert.ok(Number.isInteger(field.maxLength) && field.maxLength > 0, `${field.key}: 要给出 maxLength`);
+      assert.ok(Number.isInteger(field.maxItems) && field.maxItems > 0, `${field.key}: 要给出 maxItems`);
+      assert.ok(Array.isArray(field.default) && Object.isFrozen(field.default), `${field.key}: default 要是冻结数组`);
+      assert.ok(field.default.length <= field.maxItems, `${field.key}: default 条目数不该超上限`);
+      for (const skill of field.default) {
+        assert.match(skill, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${field.key}: default 每项要是合法技能名`);
+      }
+    }
   }
 });
 
@@ -225,13 +238,16 @@ test('I3: describeFields() 只有数据（客户端拿到的是 JSON 化的登�
   assert.deepEqual(fields[0], { ...FIELDS[0] });
 });
 
-test('I3: describeFields(skillNames) 给 kind=skill 的字段附上 options（value/label 都是技能名）', () => {
+test('I3: describeFields(skillNames) 给 kind=skillList 的字段附上 options（value/label 都是技能名）', () => {
   const fields = describeFields(['execution-framework', 'my-skill']);
-  const skill = fields.find((field) => field.kind === 'skill');
-  assert.deepEqual(skill.options, [
-    { value: 'execution-framework', label: 'execution-framework' },
-    { value: 'my-skill', label: 'my-skill' },
-  ]);
+  const lists = fields.filter((field) => field.kind === 'skillList');
+  assert.ok(lists.length >= 1, '至少要有一个 skillList 字段');
+  for (const list of lists) {
+    assert.deepEqual(list.options, [
+      { value: 'execution-framework', label: 'execution-framework' },
+      { value: 'my-skill', label: 'my-skill' },
+    ]);
+  }
   assert.deepEqual(JSON.parse(JSON.stringify(fields)), fields, '带 options 也要能 JSON 化');
   // 别的字段不带 options。
   const flag = fields.find((field) => field.key === 'skillInjectEnabled');
@@ -284,8 +300,7 @@ test('validValue: enum 只收与 allowValues 成员严格相等的字符串（�
 });
 
 test('validValue: skill 只收合法技能名（小写字母/数字、单连字符，长度内），含路径分隔符即拒', () => {
-  const field = fieldFor('skillInjectSkill');
-  assert.equal(field.kind, 'skill');
+  const field = { key: 'skill', kind: 'skill', maxLength: 100 };
   for (const good of ['execution-framework', 'thinking-framework', 'my-skill', 'a1', 'x'.repeat(field.maxLength)]) {
     assert.equal(validValue(field, good), good, `${good} 是合法技能名`);
   }
@@ -295,17 +310,75 @@ test('validValue: skill 只收合法技能名（小写字母/数字、单连字�
   }
 });
 
-test('refuseMessage: 五种 kind 各一句可读的拒绝理由，且都点名是哪个键', () => {
+test('validValue: skillList 收「有序、可空、不重复、每项合法」的技能名数组，返回新数组', () => {
+  const field = fieldFor('skillInjectSkills');
+  assert.equal(field.kind, 'skillList');
+  assert.deepEqual(validValue(field, ['execution-framework']), ['execution-framework']);
+  assert.deepEqual(validValue(field, ['thinking-framework', 'execution-framework']), ['thinking-framework', 'execution-framework'], '保留顺序');
+  assert.deepEqual(validValue(field, []), [], '空数组合法');
+  const bad = [
+    'execution-framework',
+    ['execution-framework', 'execution-framework'],
+    ['Elegant'],
+    ['a/b'],
+    [1],
+    ['x'.repeat(field.maxLength + 1)],
+    Array.from({ length: field.maxItems + 1 }, (_, i) => `s${i}`),
+    null, undefined, {}, 5,
+  ];
+  for (const value of bad) {
+    assert.equal(validValue(field, value), undefined, `${JSON.stringify(value)} 不该被接受`);
+  }
+});
+
+test('sanitizeSkillList: 读侧逐项丢坏项、保序去重、超 maxItems 截断', () => {
+  const field = fieldFor('skillInjectSkills');
+  assert.deepEqual(
+    sanitizeSkillList(field, ['thinking-framework', 'a/b', 'thinking-framework', 'Elegant', 'execution-framework']),
+    ['thinking-framework', 'execution-framework'],
+  );
+  assert.deepEqual(sanitizeSkillList(field, ['Elegant']), []);
+  assert.deepEqual(sanitizeSkillList(field, []), []);
+  assert.equal(sanitizeSkillList(field, 'x'), undefined, '非数组返回 undefined');
+  assert.equal(sanitizeSkillList(field, null), undefined);
+  const many = Array.from({ length: field.maxItems + 5 }, (_, i) => 's' + i);
+  assert.equal(sanitizeSkillList(field, many).length, field.maxItems, '超 maxItems 截断到上限');
+});
+
+test('refuseMessage: 六种 kind 各一句可读的拒绝理由，且都点名是哪个键', () => {
   const text = { key: 'notifyTitle', kind: 'string', maxLength: 80 };
   const flag = { key: 'notifySound', kind: 'boolean' };
   const count = { key: 'notifyDelay', kind: 'integer', min: 0, max: 600000 };
   const choice = { key: 'mode', kind: 'enum', allowValues: Object.freeze(['alpha', 'beta']) };
-  const skill = fieldFor('skillInjectSkill');
+  const skill = { key: 'skill', kind: 'skill', maxLength: 100 };
+  const list = fieldFor('skillInjectSkills');
   assert.match(refuseMessage(text), /^notifyTitle must be a non-empty string of at most 80 characters$/);
   assert.match(refuseMessage(flag), /^notifySound must be true or false$/);
   assert.match(refuseMessage(count), /^notifyDelay must be an integer between 0 and 600000$/);
   assert.equal(refuseMessage(choice), 'mode must be one of: alpha, beta');
-  assert.equal(refuseMessage(skill), `skillInjectSkill must be a skill name (lowercase letters, digits and single hyphens), at most ${skill.maxLength} characters`);
+  assert.equal(refuseMessage(skill), 'skill must be a skill name (lowercase letters, digits and single hyphens), at most 100 characters');
+  assert.equal(refuseMessage(list), `skillInjectSkills must be a list of at most ${list.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${list.maxLength} characters`);
+});
+
+test('normalizeSettings: skillList 读侧逐项容错——保留好项、丢坏项、非数组才 dropped', () => {
+  const warned = [];
+  const logger = { warn: (message) => warned.push(String(message)) };
+  const ok = normalizeSettings(
+    { skillInjectSkills: ['thinking-framework', 'execution-framework'] },
+    logger,
+  );
+  assert.deepEqual(ok.settings.skillInjectSkills, ['thinking-framework', 'execution-framework']);
+  const partial = normalizeSettings(
+    { skillInjectSkills: ['a/b', 'thinking-framework', 'thinking-framework', 'Elegant'] },
+    logger,
+  );
+  assert.deepEqual(partial.settings.skillInjectSkills, ['thinking-framework']);
+  assert.deepEqual(partial.dropped, []);
+  assert.ok(warned.some((line) => line.includes('trimming skillInjectSkills')));
+  const bad = normalizeSettings({ skillInjectSkills: 'a/b' }, logger);
+  assert.deepEqual(bad.settings, {});
+  assert.deepEqual(bad.dropped, ['skillInjectSkills']);
+  assert.ok(warned.some((line) => line.includes('dropping skillInjectSkills')));
 });
 
 test('normalizeSettings: 认不得的键记在 unknown，非法值记在 dropped 并逐条警告', () => {
@@ -384,16 +457,17 @@ test('漂移: 设置页登记的 notify 三项与 adg-notify 真正读的键/默
   assert.equal(NOTIFY_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
 });
 
-test('漂移: 设置页登记的注入四项与 adg-skill-inject 真正读的键/默认值/界一致', () => {
+test('漂移: 设置页登记的注入五项与 adg-skill-inject 真正读的键/默认值/界一致', () => {
   const consumed = FIELDS.filter((field) => field.consumer === 'adg-skill-inject').map((field) => field.key);
   assert.deepEqual(consumed, Object.keys(INJECT_DEFAULTS), 'adg-skill-inject 读的键必须与登记表逐项对上');
   for (const field of FIELDS.filter((item) => item.consumer === 'adg-skill-inject')) {
     assert.deepEqual(INJECT_DEFAULTS[field.key], field.default, `${field.key} 的默认值两边不一致`);
   }
   assert.equal(fieldFor('skillInjectText').maxLength, MAX_TEXT_LENGTH);
-  assert.equal(fieldFor('skillInjectSkill').maxLength, MAX_SKILL_LENGTH);
-  assert.equal(fieldFor('skillInjectSkill').default, 'execution-framework');
-  assert.equal(INJECT_DEFAULTS.skillInjectSkill, 'execution-framework');
+  assert.equal(fieldFor('skillInjectSkills').maxLength, MAX_SKILL_LENGTH);
+  assert.equal(fieldFor('skillInjectSkills').maxItems, MAX_SKILLS, 'skillList 的条目上限两边要一致');
+  assert.deepEqual(fieldFor('skillInjectSkills').default, ['execution-framework']);
+  assert.deepEqual(INJECT_DEFAULTS.skillInjectSkills, ['execution-framework']);
   // 同一个临时技能根，设置页（subplugins/settings/lib/skills.mjs）与注入侧（section.mjs 的 listSkills）列出的名字要一致。
   const skillsRootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-skills-root-'));
   try {
@@ -419,7 +493,7 @@ test('漂移: 设置页登记的 run_code 超时一项与 adg-tool-timeout-mgm �
   assert.equal(TTM_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
 });
 
-test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空正文即跟随技能文件', () => {
+test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空正文即不追加自定义正文（技能照常注入）', () => {
   withTempDir((dir) => {
     fs.writeFileSync(
       path.join(dir, STORE_NAME),
@@ -427,45 +501,60 @@ test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空
     );
     assert.deepEqual(readInjectDefaults(), {
       skillInjectEnabled: false,
-      skillInjectSkill: 'execution-framework',
-      skillInjectSubagent: false,
+      skillInjectSkills: ['execution-framework'],
+      skillInjectSkillsSubagent: false,
       skillInjectText: '自定义正文',
+      skillInjectTextSubagent: false,
     });
     fs.writeFileSync(path.join(dir, STORE_NAME), JSON.stringify({ skillInjectText: '' }));
     assert.deepEqual(readInjectDefaults(), {
       skillInjectEnabled: true,
-      skillInjectSkill: 'execution-framework',
-      skillInjectSubagent: false,
+      skillInjectSkills: ['execution-framework'],
+      skillInjectSkillsSubagent: false,
       skillInjectText: '',
+      skillInjectTextSubagent: false,
     });
   });
 });
 
-test('漂移: 注入技能的三条路径（合法技能名 / 键缺失 / 非法值回落）', () => {
+test('漂移: 注入技能列表三条路径（合法数组如实 / 键缺失与非数组回落 / 数组内坏项逐项丢弃）', () => {
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
-    for (const skill of ['execution-framework', 'thinking-framework', 'my-skill']) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkill: skill }));
-      assert.equal(readInjectDefaults().skillInjectSkill, skill, `${skill} 要被如实读出来`);
+    for (const skills of [['execution-framework'], ['thinking-framework', 'execution-framework'], []]) {
+      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: skills }));
+      assert.deepEqual(readInjectDefaults().skillInjectSkills, skills, `${JSON.stringify(skills)} 要被如实读出来`);
     }
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.equal(readInjectDefaults().skillInjectSkill, 'execution-framework', '键缺失要回落出厂默认 execution-framework');
-    for (const bad of ['Elegant', ' a/b', 'a b', '../etc']) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkill: bad }));
-      assert.equal(readInjectDefaults().skillInjectSkill, 'execution-framework', `非法值 ${JSON.stringify(bad)} 要回落出厂默认`);
+    assert.deepEqual(readInjectDefaults().skillInjectSkills, ['execution-framework'], '键缺失要回落出厂默认');
+    // 非数组：整项回落出厂默认
+    fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: 'execution-framework' }));
+    assert.deepEqual(readInjectDefaults().skillInjectSkills, ['execution-framework'], '非数组要回落出厂默认');
+    // 数组内坏项：逐项丢弃、保留好项
+    const partials = [
+      { input: ['Elegant'], want: [] },
+      { input: ['a/b'], want: [] },
+      { input: ['execution-framework', 'execution-framework'], want: ['execution-framework'] },
+      { input: ['thinking-framework', 'Bad', 'execution-framework'], want: ['thinking-framework', 'execution-framework'] },
+    ];
+    for (const { input, want } of partials) {
+      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: input }));
+      assert.deepEqual(readInjectDefaults().skillInjectSkills, want, `数组内坏项 ${JSON.stringify(input)} 要逐项丢弃、保留好项`);
     }
   });
 });
 
-test('漂移: 子代理开关的两条路径（false / true / 键缺失回落）', async () => {
+test('漂移: 技能 / 正文两个子代理开关（true / false / 键缺失回落）', async () => {
   await withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
-    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSubagent: false }));
-    assert.equal(readInjectDefaults().skillInjectSubagent, false, 'false 要被如实读出来');
-    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSubagent: true }));
-    assert.equal(readInjectDefaults().skillInjectSubagent, true, 'true 要被如实读出来');
+    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSkillsSubagent: true, skillInjectTextSubagent: true }));
+    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, true, '技能子代理 true 要被如实读出来');
+    assert.equal(readInjectDefaults().skillInjectTextSubagent, true, '正文子代理 true 要被如实读出来');
+    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSkillsSubagent: false, skillInjectTextSubagent: false }));
+    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, false);
+    assert.equal(readInjectDefaults().skillInjectTextSubagent, false);
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.equal(readInjectDefaults().skillInjectSubagent, false, '键缺失要回落出厂默认 false');
+    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, false, '键缺失要回落出厂默认 false');
+    assert.equal(readInjectDefaults().skillInjectTextSubagent, false, '键缺失要回落出厂默认 false');
   });
 });
 
@@ -484,7 +573,10 @@ test('漂移: cordis.patch.yml 的 config 出厂值与登记表 default 一致',
     else if (value === 'true') config[key] = true;
     else if (value === 'false') config[key] = false;
     else if (/^-?\d+$/.test(value)) config[key] = Number(value);
-    else if (value.startsWith("'") && value.endsWith("'")) config[key] = value.slice(1, -1);
+    else if (value.startsWith('[') && value.endsWith(']')) {
+      const inner = value.slice(1, -1).trim();
+      config[key] = inner === '' ? [] : inner.split(',').map((item) => item.trim());
+    } else if (value.startsWith("'") && value.endsWith("'")) config[key] = value.slice(1, -1);
     else assert.fail(`cordis.patch.yml 的 config.${key} 值认不出来：${JSON.stringify(value)}`);
   }
   assert.deepEqual(

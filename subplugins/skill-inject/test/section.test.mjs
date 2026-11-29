@@ -73,37 +73,42 @@ const THINKING_BODY = '---\nname: thinking-framework\n---\n\n# 思维规范框�
 const EXECUTION_BODY = '---\nname: execution-framework\n---\n\n### 执行框架 BEGIN ###\n\n00 工作循环\n';
 const CUSTOM_BODY = '---\nname: my-skill\n---\n\n# 自定义技能\n\n不多也不少。\n';
 
-test('sectionTextFor：真文件 → 原样返回正文、不降级（不加标题/导语）', () => {
+/** 建一个临时的 skills 根，写三份技能文件，回调拿到「技能名 -> SKILL.md 路径」的解析器。 */
+function withSkillFiles(run) {
   const dir = mkdtempSync(join(tmpdir(), 'adg-skill-inject-'));
   try {
-    const thinking = join(dir, 'thinking-framework', 'SKILL.md');
-    const execution = join(dir, 'execution-framework', 'SKILL.md');
-    const custom = join(dir, 'my-skill', 'SKILL.md');
-    mkdirSync(join(dir, 'thinking-framework'), { recursive: true });
-    mkdirSync(join(dir, 'execution-framework'), { recursive: true });
-    mkdirSync(join(dir, 'my-skill'), { recursive: true });
-    writeFileSync(thinking, THINKING_BODY, 'utf8');
-    writeFileSync(execution, EXECUTION_BODY, 'utf8');
-    writeFileSync(custom, CUSTOM_BODY, 'utf8');
+    for (const [name, body] of [
+      ['thinking-framework', THINKING_BODY],
+      ['execution-framework', EXECUTION_BODY],
+      ['my-skill', CUSTOM_BODY],
+    ]) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, 'SKILL.md'), body, 'utf8');
+    }
+    return run(skill => join(dir, skill, 'SKILL.md'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
-    const t = sectionTextFor(thinking, 'thinking-framework');
+test('sectionTextFor：真文件 → 原样返回正文、不降级（不加标题/导语）', () => {
+  withSkillFiles(resolvePath => {
+    const t = sectionTextFor(resolvePath('thinking-framework'), 'thinking-framework');
     assert.equal(t.degraded, false);
     assert.ok(t.text.startsWith('# 思维规范框架'), '注入正文就是文件正文本身');
     assert.ok(t.text.includes('先全面思考。'));
     assert.ok(!t.text.includes('name: thinking-framework'), 'frontmatter 不该出现在注入正文里');
 
-    const e = sectionTextFor(execution, 'execution-framework');
+    const e = sectionTextFor(resolvePath('execution-framework'), 'execution-framework');
     assert.equal(e.degraded, false);
     assert.ok(e.text.startsWith('### 执行框架 BEGIN ###'));
     assert.ok(e.text.includes('00 工作循环'));
 
-    const g = sectionTextFor(custom, 'my-skill');
+    const g = sectionTextFor(resolvePath('my-skill'), 'my-skill');
     assert.equal(g.degraded, false);
     assert.ok(g.text.startsWith('# 自定义技能'));
     assert.ok(g.text.includes('不多也不少。'));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 });
 
 test('sectionTextFor：技能名不影响正文（正文原样，与选了哪个技能无关）', () => {
@@ -203,35 +208,56 @@ test('isSubagentHeader：origin 是 subagent 才是子代理（别的 origin / �
   assert.equal(isSubagentHeader(undefined), false);
 });
 
-// ── 内容层闸门（设置键 skillInjectSubagent）────────────────────────────────────
+// ── 内容层闸门（两个独立设置键：skillInjectSkillsSubagent / skillInjectTextSubagent）─────
 
-test('内容层闸门：开关关时子代理拿不到正文，调度者照旧拿到', () => {
-  withSettingsDir({ skillInjectEnabled: true, skillInjectSubagent: false, skillInjectText: '框架正文' }, () => {
-    assert.equal(sectionTextNow({ subagent: true }), '', '开关关 ⇒ 子代理没有正文');
+test('内容层闸门：正文开关关时子代理拿不到自定义正文，调度者照旧拿到', () => {
+  withSettingsDir({ skillInjectEnabled: true, skillInjectSkills: [], skillInjectText: '框架正文' }, () => {
+    assert.equal(sectionTextNow({ subagent: true }), '', '正文闸门默认关 ⇒ 子代理没有正文');
     assert.notEqual(sectionTextNow(), '', '调度者照旧拿到正文');
     assert.ok(sectionTextNow().includes('框架正文'));
   });
 });
 
-test('内容层闸门：开关开时子代理拿到同一段正文', () => {
-  withSettingsDir({ skillInjectEnabled: true, skillInjectSubagent: true, skillInjectText: '框架正文' }, () => {
-    assert.equal(sectionTextNow({ subagent: true }), sectionTextNow(), '子代理与调度者拿同一段正文');
-    assert.ok(sectionTextNow({ subagent: true }).includes('框架正文'));
+test('内容层闸门：正文开关开时子代理拿到同一段自定义正文', () => {
+  withSettingsDir(
+    { skillInjectEnabled: true, skillInjectSkills: [], skillInjectText: '框架正文', skillInjectTextSubagent: true },
+    () => {
+      assert.equal(sectionTextNow({ subagent: true }), sectionTextNow(), '子代理与调度者拿同一段正文');
+      assert.ok(sectionTextNow({ subagent: true }).includes('框架正文'));
+    },
+  );
+});
+
+test('内容层闸门：技能与正文两个子代理开关互不影响（只开正文一侧）', () => {
+  withSettingsDir(
+    { skillInjectEnabled: true, skillInjectSkills: [], skillInjectText: '框架正文', skillInjectTextSubagent: true, skillInjectSkillsSubagent: false },
+    () => {
+      // 技能列表为空，正文开关开 ⇒ 子代理拿到正文
+      assert.equal(sectionTextNow({ subagent: true }), '框架正文');
+    },
+  );
+});
+
+test('内容层闸门：正文设置缺省时按「关」处理（子代理拿不到）', () => {
+  withSettingsDir({ skillInjectEnabled: true, skillInjectSkills: [], skillInjectText: '框架正文' }, () => {
+    assert.equal(sectionTextNow({ subagent: true }), '');
   });
 });
 
-test('内容层闸门：设置文件里没有这一项时按「关」处理（子代理拿不到正文）', () => {
-  withSettingsDir({ skillInjectEnabled: true, skillInjectText: '框架正文' }, () => {
-    assert.equal(sectionTextNow({ subagent: true }), '');
-    assert.notEqual(sectionTextNow(), '');
-  });
-});
-
-test('内容层闸门：总开关关着时，子代理与调度者都没有正文', () => {
-  withSettingsDir({ skillInjectEnabled: false, skillInjectSubagent: true, skillInjectText: '框架正文' }, () => {
-    assert.equal(sectionTextNow({ subagent: true }), '');
-    assert.equal(sectionTextNow(), '');
-  });
+test('内容层闸门：总开关关着时谁都没有正文', () => {
+  withSettingsDir(
+    {
+      skillInjectEnabled: false,
+      skillInjectSkills: ['execution-framework'],
+      skillInjectSkillsSubagent: true,
+      skillInjectText: '框架正文',
+      skillInjectTextSubagent: true,
+    },
+    () => {
+      assert.equal(sectionTextNow({ subagent: true }), '');
+      assert.equal(sectionTextNow(), '');
+    },
+  );
 });
 
 test('契约常量：名字与取值符合仓库口径', () => {
@@ -255,69 +281,82 @@ test('技能 → 技能文件：路径拼装（不写死本机绝对路径）', 
   assert.ok(DEFAULT_SKILL_PATH.endsWith(join('skills', 'execution-framework', 'SKILL.md')));
 });
 
-// ── 自定义正文（设置页填的文本优先于技能文件）──────────────────────────────────
+// ── resolveSectionText：多技能按顺序在前，自定义正文永远最后 ─────────────────────
 
-test('resolveSectionText：填了正文 → 用它，忽略技能选择、不读文件、不降级', () => {
-  for (const skill of ['thinking-framework', 'execution-framework', undefined, 'nope']) {
-    const { text, degraded, source } = resolveSectionText({
-      customText: '先想清楚再动手。',
-      skill,
-      skillPath: join(tmpdir(), 'adg-skill-inject-missing', 'SKILL.md'),
+test('resolveSectionText：技能正文在前（按列表顺序），自定义正文永远最后', () => {
+  withSkillFiles(resolvePath => {
+    const { text, degraded } = resolveSectionText({
+      skills: ['thinking-framework', 'execution-framework'],
+      customText: '自定义尾巴',
+      resolvePath,
     });
     assert.equal(degraded, false);
-    assert.equal(source, 'custom');
-    assert.equal(text, '先想清楚再动手。', '自定义正文原样注入，无标题无导语');
-  }
-});
-
-test('resolveSectionText：留空 / 全空白 → 回落到技能文件（正文原样）', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'adg-skill-inject-'));
-  try {
-    const thinking = join(dir, 'thinking-framework', 'SKILL.md');
-    const execution = join(dir, 'execution-framework', 'SKILL.md');
-    const custom = join(dir, 'my-skill', 'SKILL.md');
-    mkdirSync(join(dir, 'thinking-framework'), { recursive: true });
-    mkdirSync(join(dir, 'execution-framework'), { recursive: true });
-    mkdirSync(join(dir, 'my-skill'), { recursive: true });
-    writeFileSync(thinking, THINKING_BODY, 'utf8');
-    writeFileSync(execution, EXECUTION_BODY, 'utf8');
-    writeFileSync(custom, CUSTOM_BODY, 'utf8');
-    for (const customText of ['', '   ', undefined]) {
-      const t = resolveSectionText({ customText, skill: 'thinking-framework', skillPath: thinking });
-      assert.equal(t.degraded, false);
-      assert.equal(t.source, 'skill');
-      assert.equal(t.skill, 'thinking-framework');
-      assert.ok(t.text.startsWith('# 思维规范框架'));
-
-      const e = resolveSectionText({ customText, skill: 'execution-framework', skillPath: execution });
-      assert.equal(e.source, 'skill');
-      assert.equal(e.skill, 'execution-framework');
-      assert.ok(e.text.startsWith('### 执行框架 BEGIN ###'));
-
-      const g = resolveSectionText({ customText, skill: 'my-skill', skillPath: custom });
-      assert.equal(g.source, 'skill');
-      assert.equal(g.skill, 'my-skill');
-      assert.ok(g.text.startsWith('# 自定义技能'));
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('resolveSectionText：留空且文件也缺 → 仍走降级指令', () => {
-  const { text, degraded, source, skill } = resolveSectionText({
-    customText: '',
-    skillPath: join(tmpdir(), 'adg-skill-inject-missing-2', 'SKILL.md'),
+    const iThink = text.indexOf('# 思维规范框架');
+    const iExec = text.indexOf('### 执行框架 BEGIN');
+    const iCustom = text.indexOf('自定义尾巴');
+    assert.ok(iThink >= 0 && iExec >= 0 && iCustom >= 0, '三段都在');
+    assert.ok(iThink < iExec, '技能按列表顺序：thinking 在 execution 前');
+    assert.ok(iExec < iCustom, '自定义正文永远排在所有技能正文之后');
   });
-  assert.equal(degraded, true);
-  assert.equal(source, 'skill');
-  assert.equal(skill, DEFAULT_SKILL, '不给技能 = 出厂技能');
-  assert.equal(text, fallbackText(DEFAULT_SKILL));
 });
 
-// ── 端到端：设置键换一下，注入正文真的换一份技能文件（用仓库自己那两份真文件）─────
+test('resolveSectionText：只填自定义正文、技能列表为空 → 只有正文、不读文件', () => {
+  const { text, degraded } = resolveSectionText({
+    skills: [],
+    customText: '只有我这一段',
+    resolvePath: () => {
+      throw new Error('不该读任何技能文件');
+    },
+  });
+  assert.equal(degraded, false);
+  assert.equal(text, '只有我这一段');
+});
 
-test('技能切换：skillInjectSkill 换一下，注入的正文跟着换', () => {
+test('resolveSectionText：只有技能、正文留空 → 只有技能正文', () => {
+  withSkillFiles(resolvePath => {
+    const { text } = resolveSectionText({ skills: ['thinking-framework'], customText: '', resolvePath });
+    assert.ok(text.startsWith('# 思维规范框架'));
+    assert.ok(!text.includes('### 执行框架 BEGIN'));
+  });
+});
+
+test('resolveSectionText：技能文件缺失 → 该技能走降级文案，自定义正文仍在最后', () => {
+  const resolvePath = skill => join(tmpdir(), 'adg-skill-inject-missing-x', skill, 'SKILL.md');
+  const { text, degraded } = resolveSectionText({ skills: ['thinking-framework'], customText: '尾巴', resolvePath });
+  assert.equal(degraded, true);
+  assert.ok(text.includes(fallbackText('thinking-framework')));
+  assert.ok(text.trimEnd().endsWith('尾巴'));
+});
+
+test('resolveSectionText：技能列表规范化（非数组→空、非法名丢弃、去重）', () => {
+  const seen = [];
+  const resolvePath = skill => {
+    seen.push(skill);
+    return join(tmpdir(), 'adg-none', skill, 'SKILL.md');
+  };
+  // 非数组 → 空数组，不读任何文件
+  resolveSectionText({ skills: 'nope', resolvePath });
+  assert.deepEqual(seen, []);
+  seen.length = 0;
+  resolveSectionText({ skills: ['execution-framework', 'Bad/Name', 'execution-framework', '../etc', 42, 'thinking-framework'], resolvePath });
+  assert.deepEqual(seen, ['execution-framework', 'thinking-framework'], '只保留合法且不重复的技能');
+});
+
+test('resolveSectionText：既无技能正文也无自定义正文 → 空串', () => {
+  const { text, degraded } = resolveSectionText({
+    skills: [],
+    customText: '   ',
+    resolvePath: () => {
+      throw new Error('不该读文件');
+    },
+  });
+  assert.equal(text, '');
+  assert.equal(degraded, false);
+});
+
+// ── 端到端：设置键换一下，注入正文真的换（用仓库自己那两份真文件）───────────────
+
+test('技能切换：skillInjectSkills 换一下注入的正文跟着换；技能子代理闸门独立', () => {
   const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
   const savedHome = process.env.DSH_HOME;
   process.env.DSH_HOME = repoRoot;
@@ -325,25 +364,42 @@ test('技能切换：skillInjectSkill 换一下，注入的正文跟着换', () 
     assert.equal(skillPathFor('thinking-framework'), join(repoRoot, 'skills', 'thinking-framework', 'SKILL.md'));
     assert.equal(skillPathFor('execution-framework'), join(repoRoot, 'skills', 'execution-framework', 'SKILL.md'));
 
-    withSettingsDir({ skillInjectEnabled: true }, (dir) => {
+    withSettingsDir({ skillInjectEnabled: true, skillInjectText: '' }, (dir) => {
       const fallback = sectionTextNow();
       assert.ok(fallback.startsWith('### 执行框架 BEGIN'), '缺项 → 出厂执行框架那份文件正文');
 
-      for (const [skill, marker] of [
-        ['thinking-framework', '# 思维规范框架'],
-        ['execution-framework', '### 执行框架 BEGIN'],
+      for (const [skills, marker] of [
+        [['thinking-framework'], '# 思维规范框架'],
+        [['execution-framework'], '### 执行框架 BEGIN'],
+        [['thinking-framework', 'execution-framework'], '# 思维规范框架'],
       ]) {
-        writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkill: skill }));
-        const text = sectionTextNow();
-        assert.ok(text.startsWith(marker), skill);
-        assert.equal(text, stripFrontmatter(readFileSync(skillPathFor(skill), 'utf8')).trim(), skill);
+        writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: skills }));
+        assert.ok(sectionTextNow().startsWith(marker), JSON.stringify(skills));
       }
 
-      // 非法值（含路径穿越）→ 回落到出厂技能。
+      // 多技能顺序：thinking 在 execution 前
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework', 'execution-framework'] }));
+      const multi = sectionTextNow();
+      assert.ok(multi.indexOf('# 思维规范框架') < multi.indexOf('### 执行框架 BEGIN'), '按列表顺序拼接');
+
+      // 技能子代理闸门：默认关 ⇒ 子代理无；开 ⇒ 子代理有
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework'], skillInjectText: '' }));
+      assert.equal(sectionTextNow({ subagent: true }), '', '技能闸门默认关 ⇒ 子代理无技能正文');
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework'], skillInjectSkillsSubagent: true }));
+      assert.ok(sectionTextNow({ subagent: true }).startsWith('### 执行框架 BEGIN'), '技能闸门开 ⇒ 子代理有技能正文');
+
+      // 非数组 → 回落出厂技能文件
       for (const bad of ['Thinking', 'a/b', '../etc']) {
-        writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkill: bad }));
-        assert.ok(sectionTextNow().startsWith('### 执行框架 BEGIN'), `非法值 ${bad} 回落到出厂技能`);
+        writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: bad }));
+        assert.ok(sectionTextNow().startsWith('### 执行框架 BEGIN'), '非数组 ' + JSON.stringify(bad) + ' 回落出厂技能');
       }
+      // 数组内坏项：逐项丢弃、保留好项（保序去重）
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['Bad'] }));
+      assert.equal(sectionTextNow(), '', '全坏项 ⇒ 空列表 ⇒ 不注入任何技能正文');
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework', 'execution-framework'] }));
+      assert.ok(sectionTextNow().startsWith('### 执行框架 BEGIN'), '重复项去重后保留一份');
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['Bad', 'thinking-framework'] }));
+      assert.ok(sectionTextNow().startsWith('# 思维规范框架'), '坏项丢掉、好项保留');
     });
   } finally {
     if (savedHome === undefined) delete process.env.DSH_HOME;

@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Adg 框架注入插件：把框架正文（按设置键 skillInjectSkill 从当前 DSH 可用技能里选一份，如 execution-framework / thinking-framework，出厂默认 execution-framework；设置页也可自定义）注入 Adg 调度智能体的系统提示词（不依赖模型自觉 read；子代理默认不注入；输入框里有开关）",
+  "description": "Adg 框架注入插件：把一组技能正文（按设置键 skillInjectSkills 有序列表从当前 DSH 可用技能里逐个选，如 execution-framework / thinking-framework，出厂默认 [\"execution-framework\"]；设置页也可追加自定义正文，永远排在技能之后）注入 Adg 调度智能体的系统提示词（不依赖模型自觉 read；子代理默认不注入；输入框里有开关）",
   "license": "MIT",
   "main": "./index.mjs",
   "exports": {

@@ -2,7 +2,7 @@
 title: skill-inject 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-10
+last_reviewed: 2026-11-29
 ---
 
 # design.md — skill-inject（`adg-skill-inject` 注入插件）
@@ -26,10 +26,10 @@ last_reviewed: 2026-11-10
 |---|---|---|
 | `name` | `'adg:thinking-framework'` | `lib/section.mjs` 的 `SECTION_NAME`（唯一书写点） |
 | `order` | `100` | `lib/section.mjs` 的 `SECTION_ORDER` |
-| `text` | **原样正文，不加任何标题或导语**：选中那份 SKILL.md 的正文（frontmatter 剥掉）；或设置页填的正文；或降级指令；总开关关闭时是空串；**子代理且 `skillInjectSubagent` 关时也是空串** | `sectionTextNow()`（`index.mjs`）每次组装时求值：先读设置文件的开关与子代理闸门，再交给 `resolveSectionText()` |
+| `text` | **原样正文，不加任何标题或导语**：按列表顺序拼接每个选中 SKILL.md 的正文（frontmatter 剥掉），最后接设置页填的自定义正文（永远排在技能正文之后）；某个技能缺文件时用降级指令；总开关关闭时是空串；**子代理且对应开关（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）关时，技能正文 / 自定义正文分别不注入，两者都关则整段空串** | `sectionTextNow()`（`index.mjs`）每次组装时求值：先读设置文件的开关与两个子代理闸门，再交给 `resolveSectionText({skills, customText})` |
 | 挂载层 | 每个 Adg 调度者 agent 自己的 `agent.ctx`（agent scope）；**子代理也会挂上这一段**（正文层再决定给不给） | `index.mjs` 的 `apply()` |
 
-**正文优先级**：设置页的 `skillInjectText` 非空白 → 用它（**不读文件**，也不剥 frontmatter —— 那不是技能文件）；留空 / 全空白 → 读**下拉选中那份**技能文件的 SKILL.md（`skillPathFor(skill)`；技能取 `skillInjectSkill`，出厂＝`execution-framework`）；文件缺失 / 空 / 读失败 → `fallbackText(skill)`（提示的是这次**实际要找的那份**技能文件）。开关 `skillInjectEnabled !== true` → 返回空串（空 section 渲染时被丢弃，等价于没有这一段）；**是子代理而 `skillInjectSubagent !== true` → 同样返回空串**（这一条就是「子代理要不要也背这份框架」的唯一判据，默认关 ＝ 与这条键引入前完全一致：只注入调度者）。正文优先级判据都在 `lib/section.mjs` 的 `resolveSectionText()` / `sectionTextFor()` 里，`index.mjs` 只做接线。
+**正文构成**：`skillInjectSkills` 是一串**有序**技能目录名（可空、可多个，顺序即注入顺序）—— 逐个读它的 SKILL.md（`skillPathFor(skill)`，frontmatter 剥掉）拼成技能正文段；某份文件缺失 / 空 / 读失败 → 该技能走 `fallbackText(skill)`（提示的是这次**实际要找的那份**技能文件）。设置页的 `skillInjectText` 非空白 → 追加在所有技能正文**之后**（**不读文件**，也不剥 frontmatter —— 那不是技能文件；这是硬规则：自定义正文永远居后，不会跑到技能前面）。开关 `skillInjectEnabled !== true` → 返回空串（空 section 渲染时被丢弃，等价于没有这一段）；**是子代理时按两个开关分别放行** —— `skillInjectSkillsSubagent` 管技能正文、`skillInjectTextSubagent` 管自定义正文（默认都关 ＝ 与这两个键引入前完全一致：只注入调度者）。正文拼装判据都在 `lib/section.mjs` 的 `resolveSectionText()` / `sectionTextFor()` 里，`index.mjs` 只做接线。
 
 **order 的选取**：调度 persona 的 prefix 在 `DEPLOYMENT_PERSONA_PREFIX = 0`，plan 政策在 `PLAN_POLICY = 500`。`100` 让框架落在 persona 之后、一切 first-party 指引之前 —— 模型读到的次序是"你是谁 → 按什么方式思考 → 派遣规则"。
 
@@ -43,7 +43,7 @@ last_reviewed: 2026-11-10
 
 - chip 在 `client.js`，注册进 `conversation.input.left`（`id: 'adg-skill-inject-toggle'`、`order: 21` —— 紧跟破限模式那颗 `order: 20`，列表槽按 order 升序排，不重叠）。
 - chip **不存任何本地状态**：挂载时 `GET` 读当前值，点一下 `POST {skillInjectEnabled: !current}`，然后 adopt 服务端回的 `value`。所以它和设置页永远同步（R11）。
-- 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **四条**：`skillInjectEnabled` / `skillInjectSkill` / `skillInjectSubagent` / `skillInjectText`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `MAX_TEXT_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
+- 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **五条**：`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
 
 ### 注入判据（两层闸门）
 
@@ -58,10 +58,10 @@ last_reviewed: 2026-11-10
 **内容层 —— `sectionTextNow({ subagent })`**：
 
 1. `skillInjectEnabled !== true` → 返回空串（空 section 渲染时被丢弃）。
-2. `subagent === true`（由 `isSubagentHeader(header)` 判定）且 `skillInjectSubagent !== true` → 返回空串。**默认关 ＝ 与这条键引入前完全一致：只注入调度者**。
+2. `subagent === true`（由 `isSubagentHeader(header)` 判定）时，技能正文只在 `skillInjectSkillsSubagent === true` 时注入、自定义正文只在 `skillInjectTextSubagent === true` 时注入；两者都关（出厂）→ 返回空串。**默认两键都关 ＝ 与这两个键引入前完全一致：只注入调度者**。
 3. 否则按上面的正文优先级出正文。
 
-**为什么子代理那一层放在内容层、preset 那一层留在注册层**：注册层是 agent 创建那一刻定下的，改它要新 agent；内容层的 `text` 是**每次组装系统提示词都求值**的 provider，所以翻 `skillInjectSubagent` **下一轮就生效**（不需重启 dsh、不需新建 agent）。preset 闸门留在注册层，因为它判的是「这个会话该不该挂框架段」（防塞进错误会话），与用户偏好无关，不能为开关而松动。
+**为什么子代理那一层放在内容层、preset 那一层留在注册层**：注册层是 agent 创建那一刻定下的，改它要新 agent；内容层的 `text` 是**每次组装系统提示词都求值**的 provider，所以翻这两个子代理开关 **下一轮就生效**（不需重启 dsh、不需新建 agent）。preset 闸门留在注册层，因为它判的是「这个会话该不该挂框架段」（防塞进错误会话），与用户偏好无关，不能为开关而松动。
 
 **为什么不写在 preset composition 里（R2 的机理）**：`agent-preset-registry` 的 `composeFrom()` 把子代理的 scope **直接** `bindScopeParent(key, generation.key)` 绑到 preset generation scope —— 子代理与调度者离组合层都是 1 步，scope 链深度区分不了二者；`ScopedLayers.chainLayers(scope)` 沿链合并，composition 里注册的任何 scoped section 对调度者与子代理同时生效。所以"注入给谁"只能在**全局层**挂监听、逐 agent 判定后挂到 `agent.ctx`。
 
@@ -78,12 +78,12 @@ subplugins/skill-inject/（仓库源） --install.* 第 2b-4 步--> ~/.dsh/plugi
 ## 不变量
 
 - **I1**：section 注册发生在 `agent/created` 里、挂在 `agent.ctx` 上 —— agent 注销时随 agent scope 自动拆除（`ctx.systemPrompt.section()` 内部就是 `ScopedLayers.effect(this.ctx, ...)`，undo 归调用 ctx 所有）；插件自己的清理只负责拆 `agent/created` 监听器。
-- **I2**：正文事实源有两个：用户自定义正文（`skillInjectText`）/ `skillInjectSkill` 指向的那份技能文件的 SKILL.md（技能名由设置页从当前可用技能里选，出厂 `execution-framework`），插件里**没有文本副本**（R4）；都在**每次组装系统提示词时**重新求值（不是每次启动读一次）—— 设置页改完下一轮请求就换（**换技能也只换设置值，同样不用重启**），技能**文件内容**改完要重启 dsh（路径在模块加载时解析）。
-- **I3**：文件缺失 / 空 / 读失败 → `fallbackText(skill)`（降级指令，提示实际要找的那份技能文件），插件不挂载失败、不注册空 section。**但开关关闭时返回空串是刻意的**：那不是降级，是用户关掉了这一段；**子代理且 `skillInjectSubagent` 关时返回空串同样是刻意的**（那一段照挂，只是不给正文）。
+- **I2**：正文事实源有两个：设置页的自定义正文（`skillInjectText`）/ `skillInjectSkills` 里每个技能名指向的 SKILL.md（技能名由设置页从当前可用技能里选，出厂 `['execution-framework']`），插件里**没有文本副本**（R4）；都在**每次组装系统提示词时**重新求值（不是每次启动读一次）—— 设置页改完下一轮请求就换（**改技能列表也只改设置值，同样不用重启**），技能**文件内容**改完要重启 dsh（路径在模块加载时解析）。
+- **I3**：文件缺失 / 空 / 读失败 → `fallbackText(skill)`（降级指令，提示实际要找的那份技能文件），插件不挂载失败、不注册空 section。**但开关关闭时返回空串是刻意的**：那不是降级，是用户关掉了这一段；**子代理且两个子代理开关都关时返回空串同样是刻意的**（那一段照挂，只是不给正文）。
 - **I4**：frontmatter 永不出现在注入正文里（R6，`stripFrontmatter`）。
 - **I5**：本插件不注册任何工具，不进 `KNOWN_TOOLS`，不出现在任何 `delegate` 的 `tools` 名单 —— 它不是能力面的一部分，是提示词的一部分。
-- **I6**：运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；改插件代码后要新会话才看得到（subplugins/skill-inject/AGENTS.md 的「生效方式」）。**但改设置值不需要新会话**：`text` 是每次组装都求值的 provider —— 翻 `skillInjectSubagent` 后，**下一次组装**时子代理是否拿到正文就变了（不必重启 dsh、不必新建 agent）。
-- **I7**：开关与正文的键名 / 默认值 / 界的真相只在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`skillInjectEnabled` / `skillInjectSkill` / `skillInjectSubagent` / `skillInjectText` 四条）；本模块**只读文件、不 import `adg-settings` 包**（profile 里可能只装一半）。守卫：`subplugins/settings/test/settings.test.mjs` 的注入漂移用例。
+- **I6**：运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；改插件代码后要新会话才看得到（subplugins/skill-inject/AGENTS.md 的「生效方式」）。**但改设置值不需要新会话**：`text` 是每次组装都求值的 provider —— 翻这两个子代理开关后，**下一次组装**时子代理是否拿到技能正文 / 自定义正文就变了（不必重启 dsh、不必新建 agent）。
+- **I7**：开关与正文的键名 / 默认值 / 界的真相只在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent` 五条）；本模块**只读文件、不 import `adg-settings` 包**（profile 里可能只装一半）。守卫：`subplugins/settings/test/settings.test.mjs` 的注入漂移用例。
 
 ## 非功能约束
 

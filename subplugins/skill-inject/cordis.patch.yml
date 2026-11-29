@@ -6,8 +6,9 @@
 # 不写进 preset/agent.cordis.yml 的理由：preset composition 里的 scoped section 会经
 # composeFrom 一并落到子代理（agent-preset-registry 的 join 把子代理 scope 直接绑到
 # generation scope，scope 链深度区分不了调度者与子代理），所以它必须在全局层、由插件自己
-# 判定目标。子代理**拿不拿得到正文**由内容层闸门决定（设置键 `skillInjectSubagent`，
-# 默认关 ＝ 只注入调度者，见 design.md 的「注入判据（两层闸门）」）。
+# 判定目标。子代理**拿不拿得到正文**由内容层闸门决定（设置键 `skillInjectSkillsSubagent` /
+# `skillInjectTextSubagent` 分别管技能正文与自定义正文，默认都关 ＝ 只注入调度者，见 design.md
+# 的「注入判据（两层闸门）」）。
 #
 # 行 `id` 必须等于 index.mjs 的 `export const name`；`name` 是包名（无版本）。
 - insert:
