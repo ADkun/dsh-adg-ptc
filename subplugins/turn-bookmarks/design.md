@@ -2,7 +2,7 @@
 title: turn-bookmarks 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-10
+last_reviewed: 2026-11-30
 ---
 
 # design.md — turn-bookmarks 设计与不变量
@@ -60,7 +60,7 @@ last_reviewed: 2026-11-10
 DSH 官方设置（左下「更多 / 账号菜单」→「设置」弹出的 modal）左侧导航由 `settings.section` 账本投影而来。本插件往这个账本注册**一项**，得到一处「书签管理」入口 + 一个独立页面；**不新增任何配置项、不改 `subplugins/settings`**。
 
 - **入口**：`ctx.slots.inject('settings.section', …)` 注册 `{name:'settings.section', id:SECTION_ID, order:100, locale:NS, label:()=>t('nav'), inject:()=>({t, sessions: ctx.get('sessions'), workspaces: ctx.get('workspaces'), openSession: id => ctx.get('uiWorkspace')?.openSession(id)})}`，`SECTION_ID='turn-bookmarks'`、`t('nav')` 中文「书签管理」。section 的 owner props 只给 `{close}`，与 `inject` face 相互独立。再 `ctx.slots.inject('settings.section.icon', …)` 注册同 id 的图标（内联书签 SVG，`active` 时填 `PINK`）；不注册则用默认齿轮。
-- **页面**（`BookmarkManagerPage`，渲染在设置内容列）：只读 `GET /api/adg-turn-bookmarks` 聚合（见 §3），**不碰其它插件、不读别的 DOM**。顶部工具栏 [刷新][维护][编辑] 与两个 tab「活跃 / 已归档」（按 `record.status` 分页，已归档会话归「已归档」页）。每个有书签的会话一张卡，显示 **所属工作区** + **会话标题** + 短 id + 更新时间；轮次 chip 显示收藏的轮次。**删除是「一个全局编辑按钮」**：默认只读（chip 不可点、无清空按钮），点工具栏「编辑」统一切换全页可删（所有卡 chip 变可点删、「清空」出现），再点「完成」退出——不再每卡一个编辑按钮，防误触。**点会话标题**（非编辑态、该会话在 `sessions.list` 里、且 `status==='active'`）→ `ctx.uiWorkspace.openSession(sessionId)` 跳到该会话、再 `props.close()` 关设置弹窗；已归档或不在列表则标题降级为不可点静态文本并带「已归档」徽标。**「维护」**一键清理：对 `status==='deleted'` 的会话逐条 `DELETE` sidecar 再回读；`counts.deleted>0` 时顶部显示提示条。加载 / 错误（可重试）/ 空态齐备；**首屏秒开**：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏），工作区/标题映射用 `useMemo` 预算，订阅 `sessions.list` / `workspaces.list` 增量更新。删到空时卡片自动消失。
+- **页面**（`BookmarkManagerPage`，渲染在设置内容列）：只读 `GET /api/adg-turn-bookmarks` 聚合（见 §3），**不碰其它插件、不读别的 DOM**。顶部工具栏 [刷新][维护][折叠全部/展开全部][编辑] 与两个 tab「活跃 / 已归档」（按 `record.status` 分页，已归档会话归「已归档」页）。页内按**工作区稳定键**（`workspaceId` 优先、其次归一化路径）分组，**显示名只作组名**——同名工作区不串组、同一工作区不被拆组；找不到工作区的会话统一归入「未分组工作区」，不再用短 id 造伪工作区名；组顺序按记录首次出现。卡片不再显示工作区，只留 **会话标题** + 短 id + 更新时间；轮次 chip 显示收藏的轮次。组名是带 `aria-expanded` / `aria-controls` 的按钮，点它折叠/展开该组（组体留在 DOM，用 `hidden` 隐藏）；工具栏的折叠按钮是同一按钮的两种文案——全部折叠时显示「展开全部」、否则「折叠全部」，且只增删**当前 tab** 的折叠键。折叠键是 `tab + ':' + 分组键`，切页互不串扰；折叠偏好存模块级变量（不进 settings schema），关掉设置重开仍保留，从不写后端。**删除是「一个全局编辑按钮」**：默认只读（chip 不可点、无清空按钮），点工具栏「编辑」统一切换全页可删（所有卡 chip 变可点删、「清空」出现），再点「完成」退出——不再每卡一个编辑按钮，防误触。**点会话标题**（非编辑态、该会话在 `sessions.list` 里、且 `status==='active'`）→ `ctx.uiWorkspace.openSession(sessionId)` 跳到该会话、再 `props.close()` 关设置弹窗；已归档或不在列表则标题降级为不可点静态文本并带「已归档」徽标。**「维护」**一键清理：对 `status==='deleted'` 的会话逐条 `DELETE` sidecar 再回读；`counts.deleted>0` 时顶部显示提示条。加载 / 错误（可重试）/ 空态齐备；**首屏秒开**：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏），工作区/标题映射与分组用 `useMemo` 预算，折叠态只是本地 `Set`（组件 state + 模块级回写，不触发任何后端写入），订阅 `sessions.list` / `workspaces.list` 增量更新。删到空时卡片与空组自动消失。
 - **样式**：一律用 `.atb_mgr_` 前缀的类（用 dsw 主题变量），与上色用的 `.atb_star` / `[data-adg-tb]` 互不相干。
 
 ## 5. 不变量
@@ -78,9 +78,9 @@ DSH 官方设置（左下「更多 / 账号菜单」→「设置」弹出的 mod
 - **I11** 收藏只有一个写入口 `toggle(turn)`（星标单击、轨道右键共用）；轨道 `click` 不监听、不 `preventDefault`，左键跳转保持 dsh 原生行为与原速。
 - **I12** 布局修正只走加性 CSS 覆盖：`[data-turn-tail]` 补 `position:relative` 并显式重申 dsh 默认的 `column / stretch / gap:16`；**绝对定位必须门控在 `[data-actions-reveal]`（操作栏存在）之内**，星标才绝对定位、末子项才 `margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))`——因为 `closing === null` 的轮次没有操作栏，不门控会让星标浮到正文/卡片上、或把卡片右移（见 `dsh-client-ui-chat/lib/client.js` 的 `closing === null` 支路）。**不得把 `flex-direction` 改成 `row`**（该槽被交付卡/计划卡/定时卡共用，改 row 会挤坏它们），也不插入、不移动、不包裹 dsh 的任何 DOM 节点。
 - **I13** 书签管理页只经 `settings.section` / `settings.section.icon` 注册一处入口，数据只走既有 `GET /` 聚合路由与 `PUT`/`DELETE` 会话路由；**不新增配置项、不写进 `subplugins/settings` 的 schema、不 import 其它插件**（settings 的 R3：键名真相只在它自己的 `lib/schema.mjs`）。
-- **I14** 书签管理页的**标题取客户端会话目录**（`ctx.sessions.list` 的 `SessionSummary.displayTitle`，缺失才退回工作区名/项目名/短 id）；**卡片必须显示所属工作区**（`ctx.workspaces` 的 `WorkspaceView.title`，按会话 id 反查；缺失退回 `cwd` 末段 / slug / 短 id）；**点标题跳转只经** `ctx.uiWorkspace.openSession(sessionId)` 再 `props.close()`，且只在 `status==='active'` 且有 summary 时跳、已归档卡不可跳；**删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮**（防误触、省占位）；不新增路由、不改 `index.mjs` 的既有 PUT/DELETE、不读别的插件 DOM。
+- **I14** 书签管理页的**标题取客户端会话目录**（`ctx.sessions.list` 的 `SessionSummary.displayTitle`，缺失才退回工作区名/项目名/短 id）；**工作区只作分组头、卡片不得重复显示**（分组键取 `ctx.workspaces` 的 `workspaceId` / 归一化路径，显示名取 `WorkspaceView.title`；反查不到统一归「未分组工作区」，不再按短 id 造伪组）；**点标题跳转只经** `ctx.uiWorkspace.openSession(sessionId)` 再 `props.close()`，且只在 `status==='active'` 且有 summary 时跳、已归档卡不可跳；**删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮**（防误触、省占位）；不新增路由、不改 `index.mjs` 的既有 PUT/DELETE、不读别的插件 DOM。
 - **I15** 书签管理页的「活跃 / 已归档 / 已删除」三态**只以磁盘真值为准**（会话日志文件在 = 活跃/已归档，按归档集二分；日志文件不在 = 已删除），**不调 `sessionPersistence.list()`**（全库 header 扫描，进页面会卡，已从 `GET /` 移除）；「维护」只逐条 `DELETE` `status==='deleted'` 的 sidecar，绝不删活跃/已归档的书签。
-- **I16** 书签管理页首屏必须秒开：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏）；工作区/标题映射用 `useMemo` 预算，不每次渲染重算；订阅 `ctx.sessions.list` 与 `ctx.workspaces.list` 增量更新，不轮询。
+- **I16** 书签管理页首屏必须秒开：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏）；工作区/标题映射与分组用 `useMemo` 预算，不每次渲染重算；订阅 `ctx.sessions.list` 与 `ctx.workspaces.list` 增量更新，不轮询。折叠/展开只改本地组键 `Set`（组件 state + 模块级回写，跨设置弹窗重开保留），不重拉后端、不写 sidecar；折叠键是 `tab + ':' + 工作区键`，一键只动当前页、不串另一页；「折叠全部/展开全部」是同一按钮按 `allCollapsed` 切换文案与动作。组被删空后其键不立即清除——折叠是「对该工作区的偏好」，同名组再出现时沿用上次选择。
 
 ## 6. 失败模式与降级
 

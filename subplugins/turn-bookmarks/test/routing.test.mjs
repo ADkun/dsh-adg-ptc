@@ -215,11 +215,11 @@ test('书签管理页：client.js 注册 settings.section 入口，id 固定且�
   assert.equal(source.includes('.atb_mgr{'), true, '书签管理页样式前缀 atb_mgr');
 });
 
-test('书签管理页：标题取会话标题、点标题跳转并关设置、全局单一编辑态、显示工作区', () => {
+test('书签管理页：标题取会话标题、点标题跳转并关设置、全局单一编辑态、按工作区分组', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  // 标题来自客户端会话目录（displayTitle），要用 sessions 服务；工作区要用 workspaces 服务
+  // 标题来自客户端会话目录（displayTitle），要用 sessions 服务；工作区要用 workspaces 服务反查分组名
   assert.equal(source.includes("'sessions'"), true, 'inject 要带上 sessions 服务以取会话标题');
-  assert.equal(source.includes("'workspaces'"), true, 'inject 要带上 workspaces 服务以显示工作区');
+  assert.equal(source.includes("'workspaces'"), true, 'inject 要带上 workspaces 服务以按工作区分组');
   assert.equal(source.includes("'uiWorkspace'"), true, 'inject 要带上 uiWorkspace 以跳转');
   assert.equal(source.includes('displayTitle'), true, '标题取 SessionSummary.displayTitle');
   assert.equal(source.includes('openSession'), true, '跳转走 ctx.uiWorkspace.openSession');
@@ -229,12 +229,39 @@ test('书签管理页：标题取会话标题、点标题跳转并关设置、�
   assert.equal(/setEditing\b/.test(source), true, '编辑态改用全局布尔 editing');
   assert.equal(source.includes('atb_mgr_chipstatic'), true, '非编辑态渲染只读 chip（无 ×）');
   assert.equal(source.includes('atb_mgr_jump'), true, '标题在可跳转时渲染为按钮');
-  // 活跃/已归档分页 + 维护按钮 + 工作区展示
+  // 活跃/已归档分页 + 维护按钮 + 工作区提升为分组头（卡片上不再显示）
   assert.equal(source.includes('atb_mgr_tabs'), true, '要有活跃/已归档分页');
   assert.equal(source.includes('maintain'), true, '要有维护按钮（清理已删除会话的书签）');
-  assert.equal(source.includes('atb_mgr_ws'), true, '卡片要显示工作区');
+  assert.equal(source.includes('groupByWorkspace'), true, '工作区要从卡片提取为分组');
+  assert.equal(source.includes("className: 'atb_mgr_ws'"), false, '卡片上不得再显示工作区');
   // 文案键 zh/en 各一份
   for (const key of ['edit:', 'done:', 'open:', 'tabActive:', 'tabArchived:', 'maintain:', 'workspace:', 'deletedNotice:', 'archivedBadge:']) {
+    const count = source.split(key).length - 1;
+    assert.equal(count >= 2, true, '文案键 ' + key + ' 需要 zh 与 en 各一份，实际 ' + count);
+  }
+});
+
+test('书签管理页：按稳定键分组、组可折叠/展开、一键折叠不跨页', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes('setStateCollapsed'), true, '要有分组折叠状态');
+  assert.equal(source.includes('function workspaceKey'), true, '分组键来自工作区 id/路径，不用显示名');
+  assert.equal(source.includes('function groupByWorkspace(records, infoOf)'), true, '按 key 聚合、label 只作显示');
+  assert.equal(source.includes("key: 'unknown', label: t('ungrouped')"), true, '找不到工作区时统一归入未分组，不造伪工作区名');
+  assert.equal(source.includes("const groupKeyOf = group => tab + ':' + group.key"), true, '折叠键带 tab 前缀，切页不串');
+  assert.equal(source.includes('function toggleGroup(key)'), true, '点组名切换该组折叠/展开');
+  const toggleBody = source.match(/function toggleGroup\(key\) \{([\s\S]*?)\n      \}/);
+  assert.equal(toggleBody !== null, true, '要能定位 toggleGroup 函数体');
+  assert.equal(/fetch\(/.test(toggleBody[1]), false, '折叠只改本地状态，不得触发后端写入');
+  assert.equal(source.includes("'aria-expanded'"), true, '组头要暴露展开态给无障碍树');
+  assert.equal(source.includes("'aria-controls'"), true, '组头要指向被控制的组体');
+  assert.equal(source.includes("'data-collapsed'"), true, '组容器要带折叠态');
+  assert.equal(source.includes('hidden: isCollapsed'), true, '折叠时隐藏组体但保留 DOM 供 a11y 关联');
+  assert.equal(source.includes('.atb_mgr_groupbody[hidden]{display:none}'), true, 'hidden 要压过 groupbody 的 display:flex');
+  assert.equal(source.includes('allCollapsed'), true, '一键按钮按「是否全折叠」切换文案');
+  assert.equal(source.includes('next.delete(key)'), true, '一键展开只删当前页的键');
+  assert.equal(source.includes('next.add(key)'), true, '一键折叠只加当前页的键');
+  assert.equal(source.includes('collapsedGroups'), true, '折叠偏好跨设置弹窗重开保留（模块级内存，不进 schema）');
+  for (const key of ['collapseAll:', 'expandAll:', 'sessions:', 'ungrouped:']) {
     const count = source.split(key).length - 1;
     assert.equal(count >= 2, true, '文案键 ' + key + ' 需要 zh 与 en 各一份，实际 ' + count);
   }

@@ -2,7 +2,7 @@
 title: turn-bookmarks 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-10
+last_reviewed: 2026-11-30
 ---
 
 # testing-guide.md — turn-bookmarks 验证
@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 23 / pass 23 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 24 / pass 24 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -43,7 +43,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | GET 聚合：列出有书签的会话，跳过空书签与无 sidecar | 前缀根空路径 GET 返回 `{ok,sessions,counts}`；只列有 sidecar 且 turns 非空的会话，字段 sessionId/project/updatedAt/turns/status 齐全，counts 三态合计正确 |
 | GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态 | R15：造 sidecar+写 `session.v4.jsonl.zstd`=active；无日志=deleted；`ctx.get('workspaceRegistry')` 返回 `archivedSessionIds:['session-archived']`→archived；断言 `status` 与 `counts {active:1,archived:1,deleted:1}` |
 | 书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `settings.section` 与 `settings.section.icon`、样式前缀 `.atb_mgr` |
-| 书签管理页：全局单一编辑态、显示工作区 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`atb_mgr_ws`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 书签管理页：标题取会话标题、跳转并关设置、全局单一编辑态、按工作区分组 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 书签管理页：按稳定键分组、折叠/展开、一键不跨页 | R16：源码有 `workspaceKey` / `groupByWorkspace(records, infoOf)` / `setStateCollapsed` / `toggleGroup(key)` / `aria-controls` / `hidden: isCollapsed` / `allCollapsed`，折叠键带 `tab:` 前缀、toggleGroup 函数体内无 fetch、折叠偏好模块级回写；DICT `collapseAll:` / `expandAll:` / `sessions:` / `ungrouped:` zh+en 各≥2 |
 | 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
 | 同源栅栏 | 跨站来源 403、回环同源放行 |
 | connection 服务在场时以它的判定为准 | R9：401 直接生效，绕过本地栅栏 |
@@ -81,4 +82,4 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **未观测**：刷新页面 / 重启 dsh 后收藏是否还在；量法：收藏后刷新页面，看星标是否仍为实心、轨道是否仍为粉色（读的是 sidecar）。
 - **未观测**：悬停刻度弹出的问题预览（dsh 自带）是否不受影响；量法：鼠标悬停任一**未收藏**与**已收藏**的刻度，确认气泡仍正常出现、文字颜色未被粉色污染。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
-- **未观测**：设置弹窗「更多 / 账号菜单」→「设置」里是否出现「书签管理」入口、点开后能否列出跨会话书签、**每张卡是否显示所属工作区与会话标题**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题是否跳到该会话并关掉设置弹窗；量法：重启 dsh → 左下「更多 / 账号菜单」→「设置」→ 左侧导航点「书签管理」→ 看到每张卡（工作区 + 会话标题 + 短 id + 更新时间 + 轮次 chip）→ 切「已归档」页确认归档会话在那儿、且不可点跳；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题确认跳到该会话且设置弹窗关闭。
+- **未观测**：设置弹窗「更多 / 账号菜单」→「设置」里是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题是否跳到该会话并关掉设置弹窗；量法：重启 dsh → 左下「更多 / 账号菜单」→「设置」→ 左侧导航点「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 关掉设置重开，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题确认跳到该会话且设置弹窗关闭。

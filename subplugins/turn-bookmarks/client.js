@@ -9,7 +9,8 @@
  *      并在正文里那一轮的提问行左侧加一道粉色标记。轨道条本身就是按钮，点击即原生跳转
  *      （已加载的直接滚过去，未加载的由 dsh 自己翻页）—— 本插件不另造跳转。
  *   3. 官方设置（左下「更多 / 账号菜单」→「设置」）里一个独立的「书签管理」页：跨会话列出书签，
- *      按「活跃 / 已归档」分页，显示工作区与会话标题，可跳转、可统一编辑删除、并可一键维护清理已删会话。
+ *      按「活跃 / 已归档」分页，再按工作区分组（组名可折叠/展开、工具栏一键折叠全部），卡上只显示会话标题，
+ *      可跳转、可统一编辑删除、并可一键维护清理已删会话。
  *
  * 为什么上色要靠 DOM 属性而不是改 dsh 的组件：TurnNavigator 由 ChatView 直接渲染、不经过任何
  * slot，第三方无法往里插元素。所以只在它已有的 <button data-index> 上加一个 data-adg-tb 属性，
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'adg.turnBookmarks';
     const ROUTE = '/api/adg-turn-bookmarks';
-    // sessions / workspaces / uiWorkspace：书签管理页靠它们取会话标题、显示所属工作区、并点开某个会话。
+    // sessions / workspaces / uiWorkspace：书签管理页靠它们取会话标题、按工作区分组、并点开某个会话。
     const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'];
     /** 重点色：用户点名要的粉色。 */
     const PINK = '#ff5c9d';
@@ -41,7 +42,7 @@ window.__ModuleLoader__.load({
         remove: '取消收藏这一轮',
         nav: '书签管理',
         title: '书签管理',
-        sub: '跨会话查看并清理你收藏过的轮次。卡片标出所属工作区；点会话标题可直接跳过去；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
+        sub: '跨会话查看并清理你收藏过的轮次。书签按工作区分组，点组名折叠/展开；点会话标题可直接跳过去；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
         loading: '正在加载…',
         emptyActive: '还没有活跃书签。在任意一轮末尾点一下星标即可收藏。',
         emptyArchived: '没有已归档会话的书签。',
@@ -59,6 +60,10 @@ window.__ModuleLoader__.load({
         tabActive: '活跃',
         tabArchived: '已归档',
         workspace: '工作区',
+        collapseAll: '折叠全部分组',
+        expandAll: '展开全部分组',
+        sessions: '%d 个会话',
+        ungrouped: '未分组工作区',
         archivedBadge: '已归档',
         maintain: '维护',
         maintaining: '维护中…',
@@ -71,7 +76,7 @@ window.__ModuleLoader__.load({
         remove: 'Remove this bookmark',
         nav: 'Bookmarks',
         title: 'Bookmarks',
-        sub: 'Review and clean up your bookmarked turns across sessions. Each card shows its workspace; click a title to open it; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
+        sub: 'Review and clean up your bookmarked turns across sessions. Bookmarks are grouped by workspace — click a group name to fold or unfold it; click a title to open it; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
         loading: 'Loading…',
         emptyActive: 'No active bookmarks yet. Click the star at the end of any turn to bookmark it.',
         emptyArchived: 'No bookmarks from archived sessions.',
@@ -89,6 +94,10 @@ window.__ModuleLoader__.load({
         tabActive: 'Active',
         tabArchived: 'Archived',
         workspace: 'Workspace',
+        collapseAll: 'Collapse all',
+        expandAll: 'Expand all',
+        sessions: '%d sessions',
+        ungrouped: 'Unassigned workspace',
         archivedBadge: 'Archived',
         maintain: 'Clean up',
         maintaining: 'Cleaning…',
@@ -133,9 +142,16 @@ window.__ModuleLoader__.load({
       '.atb_mgr_notice{display:flex;align-items:center;gap:10px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary);background:rgba(255,92,157,.08);border:1px solid rgba(255,92,157,.3);border-radius:var(--dsw-radius-md,10px);padding:10px 12px}',
       '.atb_mgr_notice_txt{flex:1 1 auto;min-width:0}',
       '.atb_mgr_badge{flex:none;font-size:10.5px;line-height:1;padding:3px 7px;border-radius:999px;color:' + PINK + ';border:1px solid #ff5c9d55}',
-      '.atb_mgr_ws{display:flex;align-items:center;gap:6px;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary);min-width:0}',
-      '.atb_mgr_wsico{flex:none;opacity:.8}',
-      '.atb_mgr_wsname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_groups{display:flex;flex-direction:column;gap:12px}',
+      '.atb_mgr_group{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px)}',
+      '.atb_mgr_grouphead{display:flex;align-items:center;gap:8px;appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:13px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);text-align:start;cursor:pointer;min-width:0}',
+      '.atb_mgr_grouphead:hover .atb_mgr_groupname{text-decoration:underline}',
+      '.atb_mgr_grouphead:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:4px}',
+      '.atb_mgr_groupchev{flex:none;width:12px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1}',
+      '.atb_mgr_groupname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_groupmeta{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11.5px;font-weight:400}',
+      '.atb_mgr_groupbody{display:flex;flex-direction:column;gap:10px;padding-left:10px}',
+      '.atb_mgr_groupbody[hidden]{display:none}',
       '.atb_mgr_meta{font-size:11px;color:var(--dsw-alias-label-tertiary);font-family:var(--dsw-font-mono,ui-monospace,monospace)}',
       '.atb_mgr_chips{display:flex;flex-wrap:wrap;gap:6px}',
       '.atb_mgr_chip{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
@@ -165,6 +181,8 @@ window.__ModuleLoader__.load({
     const sessions = new Map();
     /** 书签管理页聚合缓存（stale-while-revalidate）：进页面先秒开上次结果，再后台刷新到最新。 */
     let aggregateCache = null; // { sessions }
+    /** 分组折叠偏好（模块级，不进 settings schema）：关掉设置弹窗再开仍保留；只在本机内存，不写后端。 */
+    let collapsedGroups = new Set();
 
     function slotOf(sessionId) {
       let slot = sessions.get(sessionId);
@@ -495,6 +513,24 @@ window.__ModuleLoader__.load({
       return counts;
     }
 
+    /**
+     * 按工作区分组：用稳定 key 聚合，label 只作显示——同名工作区不串组、同一工作区不被拆组。
+     * 组顺序按记录首次出现（宿主已按 updatedAt 降序）。
+     */
+    function groupByWorkspace(records, infoOf) {
+      const groups = new Map();
+      for (const record of records) {
+        const info = infoOf(record);
+        let group = groups.get(info.key);
+        if (group === undefined) {
+          group = { key: info.key, label: info.label, records: [] };
+          groups.set(info.key, group);
+        }
+        group.records.push(record);
+      }
+      return Array.from(groups.values());
+    }
+
     /** cwd 的最后一段（同时认 / 与 \ 分隔），用字符码判分隔符以免引入转义噪音。 */
     function baseName(value) {
       let start = 0;
@@ -546,11 +582,18 @@ window.__ModuleLoader__.load({
       return shortId(String(workspace && workspace.workspaceId ? workspace.workspaceId : ''));
     }
 
+    /** 分组键：工作区 id 优先、其次归一化路径；都没有就返回空串（调用方统一归「未分组工作区」）。 */
+    function workspaceKey(workspace) {
+      if (workspace && typeof workspace.workspaceId === 'string' && workspace.workspaceId !== '') return 'id:' + workspace.workspaceId;
+      if (workspace && typeof workspace.path === 'string' && workspace.path !== '') return 'path:' + normalizePath(workspace.path);
+      return '';
+    }
+
     /**
-     * 书签管理页：读聚合路由，按会话分「活跃 / 已归档」两页列出书签。
-     * 卡片显示工作区 + 会话标题（sessions.list 的 displayTitle）；点标题跳到该会话并关掉设置；
-     * 工具栏一个「编辑」按钮统一切换全页可删态（防误触）；「维护」把已删除会话的书签清掉。
-     * 加载优化：模块级 aggregateCache 先秒开上次结果、再后台刷新；会话/工作区映射用 useMemo 缓存。
+     * 书签管理页：读聚合路由，按会话分「活跃 / 已归档」两页列出书签，页内再按工作区分组。
+     * 工作区只作分组头（可折叠/展开，工具栏一键折叠全部），卡上只留会话标题（displayTitle）；
+     * 点标题跳到该会话并关掉设置；工具栏一个「编辑」按钮统一切换全页可删态（防误触）；「维护」清掉已删会话的书签。
+     * 加载优化：模块级 aggregateCache 先秒开上次结果、再后台刷新；会话/工作区映射与分组用 useMemo 缓存。
      */
     function BookmarkManagerPage(props) {
       const t = props.t;
@@ -565,6 +608,7 @@ window.__ModuleLoader__.load({
       }));
       const [tab, setTab] = useState('active');
       const [editing, setEditing] = useState(false);
+      const [collapsed, setStateCollapsed] = useState(() => new Set(collapsedGroups));
       const [armed, setArmed] = useState(null);
       const [maintaining, setMaintaining] = useState(false);
       const [listState, setListState] = useState(() =>
@@ -577,6 +621,11 @@ window.__ModuleLoader__.load({
           ? workspacesStore.list.getSnapshot()
           : null,
       );
+
+      // 折叠偏好只在本地内存里回写：关掉设置重开仍保留，但从不写后端、不进 settings schema。
+      useEffect(() => {
+        collapsedGroups = collapsed;
+      }, [collapsed]);
 
       // 会话目录（标题）订阅。
       useEffect(() => {
@@ -592,7 +641,7 @@ window.__ModuleLoader__.load({
         return sessionsStore.list.subscribe(read);
       }, [sessionsStore]);
 
-      // 工作区目录（卡片上显示所属工作区）订阅。
+      // 工作区目录（书签按工作区分组）订阅。
       useEffect(() => {
         if (!workspacesStore || !workspacesStore.list || typeof workspacesStore.list.subscribe !== 'function') return undefined;
         const read = () => {
@@ -637,9 +686,11 @@ window.__ModuleLoader__.load({
         const items = wsState && Array.isArray(wsState.items) ? wsState.items : [];
         for (const workspace of items) {
           const label = workspaceLabel(workspace);
-          if (workspace.path) byPath.set(normalizePath(workspace.path), label);
+          const key = workspaceKey(workspace) || 'path:' + normalizePath(workspace.path || label);
+          const value = { key, label };
+          if (workspace.path) byPath.set(normalizePath(workspace.path), value);
           for (const sessionId of workspace.sessionIds || []) {
-            for (const candidate of idCandidates(String(sessionId))) bySession.set(candidate, label);
+            for (const candidate of idCandidates(String(sessionId))) bySession.set(candidate, value);
           }
         }
         return { bySession, byPath };
@@ -738,6 +789,15 @@ window.__ModuleLoader__.load({
         setEditing(current => !current);
       }
 
+      function toggleGroup(key) {
+        setStateCollapsed(current => {
+          const next = new Set(current);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          return next;
+        });
+      }
+
       function jumpTo(record, summary) {
         if (record.status !== 'active' || summary === undefined) return;
         try {
@@ -756,23 +816,32 @@ window.__ModuleLoader__.load({
 
       function workspaceOf(record, summary) {
         for (const candidate of idCandidates(record.sessionId)) {
-          const label = workspaceIndex.bySession.get(candidate);
-          if (label !== undefined) return label;
+          const found = workspaceIndex.bySession.get(candidate);
+          if (found !== undefined) return found;
         }
         if (summary && typeof summary.cwd === 'string' && summary.cwd !== '') {
-          const matched = workspaceIndex.byPath.get(normalizePath(summary.cwd));
+          const path = normalizePath(summary.cwd);
+          const matched = workspaceIndex.byPath.get(path);
           if (matched !== undefined) return matched;
           const last = baseName(summary.cwd);
-          if (last !== '') return last;
+          if (last !== '') return { key: 'path:' + path, label: last };
         }
-        if (typeof record.project === 'string' && record.project !== '') return record.project;
-        return shortId(record.sessionId);
+        if (typeof record.project === 'string' && record.project !== '') {
+          return { key: 'project:' + record.project, label: record.project };
+        }
+        return { key: 'unknown', label: t('ungrouped') };
       }
 
       const counts = deriveCounts(state.sessions);
-      const activeRecords = state.sessions.filter(record => record.status === 'active');
-      const archivedRecords = state.sessions.filter(record => record.status === 'archived');
-      const currentRecords = tab === 'archived' ? archivedRecords : activeRecords;
+      const groups = useMemo(() => {
+        const records = tab === 'archived'
+          ? state.sessions.filter(record => record.status === 'archived')
+          : state.sessions.filter(record => record.status === 'active');
+        return groupByWorkspace(records, record => workspaceOf(record, findSummary(byId, record.sessionId)));
+      }, [state.sessions, tab, byId, workspaceIndex]);
+      // 折叠键带 tab 前缀：切页不串、一键只动当前页，另一页的折叠偏好保留。
+      const groupKeyOf = group => tab + ':' + group.key;
+      const allCollapsed = groups.length > 0 && groups.every(group => collapsed.has(groupKeyOf(group)));
 
       const children = [
         h('div', { key: 'head', className: 'atb_mgr_head' },
@@ -793,6 +862,20 @@ window.__ModuleLoader__.load({
             title: counts.deleted === 0 ? t('cleanNone') : t('maintain'),
             onClick: maintain,
           }, maintaining ? t('maintaining') : t('maintain')),
+          h('button', {
+            type: 'button',
+            className: 'atb_mgr_btn',
+            disabled: groups.length === 0,
+            onClick: () => setStateCollapsed(current => {
+              const next = new Set(current);
+              for (const group of groups) {
+                const key = groupKeyOf(group);
+                if (allCollapsed) next.delete(key);
+                else next.add(key);
+              }
+              return next;
+            }),
+          }, allCollapsed ? t('expandAll') : t('collapseAll')),
           h('button', {
             type: 'button',
             className: 'atb_mgr_btn atb_mgr_spacer',
@@ -844,71 +927,95 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'atb_mgr_btn', onClick: () => setReloadKey(key => key + 1) }, t('retry')),
           ),
         );
-      } else if (currentRecords.length === 0) {
+      } else if (groups.length === 0) {
         children.push(h('div', { key: 'empty', className: 'atb_mgr_state' }, tab === 'archived' ? t('emptyArchived') : t('emptyActive')));
       } else {
-        for (const record of currentRecords) {
-          const summary = findSummary(byId, record.sessionId);
-          const openable = record.status === 'active' && summary !== undefined;
-          const titleText = titleOf(record, summary);
-          const workspaceText = workspaceOf(record, summary);
-          const titleNode = openable
-            ? h('button', {
-                type: 'button',
-                className: 'atb_mgr_jump',
-                title: t('open'),
-                'aria-label': t('open') + '：' + titleText,
-                onClick: () => jumpTo(record, summary),
+        children.push(
+          h('div', { key: 'groups', className: 'atb_mgr_groups' },
+            groups.map((group, groupIndex) => {
+              const groupKey = groupKeyOf(group);
+              const bodyId = 'atb_mgr_g_' + String(groupIndex);
+              const isCollapsed = collapsed.has(groupKey);
+              const bookmarkCount = group.records.reduce((total, record) => total + record.turns.length, 0);
+              return h('section', {
+                key: group.key,
+                className: 'atb_mgr_group',
+                'data-collapsed': isCollapsed ? '1' : '0',
               },
-                titleText,
-                h('span', { className: 'atb_mgr_jumpicon', 'aria-hidden': 'true' }, '↗'),
-              )
-            : h('span', { className: 'atb_mgr_static', title: record.status === 'archived' ? t('archivedBadge') : t('cantOpen') }, titleText);
-
-          children.push(
-            h('div', { key: record.sessionId, className: 'atb_mgr_card', 'data-status': record.status },
-              h('div', { className: 'atb_mgr_cardhead' },
-                titleNode,
-                record.status === 'archived' ? h('span', { className: 'atb_mgr_badge' }, t('archivedBadge')) : null,
-                h('span', { className: 'atb_mgr_meta' }, shortId(record.sessionId)),
-                typeof record.updatedAt === 'number'
-                  ? h('span', { className: 'atb_mgr_meta' }, formatTime(record.updatedAt))
-                  : null,
-              ),
-              h('div', { className: 'atb_mgr_ws', title: t('workspace') + '：' + workspaceText },
-                h('span', { className: 'atb_mgr_wsico', 'aria-hidden': 'true' }, '📁'),
-                h('span', { className: 'atb_mgr_wsname' }, workspaceText),
-              ),
-              h('div', { className: 'atb_mgr_chips' },
-                record.turns.map(turnNo =>
-                  editing
-                    ? h('button', {
-                        key: turnNo,
-                        type: 'button',
-                        className: 'atb_mgr_chip',
-                        title: t('remove'),
-                        onClick: () => removeTurn(record.sessionId, turnNo),
-                      },
-                        turnText(t, turnNo),
-                        h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
-                      )
-                    : h('span', { key: turnNo, className: 'atb_mgr_chipstatic' }, turnText(t, turnNo)),
+                h('button', {
+                  type: 'button',
+                  className: 'atb_mgr_grouphead',
+                  'aria-expanded': !isCollapsed,
+                  'aria-controls': bodyId,
+                  title: t('workspace') + '：' + group.label,
+                  onClick: () => toggleGroup(groupKey),
+                },
+                  h('span', { className: 'atb_mgr_groupchev', 'aria-hidden': 'true' }, isCollapsed ? '▸' : '▾'),
+                  h('span', { className: 'atb_mgr_groupname' }, group.label),
+                  h('span', { className: 'atb_mgr_groupmeta' },
+                    t('sessions').replace('%d', String(group.records.length)) + ' · ' + countText(t, bookmarkCount),
+                  ),
                 ),
-              ),
-              h('div', { className: 'atb_mgr_foot' },
-                h('span', { className: 'atb_mgr_count' }, countText(t, record.turns.length)),
-                editing
-                  ? h('button', {
-                      type: 'button',
-                      className: 'atb_mgr_btn atb_mgr_clear',
-                      'data-armed': armed === record.sessionId ? '1' : '0',
-                      onClick: () => clearSession(record.sessionId),
-                    }, armed === record.sessionId ? t('confirmClear') : t('clear'))
-                  : null,
-              ),
-            ),
-          );
-        }
+                h('div', { className: 'atb_mgr_groupbody', id: bodyId, hidden: isCollapsed },
+                  group.records.map(record => {
+                    const summary = findSummary(byId, record.sessionId);
+                    const openable = record.status === 'active' && summary !== undefined;
+                    const titleText = titleOf(record, summary);
+                    const titleNode = openable
+                      ? h('button', {
+                          type: 'button',
+                          className: 'atb_mgr_jump',
+                          title: t('open'),
+                          'aria-label': t('open') + '：' + titleText,
+                          onClick: () => jumpTo(record, summary),
+                        },
+                          titleText,
+                          h('span', { className: 'atb_mgr_jumpicon', 'aria-hidden': 'true' }, '↗'),
+                        )
+                      : h('span', { className: 'atb_mgr_static', title: record.status === 'archived' ? t('archivedBadge') : t('cantOpen') }, titleText);
+                    return h('div', { key: record.sessionId, className: 'atb_mgr_card', 'data-status': record.status },
+                      h('div', { className: 'atb_mgr_cardhead' },
+                        titleNode,
+                        record.status === 'archived' ? h('span', { className: 'atb_mgr_badge' }, t('archivedBadge')) : null,
+                        h('span', { className: 'atb_mgr_meta' }, shortId(record.sessionId)),
+                        typeof record.updatedAt === 'number'
+                          ? h('span', { className: 'atb_mgr_meta' }, formatTime(record.updatedAt))
+                          : null,
+                      ),
+                      h('div', { className: 'atb_mgr_chips' },
+                        record.turns.map(turnNo =>
+                          editing
+                            ? h('button', {
+                                key: turnNo,
+                                type: 'button',
+                                className: 'atb_mgr_chip',
+                                title: t('remove'),
+                                onClick: () => removeTurn(record.sessionId, turnNo),
+                              },
+                                turnText(t, turnNo),
+                                h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
+                              )
+                            : h('span', { key: turnNo, className: 'atb_mgr_chipstatic' }, turnText(t, turnNo)),
+                        ),
+                      ),
+                      h('div', { className: 'atb_mgr_foot' },
+                        h('span', { className: 'atb_mgr_count' }, countText(t, record.turns.length)),
+                        editing
+                          ? h('button', {
+                              type: 'button',
+                              className: 'atb_mgr_btn atb_mgr_clear',
+                              'data-armed': armed === record.sessionId ? '1' : '0',
+                              onClick: () => clearSession(record.sessionId),
+                            }, armed === record.sessionId ? t('confirmClear') : t('clear'))
+                          : null,
+                      ),
+                    );
+                  }),
+                ),
+              );
+            }),
+          ),
+        );
       }
 
       return h('div', { className: 'atb_mgr' }, children);
