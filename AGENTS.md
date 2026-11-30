@@ -99,7 +99,7 @@ node tools/gen-preset-bundle.mjs
 
 仓库的文件清单、模块职责、"改某块该读哪份"这类导航与检索由 **dk 代码索引**承担：`.dk/map.txt` 一行一个文件，写清 F 职责 / R 关系 / A 契约 / S 约束；`.dkignore` 排除生成物与过程件（当前 `bundle/**`、`_tmp/**`）；索引随代码入库，不加 `.gitignore`。本文件与各模块文档只管真相与判据，不自建 Project Map、文件目录或场景路由（避免与索引双写漂移）。
 
-- **建**：`dk_init` 建 `.dk/` 与 `.dkignore`，并往 `AGENTS.md` 追加受管块。受管清单**只按 `.dkignore` 过滤**（`.gitignore` 不参与，别指望它）；受管块本仓库当前没写（块内别手改，它算进行数预算）。索引已建好、不必重跑；只在要写受管块时再跑一次 `dk_init`。
+- **建**：`dk_init` 建 `.dk/` 与 `.dkignore`，并往 `AGENTS.md` 追加受管块。受管清单**只按 `.dkignore` 过滤**（`.gitignore` 不参与，别指望它）；受管块已写入（块内别手改，它算进行数预算）；索引已建好、不必重跑。
 - **查**：`dk_map`（给任务描述取最相关的几张卡，也可给 `paths` / `dir`）→ `dk_get`（按路径取整卡，顺带校验卡片是否 stale 并给邻居）；还没建卡的文件用 `dk_sweep` 列。**卡是导航不是事实**：要改的文件必须自己读源码。
 - **写**：`dk_put` 一批传完 —— 每项给 `path` 与 F（一句话职责）、R（必须一起考虑的 `code:<路径>`）、A（对外契约）、S（不写就会改错的坑），没有内容就省；不值得建卡的文件（生成物、第三方）传 `skip: true`。源码哈希由工具现算，**不许手填哈希 / 行号 / 字段值**。
 - **判据**：`dk_check` 报「一致」= 受管文件数等于卡数（覆盖率 100%）、无 stale、无 missing、无坏行 / 坏关系 / 重复卡。改完不写回卡，下一轮读到的就是过期卡。
@@ -108,8 +108,8 @@ node tools/gen-preset-bundle.mjs
 - **改完文档的验证**：`node skills/adg-doc-criterion/scripts/check-docs.mjs .` exit 0，且行数在 `adg-doc-criterion` 给的预算内。
 
 <!-- dk:begin -->
-本仓库有代码索引 .dk/map.txt（一行一文件：职责 / 关系 / 契约 / 约束）。
-· 改代码前：先 dk_map {task} 或 dk_get {paths}，不要搜完就动手。
+本仓库有索引 .dk/map.txt（一行一文件：职责 / 关系 / 契约 / 约束）。
+· 找该读的文件：dk_map {task} 按任务查，已知路径就 dk_get {paths}；别搜完才动手。
+· 改某个文件前：先 dk_get 看 R（连带要看的文件）与新鲜度；卡 stale 就先重读源码再改。
 · 改完：dk_put 写回你改过的文件（F、R 必写；A、S 没有就省）。
-· 卡与源码对不上（stale）：先重读源码，再重写卡。
 <!-- dk:end -->
