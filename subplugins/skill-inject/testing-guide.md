@@ -39,8 +39,8 @@ last_reviewed: 2026-11-29
 | M4 | 技能文件更新后正文跟着换 | 改 SKILL.md → 重启 dsh → 新 Adg 会话看注入正文已是新版 | I2 | `[人]` |
 | M5 | 冷恢复：resume 旧 Adg 会话框架仍在 | 重启 dsh → resume 旧 Adg 会话 → 同 M1 检查点（这条同时是 design.md 的未观测项的量法） | design 未观测① | `[人]` |
 | M6 | 设置页改「自定义注入正文」→ 下一轮请求就换正文 | 设置页填一段可辨认的文本 → 保存 → 在同一条会话里发下一条消息，看系统提示词里就是那段文本（前后无标题、无导语）（**不用重启**） | I2 / I6 | `[人]` |
-| M7 | 输入框「注入」chip 关掉 → 框架段消失；再开 → 回来 | 点 chip 看它从「注入 开」变「注入 关」→ 发消息看系统提示词里没有框架段 → 再点回来 | I7 / R11 | `[人]` |
-| M8 | chip 与设置页是同一个值 | chip 点一下 → 刷新页面打开设置页，看「注入框架」开关是否同步；反向再试一次 | I7 / R11 | `[人]` |
+| M7 | 设置页关掉「注入框架」→ 框架段消失；再开 → 回来 | 设置页关掉保存 → 发消息看系统提示词里没有框架段 → 再打开保存 → 发消息看框架段回来 | I7 / R11 | `[人]` |
+| M8 | 输入框下方不再有「注入」chip，包里也不再有浏览器半边 | subplugins/skill-inject 目录下已无那颗 chip 的半边源码文件、package.json 无 `./client` 与 `dsh.client` 键；重启 dsh 打开聊天页，输入框下方看不到「注入」开关 | I7 / R11 | `[机检]` |
 | M9 | 打开「子代理也注入技能」→ **不重启**、下一轮派出的子代理系统提示词里出现技能正文；关掉 → 技能正文消失。同理验「子代理也注入正文」——两个开关各管各的 | 设置页分别打开两个子代理开关并保存 → 在同一条会话里再派子代理，看它系统提示词里对应内容出现/消失（**不用重启**）；技能开关关、正文开关开时，子代理只有自定义正文没有技能正文 | R1 / I6 | `[人]` |
 | M10 | 技能列表编辑：在列表里加 thinking-framework、排到 execution-framework 之前、或删掉一项 → **不重启**、下一轮系统提示词里技能正文的顺序/数量跟着变（列表顺序即注入顺序）；再往设置页填自定义正文 → 正文出现在所有技能正文**之后** | 设置页增删/上移下移列表并保存 → 在同一条会话里发下一条消息，看系统提示词那一段的顺序（**不用重启**）；填自定义正文再发，确认它排在技能之后 | I2 / I6 / I7 | `[人]` |
 
@@ -53,8 +53,8 @@ last_reviewed: 2026-11-29
 - 插件名 ↔ insert 行 id：`subplugins/skill-inject/index.mjs` 的 `export const name` 与 `subplugins/skill-inject/cordis.patch.yml` 的 `- id:` 逐字一致（R8）。
 - 正文无内联副本：`subplugins/skill-inject/index.mjs` 里 grep 不到任何框架句子（R4）—— 判据：文件里不出现「思维规范」等正文词。
 - 设置五键的键名 / 默认值 / 长度上限：`subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `STORE_NAME` 必须与 `subplugins/settings/lib/schema.mjs` 里 `consumer === 'adg-skill-inject'` 的五条登记（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）逐项相等；两处 `listSkills()` 对同一临时技能根列出的名字一致 —— **守卫在 `subplugins/settings/test/settings.test.mjs`**（跨模块漂移用例），所以改任一侧都要跑 `cd subplugins/settings && node --test test`。
-- **未观测**：稳定副本 ↔ profile 副本是否随 `install.*` 全量对齐（硬链接逐文件、新文件要重跑安装 —— notify 侧已实测过同形机制的这一坑）；量法：加一个新文件后跑 `install.ps1`，核对 `<profile>/node_modules/adg-skill-inject/` 里出现该文件。**本次已经踩过一次**：`client.js` 与 `lib/user-settings.mjs` 是后加的，`install.*` 的部署清单必须同步加（现已加）。
+- **未观测**：稳定副本 ↔ profile 副本是否随 `install.*` 全量对齐（硬链接逐文件、新文件要重跑安装 —— notify 侧已实测过同形机制的这一坑）；量法：加一个新文件后跑 `install.ps1`，核对 `<profile>/node_modules/adg-skill-inject/` 里出现该文件。**本次已经踩过一次**：`lib/user-settings.mjs` 是后加的，`install.*` 的部署清单必须同步加（现已加）；原浏览器半边文件后来删除，清单也已同步去掉。
 
 ## 覆盖边界（不许越界宣称）
 
-单元测试证明不了注入真的发生（那是 cordis 运行期行为，归 M1–M5）；M 系列证明不了**每个** Adg 会话都注入（抽样性质）。安装脚本的三格断言只证明包在位，不证明 section 注册成功 —— 后者只能看 M1。**chip 的存在与点击也证明不了注入变化**：M7 必须同时看「chip 状态变了」与「系统提示词里框架段没了」，只看到前者是界面层的自证。
+单元测试证明不了注入真的发生（那是 cordis 运行期行为，归 M1–M5）；M 系列证明不了**每个** Adg 会话都注入（抽样性质）。安装脚本的三格断言只证明包在位，不证明 section 注册成功 —— 后者只能看 M1。**设置页开关的显示也证明不了注入变化**：M7 必须同时看「设置页状态变了」与「系统提示词里框架段没了」，只看到前者是界面层的自证。

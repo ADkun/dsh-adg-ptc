@@ -100,7 +100,7 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - **I11 路由只认 `/settings`**（其余 404）、**方法只认 `GET` / `POST` / `DELETE`**（其余 405）。守卫：「路由表」用例。
 - **I12 `export const name` === `cordis.patch.yml` 的 `id` === 包名。** 行落全局层，重名注册会拖垮整个 profile。守卫：契约用例 + 仓库根 `node tools/check-preset.mjs`。
 - **I13 客户端 DICT 覆盖登记表里的每一条 `labelKey` / `hintKey`（zh 与 en 各一份），enum 还覆盖每个取值的 `option.<键>.<值>`；`skill` / `skillList` 的选项来自宿主回报的 `field.options`，不进 DICT。** 守卫：文本级计数用例。
-- **I14 设置生效不需要重启。** 保存后第二次 `GET` 就反映真相；`adg-notify` 的下一次调用、`adg-skill-inject` 的下一次系统提示词组装都读到新值 —— 翻两个子代理开关也不例外：下一次组装时子代理是否拿到技能正文 / 自定义正文就变了，不必重建会话；改 `skillInjectSkills` 列表同理 —— 下一轮组装就按新顺序/数量读技能文件。**输入框里那颗「注入」开关**（`subplugins/skill-inject/client.js`）走的是同一个 `POST`，所以它和设置页是同一份真相的两个入口，不存在第二份开关状态。
+- **I14 设置生效不需要重启。** 保存后第二次 `GET` 就反映真相；`adg-notify` 的下一次调用、`adg-skill-inject` 的下一次系统提示词组装都读到新值 —— 翻两个子代理开关也不例外：下一次组装时子代理是否拿到技能正文 / 自定义正文就变了，不必重建会话；改 `skillInjectSkills` 列表同理 —— 下一轮组装就按新顺序/数量读技能文件。
 
 ## 4. 接口
 
@@ -142,7 +142,7 @@ subplugins/skill-inject/lib/user-settings.mjs:
 1. `subplugins/settings/lib/schema.mjs` 的 `FIELDS` 加一条登记（**先问用户**）。
 2. （可选）`subplugins/settings/cordis.patch.yml` 的 `config:` 加上同名默认 —— 只影响"页面还没保存过"时的回退值，**不是**第二份真相。
 3. `subplugins/settings/client.js` 的 DICT 加 `field.<key>.label` 与 `.hint` 的 **zh + en** 各一份（分组名要给 `group.<group>`）。
-4. 消费方接线：读**文件**（照着 `subplugins/notify/lib/user-settings.mjs` 或 `subplugins/skill-inject/lib/user-settings.mjs` 的宽容读法），不要 import 本包。若这一项还要在**别处**有个开关（例如输入框里的 chip），那处开关也只能走同一个 `POST` / `GET`，不许自己存一份状态。
+4. 消费方接线：读**文件**（照着 `subplugins/notify/lib/user-settings.mjs` 或 `subplugins/skill-inject/lib/user-settings.mjs` 的宽容读法），不要 import 本包。若这一项将来要在**别处**再开一个入口，那处也只能走同一个 `POST` / `GET`，不许自己存一份状态。
 5. 跑 `cd subplugins/settings && node --test test`（会连带核漂移）与消费方模块的测试。
 
 宿主与客户端的逻辑**一行都不用改** —— 这就是"框架"的含义。
@@ -155,7 +155,6 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - **为什么消费方读文件而不是 import**：见 I1（profile 可能只装一半）。
 - **为什么 `skillInjectText` 是「追加」而不是「替换」**：`skillInjectSkills` 已经表达"注入哪些技能"，自定义正文回答的是另一个诉求——"在这些技能之外，我还想补一段自己的话"。所以正文**永远追加在技能正文之后**（空串＝不追加，仍是合法值 `allowEmpty`）；要"完全不注入"用总开关 `skillInjectEnabled`，"注入哪些技能"用列表，三者语义不重叠。
 - **为什么「子代理是否也注入」拆成两条登记（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）而不是一条、也不绑进 `skillInjectEnabled`**：三个诉求正交（要不要注入 / 注入给谁 / 技能与自定义正文分别给不给）。技能与正文来源不同，用户可能只想让子代理看到技能正文、不想让它背自定义补充，所以两个开关各管一半；出厂都 `false` ＝ 与这两条键引入前完全一致（只注入调度者）。开关的语义与生效时机在消费方那侧（`adg-skill-inject` 的内容层闸门），本模块只负责把两个布尔暴露出来。
-- **为什么注入开关同时出现在设置页和输入框**：设置页是"我改配置"的入口，输入框 chip 是"这次我想临时关掉"的入口；两者都写同一个键、都走同一条 `POST`，所以不存在"两个开关打架"的第三种状态。
 - **为什么 `notifyPersist` 用布尔而不是毫秒数**：用户要的是"常驻 / 不常驻"这一个决定；毫秒数属于技术细节。关掉常驻时用的是**改成常驻之前的原有默认值** `8000ms`（`AUTO_DISMISS_MS`），不引入新的旋钮。
 - **为什么是侧边栏入口 + main 面板，而不是设置弹窗里的一页**：用户要把它放到左侧边栏「扩展」区（「工作区」之上）。再注册一个 `sidebar.panellist` entry 即可自动进那个折叠组（组的折叠/排序由第三方 `dsh-sidebar-manager` 负责，本模块不碰它）；`order: 20` 让它在官方面板（插件 `0` / 自动化任务 `10`）之后。点入口经 `layout.selectPanel` 切到同名 `main` 面板 —— 侧边栏 entry 的 `id` 与 main 面板的 `key` 都必须是 `'adg-settings'`（`selectPanel` 找不到已注册的同名 main key 会抛错）。
 - **为什么只有一条 `/settings` 子路由**：设置页只需要读/写/清三种动作，方法已经能表达，不需要更多路径。

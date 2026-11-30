@@ -14,7 +14,7 @@ last_reviewed: 2026-11-29
 框架正文的装载走过三代：
 
 1. **persona 指令**（早年 persona 里的【思考框架闸门】段，已随精简退场）：要求调度者开工时自己 `read` —— 依赖模型自觉，实测会漏；且"检查上下文里有没有正文"这件事模型做不对。
-2. **本插件**（现状）：把正文注册成调度者系统提示词的一段 section —— 框架文本**本身就在每次请求的系统提示词里**，不需要模型调任何工具，也就没有"会不会记得调"的问题。正文与开关都做成了用户可配（设置页 + 输入框 chip），因为"用仓库那份"和"我要自己写"是同一个诉求的两种形态。
+2. **本插件**（现状）：把正文注册成调度者系统提示词的一段 section —— 框架文本**本身就在每次请求的系统提示词里**，不需要模型调任何工具，也就没有"会不会记得调"的问题。正文与开关都做成了用户可配（设置页），因为"用仓库那份"和"我要自己写"是同一个诉求的两种形态。
 
 系统提示词不参与 compaction 的会话历史折叠（compaction 只折叠 durable 的会话日志），所以先前"这份技能读进来的正文不许压缩"的要求由机制天然满足，不再需要任何指令。
 
@@ -33,16 +33,14 @@ last_reviewed: 2026-11-29
 
 **order 的选取**：调度 persona 的 prefix 在 `DEPLOYMENT_PERSONA_PREFIX = 0`，plan 政策在 `PLAN_POLICY = 500`。`100` 让框架落在 persona 之后、一切 first-party 指引之前 —— 模型读到的次序是"你是谁 → 按什么方式思考 → 派遣规则"。
 
-### 两个入口、一份真相（开关与正文）
+### 一个入口、一份真相（开关与正文）
 
 ```text
-侧边栏「Adg 设置」 ──┐
-                    ├─ GET/POST /api/adg-settings/settings ──> <profile>/adg-settings.json
-输入框「注入」chip ──┘                                        └─ sectionTextNow() 每次组装重读
+侧边栏「Adg 设置」 ──> GET/POST /api/adg-settings/settings ──> <profile>/adg-settings.json
+                                                             └─ sectionTextNow() 每次组装重读
 ```
 
-- chip 在 `client.js`，注册进 `conversation.input.left`（`id: 'adg-skill-inject-toggle'`、`order: 21` —— 紧跟破限模式那颗 `order: 20`，列表槽按 order 升序排，不重叠）。
-- chip **不存任何本地状态**：挂载时 `GET` 读当前值，点一下 `POST {skillInjectEnabled: !current}`，然后 adopt 服务端回的 `value`。所以它和设置页永远同步（R11）。
+- 开关只有设置页一个入口；本包无浏览器半边，不往聊天输入框注册任何 chip。
 - 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **五条**：`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
 
 ### 注入判据（两层闸门）
@@ -94,5 +92,4 @@ subplugins/skill-inject/（仓库源） --install.* 第 2b-4 步--> ~/.dsh/plugi
 
 - **未观测**：`composedPreset()` 与会话头 `agentPreset` 在**冷恢复**（dsh 重启后 resume Adg 会话）场景是否都能取到 `'adg-ptc'`；量法：重启 dsh → resume 旧 Adg 会话 → 在系统提示词里确认框架正文仍在、且与下拉选中那份技能文件的正文一致（出厂＝执行框架正文首行「### 执行框架 BEGIN」）。双写判定（运行期优先 + 会话头后备）就是对这条未观测的防御。
 - **未观测**：`agent/created` 在 `setup` 阶段触发时 `agent.ctx.systemPrompt` 是否已可注册（契约上 setup 完成先于 `agent/created` 与首次组装，且 dsh-subagent 自己就在同一窗口注册 section —— 依据同形，未在本仓库实测）；量法：装好后看新 Adg 会话系统提示词里有没有框架段，没有则查 dsh 日志里 `agent/created` 的时序。
-- **未观测**：`conversation.input.left` 槽里 `order: 21` 与破限模式那颗 chip（`order: 20`）在真浏览器里的间距 / 换行 / 暗色对比度；量法：重启 dsh 打开聊天页看两颗 chip 是否同行不重叠（窄窗口再试一次），并用 `node -e` 列出该槽各插件注册的 `order` 比对。
-- **未观测**：`POST /api/adg-settings/settings` 在**没装 `adg-settings` 插件**的 profile 上返回 404 时 chip 的最终观感（代码路径：`!response.ok` → `setState({status:'failed'})` → chip `disabled` 且文案走 `ariaLoading`）；量法：在只装本插件的 profile 上重启，看 chip 是否停在禁用态、控制台是否只有一条 404。
+

@@ -9,3 +9,4 @@ bundle/**
 _tmp/**
 
 # dk:proposed
+subplugins/skill-inject/client.js

@@ -81,7 +81,7 @@ node tools/gen-preset-bundle.mjs
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |
 | 通知子插件 | 机检：`cd subplugins/notify && node --test test` | 全绿（零依赖，不弹窗） |
-| 注入插件 | 机检：`cd subplugins/skill-inject && node --test test`（纯函数，零依赖）；改了判据或接线再在**新 Adg 会话**里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M10 核（调度者有框架段且与下拉选中的框架一致 / 子代理默认没有（`skillInjectSkillsSubagent` / `skillInjectTextSubagent` 打开后有，且不需重启）/ 其他 preset 没有 / 设置页改正文或换框架下一轮就换 / 输入框「注入」chip 能关能开且与设置页同值） | 单元测试全绿；M1–M10 与期望一致 |
+| 注入插件 | 机检：`cd subplugins/skill-inject && node --test test`（纯函数，零依赖）；改了判据或接线再在**新 Adg 会话**里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M10 核（调度者有框架段且与下拉选中的框架一致 / 子代理默认没有（`skillInjectSkillsSubagent` / `skillInjectTextSubagent` 打开后有，且不需重启）/ 其他 preset 没有 / 设置页改正文或换框架下一轮就换） | 单元测试全绿；M1–M10 与期望一致 |
 | 委派插件 | 机检：`cd subplugins/delegate && node --test test`（沙箱里加 `--test-isolation=none`）；再在**新会话**里让调度者真用一次 `delegate` | 单元测试全绿；返回的 `tools` / `tools_note` 与子代理实际拿到的工具面一致（点名未知名要被逐条剔除并记进 `tools_note`，点 `run_code` 当场抛错） |
 | PTC 并行提示插件 | 机检：`cd subplugins/ptc-parallel && node --test test`（沙箱里加 `--test-isolation=none`）；改了判据、section 或正文再在**新 PTC 会话**里核对系统提示词出现「## PTC 并行执行（一次 run_code 里多做）」段（子代理那侧也应有） | 单元测试全绿；动态工具清单随各 agent 当前可见的工具变化（清单不写死在正文里） |
 | 轮次书签插件 | 机检：`cd subplugins/turn-bookmarks && node --test test`（沙箱里加 `--test-isolation=none`）；改了选择器或映射再在**重启后的新会话**里按 `subplugins/turn-bookmarks/testing-guide.md` 的「未观测项」逐条核（轨道变粉 / 点击跳转 / 正文粉线 / 星标出现与取消 / 刷新后仍在） | 单元测试全绿；未观测项逐条与期望一致 |

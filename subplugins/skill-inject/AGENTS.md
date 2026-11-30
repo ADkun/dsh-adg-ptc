@@ -3,7 +3,7 @@
 本模块是仓库的**第四枚第一方子插件**：包名 `adg-skill-inject`，在**全局层**注册一段系统提示词 section，把框架**正文**注入 **Adg 调度智能体**的系统提示词 —— 不依赖模型自觉去 `read`（早年 persona 里的【思考框架闸门】段已被证过不可靠、该段也已随精简退场，这正是本模块存在的理由）。注入的**是哪些技能**由设置键 `skillInjectSkills` 从**当前 DSH 可用的技能列表**里选（值为技能目录名组成的**有序数组**，如 `['execution-framework']` / `['thinking-framework','execution-framework']`；设置页列表实时枚举技能根，可增删、可排序、可空），**出厂默认 `['execution-framework']`（执行框架）**。
 装载形状与 `subplugins/notify/` 同一种（稳定副本 + profile 的 `file:` 依赖 + `dsh.profile.bundles`）；它**不注册任何工具**，不占 `KNOWN_TOOLS` 名单。设计细节在 [design.md](design.md)，验证判据在 [testing-guide.md](testing-guide.md)。
 
-**正文与开关都是用户可配的**（两个入口、一份真相）：技能正文取 **`skillInjectSkills` 列表**（技能目录名数组，**默认 `['execution-framework']`**；按数组顺序逐个读 `skills/<技能名>/SKILL.md`，列表从当前 DSH 可用技能里实时枚举，可增删/排序，空列表＝不注入任何技能正文）；也可以在「设置 → Adg 设置」里写自定义正文（`skillInjectText`，**永远追加在技能正文之后**，留空＝不追加）；子代理是否也注入拆成两个开关 —— `skillInjectSkillsSubagent`（子代理是否注入技能正文）与 `skillInjectTextSubagent`（子代理是否注入自定义正文），**默认都关** ＝ 只注入调度者。总开关 `skillInjectEnabled`（要不要注入）在设置页与**聊天输入框左侧那颗「注入」chip**（`client.js`，`conversation.input.left`、`order: 21`）都写同一个键；其余键只在设置页。五个键的登记在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`，本模块只**读**设置文件（`lib/user-settings.mjs`），**不 import `adg-settings` 包**。
+**正文与开关都是用户可配的**（设置页一个入口、一份真相）：技能正文取 **`skillInjectSkills` 列表**（技能目录名数组，**默认 `['execution-framework']`**；按数组顺序逐个读 `skills/<技能名>/SKILL.md`，列表从当前 DSH 可用技能里实时枚举，可增删/排序，空列表＝不注入任何技能正文）；也可以在「设置 → Adg 设置」里写自定义正文（`skillInjectText`，**永远追加在技能正文之后**，留空＝不追加）；子代理是否也注入拆成两个开关 —— `skillInjectSkillsSubagent`（子代理是否注入技能正文）与 `skillInjectTextSubagent`（子代理是否注入自定义正文），**默认都关** ＝ 只注入调度者。总开关 `skillInjectEnabled`（要不要注入）与其余键都只在设置页写入。五个键的登记在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`，本模块只**读**设置文件（`lib/user-settings.mjs`），**不 import `adg-settings` 包**。
 
 ## 命令
 
@@ -32,7 +32,7 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 | R8 | `export const name` 必须等于 `cordis.patch.yml` insert 行的 `id`（`adg-skill-inject`）。 | 同名不匹配 = 插件加载失败或落错行。 | `subplugins/skill-inject/cordis.patch.yml`；`subplugins/skill-inject/index.mjs` |
 | R9 | 禁止写死任何本机绝对路径或用户根。 | 默认路径按 `${DSH_HOME:-~/.dsh}` 逐级拼装（`lib/section.mjs` 的 `skillsRoot()`、`skillPathFor(skill)` 与 `listSkills()`；`DEFAULT_SKILL_PATH` 只是出厂技能那份的便捷别名），由环境变量解析。 | D7 同款口径（同 `subplugins/notify/design.md` 的装载不变量）；[评] 读 `lib/section.mjs` |
 | R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时 pnpm 报 `os error 32` 是**预期**；安装脚本如实报告并继续。 | `install.ps1` / `install.sh` 第 2b-4 / 4c-8 / 4c-9 步 |
-| R11 | **禁止另存一份开关状态**：设置项的真相只有设置文件里那几个键（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；设置页与输入框 chip 都走同一条 `POST /api/adg-settings/settings`）。 | 第二份状态（localStorage / 插件 config / 模块变量）会让两个入口各说各话，且宿主读不到。 | [评] `client.js` 只做 `fetch`，无本地持久化；`index.mjs` 每次组装都重读文件 |
+| R11 | **禁止另存一份开关状态**：设置项的真相只有设置文件里那几个键（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本包的写入口只有设置页的 `POST /api/adg-settings/settings`，本插件只读、不写。 | 第二份状态（localStorage / 插件 config / 模块变量）会让界面与宿主各说各话，且宿主读不到。 | [评] `index.mjs` 每次组装都重读文件；本包已无浏览器半边 |
 
 ## 跨模块路由
 
@@ -40,7 +40,7 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 |---|---|---|
 | 改注入判据 / 降级行为 | [design.md](design.md) 的「核心数据模型」 | [testing-guide.md](testing-guide.md) 的「用例总表」 |
 | 改 SKILL 路径 / section 名 / order | `lib/section.mjs`（唯一事实源） | 本文件 R7 与 `dk_map` 定位 |
-| 改开关、技能列表或自定义正文（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`） | `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（键名 / 默认值 / 界的真相）+ 本模块 `lib/user-settings.mjs`（读法） | `subplugins/settings/design.md` 的「加一项配置的步骤」；输入框 chip 在 `client.js`；两边都要跑 `cd subplugins/settings && node --test test` |
+| 改开关、技能列表或自定义正文（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`） | `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（键名 / 默认值 / 界的真相）+ 本模块 `lib/user-settings.mjs`（读法） | `subplugins/settings/design.md` 的「加一项配置的步骤」；两边都要跑 `cd subplugins/settings && node --test test` |
 | 改装载形状 | `install.ps1` / `install.sh` 的第 2b-4 / 4c-8 / 4c-9 步 | `subplugins/notify/design.md` 的 I8 / I9 / I10 / I11（同一种装法的既有口径） |
 | 改技能正文本身 | 任意技能目录的 `SKILL.md`（如 `skills/thinking-framework/SKILL.md` / `skills/execution-framework/SKILL.md`；与本模块无关 —— 插件每次组装重读；注入哪些由设置键 `skillInjectSkills` 列表定） | 根 `README.md` 的 skills 一节 |
 
@@ -53,9 +53,8 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
 | `subplugins/skill-inject/` 任何文件 | 重装子插件（`install.*` 第 2b-4 / 4c-8 / 4c-9 步）+ **重启 dsh** + 新会话（section 在 agent 创建那一刻注册，运行中的旧 agent 不补挂） | `cd subplugins/skill-inject && node --test test`；再在**新 Adg 会话**里核对系统提示词开头附近出现下拉选中那份技能文件的正文（出厂＝执行框架正文首行「### 执行框架 BEGIN」） |
-| 只改**设置页里的开关、技能列表或自定义正文**（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent` 的值） | **保存即生效、不用重启**（下一次组装系统提示词就读到新值）；输入框那颗「注入」chip 同理 | 设置页改一项 → 下一条消息就让调度者读系统提示词，看框架段是否变了；chip 点一下再刷新页面看设置页是否同步 |
+| 只改**设置页里的开关、技能列表或自定义正文**（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent` 的值） | **保存即生效、不用重启**（下一次组装系统提示词就读到新值） | 设置页改一项 → 下一条消息就让调度者读系统提示词，看框架段是否变了 |
 | 本模块任何 `.md` 文档 | 立即生效（只是文件） | 按 `adg-doc-criterion` 技能的质量红线清单自检 |
 
 **未观测**：`agent/created` 监听里 `composedPreset(agent.ctx)` 在**冷恢复**（resume）场景的取值是否恒为 `'adg-ptc'`（运行期判定走 standing mount，会话头 `agentPreset` 字段是后备）；量法：重启 dsh 后 resume 一个旧的 Adg 会话，在系统提示词里确认框架段落仍在，再对照 `lib/section.mjs` 的 `shouldInjectFor` 用例逐条核。
-**未观测**：`conversation.input.left` 槽里 `order: 21` 与破限模式那颗 chip（`order: 20`）在真浏览器里的间距与换行；量法：重启 dsh 打开聊天页，看两颗 chip 是否同行、是否重叠（窄窗口再试一次）。
-**未观测**：`client.js` 的 `POST /api/adg-settings/settings` 在**没装 `adg-settings` 插件**的 profile 上会 404 ⇒ chip 落到 `failed` 态（设计上如此：`disabled` 且文案为读取中）；量法：在只装本插件不装 `adg-settings` 的 profile 上重启，看 chip 是否停在禁用态且不报错。
+

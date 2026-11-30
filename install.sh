@@ -538,7 +538,7 @@ else
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib/。
   mkdir -p "$inject_dest/lib"
   inject_copied=0
-  for inject_rel in index.mjs client.js lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
+  for inject_rel in index.mjs lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$inject_src/$inject_rel" ]; then
       inject_note="subplugins/skill-inject/ 部署不完整：源里缺 $inject_rel"

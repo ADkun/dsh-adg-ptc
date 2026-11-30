@@ -482,7 +482,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $injectDest 'lib') | Out-Null
-  $injectFiles = @('index.mjs', 'client.js', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $injectFiles = @('index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $injectCopied = 0
   $injectMissing = @()
   foreach ($rel in $injectFiles) {
