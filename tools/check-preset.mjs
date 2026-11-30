@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 校验 Adg preset 的 `agent.cordis.yml`（以及安装到本机的那一份）。
 //
-// 检查项来自调度 persona 的八个 `##` 段（`preset/design.md` 的「SchedulerPersona」）、各模块 `AGENTS.md` 的硬约束，以及实测事实：
+// 检查项来自调度 persona 的七个 `##` 段（`preset/design.md` 的「SchedulerPersona」）、各模块 `AGENTS.md` 的硬约束，以及实测事实：
 //   1. LF 行尾 + 文件末尾有换行（仓库 .gitattributes 保证跨平台逐字节一致）；
 //   2. `delegation` 组里恰好一条委派行（`- id: agent`）：provider / toolName /
 //      backgroundMode 齐全；persona 与 toolFilter **刻意不写**（能力面与 persona 由
