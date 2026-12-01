@@ -17,7 +17,7 @@
         notifySound: true
         notifyPersist: true
         skillInjectEnabled: true
-        skillInjectSkills: [execution-framework]
+        skillInjectSkills: [thinking-framework]
         skillInjectSkillsSubagent: false
         skillInjectText: ''
         skillInjectTextSubagent: false

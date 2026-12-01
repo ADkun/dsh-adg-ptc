@@ -27,14 +27,14 @@ export const MAX_SKILLS = 50;
 
 /**
  * 五项出厂默认：与登记表（`subplugins/settings/lib/schema.mjs` 的 `DEFAULTS`）逐项一致。
- * `skillInjectSkills` 是有序技能目录名数组（`<DSH_HOME>/skills/<名字>/SKILL.md`），出厂一份执行框架；
+ * `skillInjectSkills` 是有序技能目录名数组（`<DSH_HOME>/skills/<名字>/SKILL.md`），出厂一份思考框架；
  * `skillInjectText: ''` 指「设置页没填自定义正文」，非空白时它**永远排在所有技能正文之后**；
  * `skillInjectSkillsSubagent` / `skillInjectTextSubagent` 分别控制「技能」与「正文」要不要也注入子代理
  * （默认都关 ＝ 只注入调度者）。
  */
 export const USER_DEFAULTS = Object.freeze({
   skillInjectEnabled: true,
-  skillInjectSkills: Object.freeze(['execution-framework']),
+  skillInjectSkills: Object.freeze(['thinking-framework']),
   skillInjectSkillsSubagent: false,
   skillInjectText: '',
   skillInjectTextSubagent: false,

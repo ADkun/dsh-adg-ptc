@@ -76,7 +76,7 @@ subplugins/skill-inject/（仓库源） --install.* 第 2b-4 步--> ~/.dsh/plugi
 ## 不变量
 
 - **I1**：section 注册发生在 `agent/created` 里、挂在 `agent.ctx` 上 —— agent 注销时随 agent scope 自动拆除（`ctx.systemPrompt.section()` 内部就是 `ScopedLayers.effect(this.ctx, ...)`，undo 归调用 ctx 所有）；插件自己的清理只负责拆 `agent/created` 监听器。
-- **I2**：正文事实源有两个：设置页的自定义正文（`skillInjectText`）/ `skillInjectSkills` 里每个技能名指向的 SKILL.md（技能名由设置页从当前可用技能里选，出厂 `['execution-framework']`），插件里**没有文本副本**（R4）；都在**每次组装系统提示词时**重新求值（不是每次启动读一次）—— 设置页改完下一轮请求就换（**改技能列表也只改设置值，同样不用重启**），技能**文件内容**改完要重启 dsh（路径在模块加载时解析）。
+- **I2**：正文事实源有两个：设置页的自定义正文（`skillInjectText`）/ `skillInjectSkills` 里每个技能名指向的 SKILL.md（技能名由设置页从当前可用技能里选，出厂 `['thinking-framework']`），插件里**没有文本副本**（R4）；都在**每次组装系统提示词时**重新求值（不是每次启动读一次）—— 设置页改完下一轮请求就换（**改技能列表也只改设置值，同样不用重启**），技能**文件内容**改完要重启 dsh（路径在模块加载时解析）。
 - **I3**：文件缺失 / 空 / 读失败 → `fallbackText(skill)`（降级指令，提示实际要找的那份技能文件），插件不挂载失败、不注册空 section。**但开关关闭时返回空串是刻意的**：那不是降级，是用户关掉了这一段；**子代理且两个子代理开关都关时返回空串同样是刻意的**（那一段照挂，只是不给正文）。
 - **I4**：frontmatter 永不出现在注入正文里（R6，`stripFrontmatter`）。
 - **I5**：本插件不注册任何工具，不进 `KNOWN_TOOLS`，不出现在任何 `delegate` 的 `tools` 名单 —— 它不是能力面的一部分，是提示词的一部分。
@@ -90,6 +90,6 @@ subplugins/skill-inject/（仓库源） --install.* 第 2b-4 步--> ~/.dsh/plugi
 
 ## For Agents（未观测项）
 
-- **未观测**：`composedPreset()` 与会话头 `agentPreset` 在**冷恢复**（dsh 重启后 resume Adg 会话）场景是否都能取到 `'adg-ptc'`；量法：重启 dsh → resume 旧 Adg 会话 → 在系统提示词里确认框架正文仍在、且与下拉选中那份技能文件的正文一致（出厂＝执行框架正文首行「### 执行框架 BEGIN」）。双写判定（运行期优先 + 会话头后备）就是对这条未观测的防御。
+- **未观测**：`composedPreset()` 与会话头 `agentPreset` 在**冷恢复**（dsh 重启后 resume Adg 会话）场景是否都能取到 `'adg-ptc'`；量法：重启 dsh → resume 旧 Adg 会话 → 在系统提示词里确认框架正文仍在、且与下拉选中那份技能文件的正文一致（出厂＝思考框架正文首行「# 思维规范框架」）。双写判定（运行期优先 + 会话头后备）就是对这条未观测的防御。
 - **未观测**：`agent/created` 在 `setup` 阶段触发时 `agent.ctx.systemPrompt` 是否已可注册（契约上 setup 完成先于 `agent/created` 与首次组装，且 dsh-subagent 自己就在同一窗口注册 section —— 依据同形，未在本仓库实测）；量法：装好后看新 Adg 会话系统提示词里有没有框架段，没有则查 dsh 日志里 `agent/created` 的时序。
 

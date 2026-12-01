@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
           '开启后，Adg 调度智能体的系统提示词里会带上所选技能（可多个）的正文；子代理是否也带由下面那颗开关决定（默认不带）。',
         'field.skillInjectSkills.label': '注入哪些技能',
         'field.skillInjectSkills.hint':
-          '从当前 DSH 能使用的技能里挑，可加多个、也可留空；列表顺序就是它们在系统提示词里的先后（技能正文在前，下面的「注入正文」永远排在最后）。出厂默认执行框架（execution-framework）。',
+          '从当前 DSH 能使用的技能里挑，可加多个、也可留空；列表顺序就是它们在系统提示词里的先后（技能正文在前，下面的「注入正文」永远排在最后）。出厂默认思考框架（thinking-framework）。',
         'field.skillInjectSkillsSubagent.label': '技能也注入子代理',
         'field.skillInjectSkillsSubagent.hint':
           '开启后，Adg 调度者派出的子代理也会拿到这些技能正文；关闭时只注入调度者自己（出厂默认）。',
@@ -127,7 +127,7 @@ window.__ModuleLoader__.load({
           'When on, the Adg scheduler prompt carries the text of the selected skill(s); whether subagents also get it is decided by the toggle below (off by default).',
         'field.skillInjectSkills.label': 'Skills to inject',
         'field.skillInjectSkills.hint':
-          'Pick from the skills DSH can use right now; add several or leave it empty. The list order is their order in the system prompt (skill text first; the “Injected text” below always comes last). Ships with the execution framework (execution-framework) as the default.',
+          'Pick from the skills DSH can use right now; add several or leave it empty. The list order is their order in the system prompt (skill text first; the “Injected text” below always comes last). Ships with the thinking framework (thinking-framework) as the default.',
         'field.skillInjectSkillsSubagent.label': 'Also inject skills into subagents',
         'field.skillInjectSkillsSubagent.hint':
           'When on, subagents spawned by the Adg scheduler also get these skill texts; when off, only the scheduler does (the default).',

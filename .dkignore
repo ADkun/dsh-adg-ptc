@@ -10,3 +10,4 @@ _tmp/**
 
 # dk:proposed
 subplugins/skill-inject/client.js
+skills/execution-framework/SKILL.md

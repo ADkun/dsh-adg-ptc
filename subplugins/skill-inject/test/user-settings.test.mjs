@@ -22,7 +22,7 @@ import {
 function DEFAULT() {
   return {
     skillInjectEnabled: true,
-    skillInjectSkills: ['execution-framework'],
+    skillInjectSkills: ['thinking-framework'],
     skillInjectSkillsSubagent: false,
     skillInjectText: '',
     skillInjectTextSubagent: false,
@@ -46,7 +46,7 @@ function withTempDir(run) {
   }
 }
 
-test('USER_DEFAULTS: 出厂默认是「开着 + 一份执行框架 + 两个子代理开关都关 + 正文留空」', () => {
+test('USER_DEFAULTS: 出厂默认是「开着 + 一份思考框架 + 两个子代理开关都关 + 正文留空」', () => {
   assert.deepEqual(USER_DEFAULTS, DEFAULT());
   assert.equal(Object.isFrozen(USER_DEFAULTS), true);
   assert.equal(Object.isFrozen(USER_DEFAULTS.skillInjectSkills), true, '出厂技能数组也冻结');
@@ -100,7 +100,7 @@ test('readUserDefaults: skillInjectSkills 宽容读法——逐项丢坏项、�
     const file = path.join(dir, STORE_NAME);
     for (const good of [
       ['thinking-framework'],
-      ['execution-framework', 'thinking-framework'],
+      ['adg-doc-criterion', 'thinking-framework'],
       ['my-skill', 'a1'],
     ]) {
       fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: good }));
@@ -111,11 +111,11 @@ test('readUserDefaults: skillInjectSkills 宽容读法——逐项丢坏项、�
     assert.deepEqual(readUserDefaults().skillInjectSkills, []);
     // 缺项 → 出厂默认
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework']);
+    assert.deepEqual(readUserDefaults().skillInjectSkills, ['thinking-framework']);
     // 非数组（读不出“列表”这个形状）→ 出厂默认
-    for (const nonArray of ['execution-framework', 1, true, null, {}]) {
+    for (const nonArray of ['thinking-framework', 1, true, null, {}]) {
       fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: nonArray }));
-      assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework'], JSON.stringify(nonArray));
+      assert.deepEqual(readUserDefaults().skillInjectSkills, ['thinking-framework'], JSON.stringify(nonArray));
     }
     // 数组：逐项丢坏项、保留好项（保序去重）
     const partials = [
@@ -127,10 +127,10 @@ test('readUserDefaults: skillInjectSkills 宽容读法——逐项丢坏项、�
       { input: ['a b'], want: [] },
       { input: ['-x', 'x-'], want: [] },
       { input: ['x'.repeat(MAX_SKILL_LENGTH + 1)], want: [] },
-      { input: ['execution-framework', 'execution-framework'], want: ['execution-framework'] },
-      { input: ['execution-framework', 'Bad'], want: ['execution-framework'] },
-      { input: ['thinking-framework', 'a/b', 'execution-framework'], want: ['thinking-framework', 'execution-framework'] },
-      { input: [1, 'execution-framework', {}], want: ['execution-framework'] },
+      { input: ['thinking-framework', 'thinking-framework'], want: ['thinking-framework'] },
+      { input: ['thinking-framework', 'Bad'], want: ['thinking-framework'] },
+      { input: ['thinking-framework', 'a/b', 'adg-doc-criterion'], want: ['thinking-framework', 'adg-doc-criterion'] },
+      { input: [1, 'thinking-framework', {}], want: ['thinking-framework'] },
     ];
     for (const { input, want } of partials) {
       fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: input }));
@@ -165,8 +165,8 @@ test('readUserDefaults: 返回的技能列表是全新数组（改它不影响�
   withTempDir(() => {
     const got = readUserDefaults();
     got.skillInjectSkills.push('mutated');
-    assert.deepEqual(USER_DEFAULTS.skillInjectSkills, ['execution-framework']);
-    assert.deepEqual(readUserDefaults().skillInjectSkills, ['execution-framework']);
+    assert.deepEqual(USER_DEFAULTS.skillInjectSkills, ['thinking-framework']);
+    assert.deepEqual(readUserDefaults().skillInjectSkills, ['thinking-framework']);
   });
 });
 

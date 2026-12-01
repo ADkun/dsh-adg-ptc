@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * 出厂注入技能：与登记表（`subplugins/settings/lib/schema.mjs` 的 `skillInjectSkills.default`）一致。
  * 值就是该技能在用户技能根下的目录名。
  */
-export const DEFAULT_SKILL = 'execution-framework';
+export const DEFAULT_SKILL = 'thinking-framework';
 
 /** 技能目录名的合法语法（与 subplugins/settings/lib/schema.mjs 的 skill 校验同一条正则；防路径穿越的最后一道闸）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -30,8 +30,8 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 4 | validValue: 布尔 | I2 | `true/false/'true'/'false'` 收；`'yes'/1/0/null/undefined/{}/[]` 拒 |
 | 5 | validValue: 字符串 | I2 | 非空白、长度内收（**不 trim**、原样返回）；空串 / 全空白 / 超长 / 非字符串拒 |
 | 6 | validValue: 整数 | I3 | 合成字段（真实 integer 项 `runCodeTimeoutSeconds` 另有漂移用例覆盖）：`0`/`8000`/`'8000'`/上界收；`''`/`' 8000 '`/`'8000.0'`/`1.5`/越界/`null`/`true`/`'abc'` 拒 |
-| 6b | validValue: skill | I3 | 合成字段（`FIELDS` 里当前无 `skill` 项）：`execution-framework`/`my-skill`/`a1` 收；大写 / 带空白 / `''` / `a/b` / `../etc` / `a b` / `-x` / `x-` / `x_y` / 超长 / 非字符串 拒 |
-| 6d | validValue: skillList | I3 | 真实字段 `skillInjectSkills`：`['execution-framework']`/`['a','b']`/空数组 收；非数组 / 含非串 / 空串项 / 超长项 / 非法名 / 重复项 / 超 `maxItems` 拒 |
+| 6b | validValue: skill | I3 | 合成字段（`FIELDS` 里当前无 `skill` 项）：`thinking-framework`/`my-skill`/`a1` 收；大写 / 带空白 / `''` / `a/b` / `../etc` / `a b` / `-x` / `x-` / `x_y` / 超长 / 非字符串 拒 |
+| 6d | validValue: skillList | I3 | 真实字段 `skillInjectSkills`：`['thinking-framework']`/`['a','b']`/空数组 收；非数组 / 含非串 / 空串项 / 超长项 / 非法名 / 重复项 / 超 `maxItems` 拒 |
 | 6c | validValue: enum | I3 | 合成字段（`FIELDS` 里当前无 enum 项）：成员严格相等收；大小写/空白/非成员/非字符串 拒 |
 | 7 | refuseMessage | — | 六种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
 | 8 | normalizeSettings: unknown / dropped | I5 / I8 | 认不得的键进 `unknown`、非法值进 `dropped` 并**逐条** `logger.warn`（含键名、原值、拒绝理由、来源描述） |
@@ -40,11 +40,11 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 11 | `settingsFile()` 的 env 口径 | R10 | `DSH_PROFILE_DIR` > `DSH_HOME` > `~/.dsh`，都拼 `${STORE_NAME}` |
 | 12 | 插件名与路由前缀是契约 | I12 | `name === 'adg-settings'`、`STORE_NAME === 'adg-settings.json'` |
 | 13 | 漂移: notify 三项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-notify'` 的键逐项等于 `USER_DEFAULTS` 的键且默认值相等；`maxLength` 等于消费方的 `MAX_TITLE_LENGTH`；两边 `STORE_NAME` 同名 |
-| 13b | 漂移: 注入五项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['execution-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；四份 `STORE_NAME` 同名 |
+| 13b | 漂移: 注入五项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['thinking-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；四份 `STORE_NAME` 同名 |
 | 13b2 | 漂移: run_code 超时一项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-tool-timeout-mgm'` 的键逐项等于 `subplugins/tool-timeout-mgm/lib/user-settings.mjs` 的 `USER_DEFAULTS`（仅 `runCodeTimeoutSeconds`）；默认值（300）、`min`（1）、`max`（3600）两边相等；两处 `STORE_NAME` 同名 |
 | 13c | 漂移: 注入插件读得懂设置页写的文件 | I1 / I14 | 写一份文件 → `skill-inject` 的 `readUserDefaults()` 读出总开关、技能列表、两个子代理开关与自定义正文；空正文仍是空串（＝不追加自定义正文，技能照常注入） |
 | 13d | 漂移: 两个子代理开关的路径 | I1 / I14 | 写一份文件且 `skillInjectSkillsSubagent: false` / `skillInjectTextSubagent: false` → `readUserDefaults()` 各读出 `false`；改成 `true` → 各读出 `true`；键缺失 → 各自回落出厂默认 `false`（＝ 与这两条键引入前一致：只注入调度者） |
-| 13d2 | 漂移: 注入技能列表三条路径 | I1 / I14 | 写一份文件且 `skillInjectSkills: ['thinking-framework','execution-framework']` → `skill-inject` 的 `readUserDefaults()` 如实读出该数组，`resolveSectionText()` 依次读到 `skills/thinking-framework/SKILL.md`（首行 `# 思维规范框架`）与 execution-framework 正文；单元素同理；键缺失 / 非数组（如 `'execution-framework'`）→ 整项回落出厂默认 `['execution-framework']`；数组内坏项（`'Elegant'`、`' a/b'`、`'a b'`、`'../etc'`、重复项）→ 逐项丢弃、保留好项（`['Bad']`→`[]`；`['thinking-framework','Bad','execution-framework']`→`['thinking-framework','execution-framework']`） |
+| 13d2 | 漂移: 注入技能列表三条路径 | I1 / I14 | 写一份文件且 `skillInjectSkills: ['thinking-framework','adg-doc-criterion']` → `skill-inject` 的 `readUserDefaults()` 如实读出该数组，`resolveSectionText()` 依次读到 `skills/thinking-framework/SKILL.md`（首行 `# 思维规范框架`）与 `skills/adg-doc-criterion/SKILL.md`（首行 `# 角色与原则`）正文；单元素同理；键缺失 / 非数组（如 `'thinking-framework'`）→ 整项回落出厂默认 `['thinking-framework']`；数组内坏项（`'Elegant'`、`' a/b'`、`'a b'`、`'../etc'`、重复项）→ 逐项丢弃、保留好项（`['Bad']`→`[]`；`['thinking-framework','Bad','adg-doc-criterion']`→`['thinking-framework','adg-doc-criterion']`） |
 | 13e | 漂移: patch config 出厂值与登记表 default 一致 | I1 | 行级读 `subplugins/settings/cordis.patch.yml` 的 `config:` 块，逐键断言它在 `FIELDS` 里且值深等于 `field.default`（`'…'` 去引号、`true`/`false` 布尔、`''` 空串、整数原样转数字），锁住「改一处必须同时改另一处」 |
 | 14 | 漂移: 消费方能读设置页写的文件 | I1 / I14 | 写一份文件 → `readUserDefaults()` 读出三项 → `resolveRequest` 用上标题、静音、存活毫秒 |
 | 15 | 漂移: 没保存过时回落出厂默认 | I14 | `readUserDefaults()` 深等于 `USER_DEFAULTS`；请求形状里**不多写** `silent`/`disappearAfterMs` |
@@ -92,13 +92,13 @@ pwsh -File install.ps1            # 或 bash install.sh
 
 页面上的手动验证步骤（每次改完都值得走一遍）：
 
-1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、最后「工具超时」，九项显示**出厂默认**（注入开、**技能列表默认只有 execution-framework**、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；最后 run_code 超时＝300 秒），「当前生效」的每格写「来自内置默认」。
+1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、最后「工具超时」，九项显示**出厂默认**（注入开、**技能列表默认只有 thinking-framework**、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；最后 run_code 超时＝300 秒），「当前生效」的每格写「来自内置默认」。
 2. 改标题 → 保存 → 提示「已保存」→ 刷新页面 → 值还在，来源变「设置文件」。
 3. 打开设置文件 → 只有你保存过的键。落点按 `settingsFile()` 的优先序：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json` —— 本机 `DSH_PROFILE_DIR` 是当前 profile 目录，所以文件**不在用户根**、在 `<profile>` 下。
 4. 让一个子代理弹一条**不带标题**的通知 → 标题就是你在页面上写的那句；关掉「响提示音」再弹一条 → 静音。
 5. 点「恢复默认」→ 文件消失 → 页面回到默认。
 6. 手工把文件改成 `{"notifySound":"nope","legacy":1}` → 刷新页面 → 不崩，值回落，页面提示"有认不得的键 / 有不合法的值被忽略"。
-7. 在「自定义注入正文」里填一段可辨认的文本 → 保存 → **不重启**、在同一会话里发下一条消息 → 调度者的系统提示词里，那段文本出现在技能正文**之后**（前后没有任何标题或导语）；清空保存 → 下一轮只剩技能正文。再验技能列表：把 thinking-framework 加进列表、上移到 execution-framework 之前 → 下一轮正文按列表顺序出现（thinking-framework 那份首行「# 思维规范框架」在前）；删掉一项 → 对应正文消失（全程不用重启）。
+7. 在「自定义注入正文」里填一段可辨认的文本 → 保存 → **不重启**、在同一会话里发下一条消息 → 调度者的系统提示词里，那段文本出现在技能正文**之后**（前后没有任何标题或导语）；清空保存 → 下一轮只剩技能正文。再验技能列表：把 adg-doc-criterion 加进列表、上移到 thinking-framework 之前 → 下一轮正文按列表顺序出现（thinking-framework 那份首行「# 思维规范框架」在前）；删掉一项 → 对应正文消失（全程不用重启）。
 8. 关掉「注入框架」→ 下一轮系统提示词里**没有**框架段；再打开 → 下一轮框架段回来（设置页是唯一入口，输入框下方没有那颗「注入」chip）。
 9. 分别打开「子代理也注入技能」「子代理也注入正文」→ 保存 → **不重启**、在同一会话里再派一个子代理 → 它的系统提示词里分别出现技能正文 / 自定义正文；关掉对应开关 → 下一次派出的子代理又没有那部分（两个开关各管一半，调度者那侧始终有）。判据细则见 `subplugins/skill-inject/testing-guide.md` 的 M 系列。
 

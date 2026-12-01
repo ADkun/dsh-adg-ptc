@@ -4,7 +4,7 @@
 // 要求调度者自己去 read 那份 SKILL.md" —— 那依赖模型的自觉性，实测会漏。
 // 本插件把它换成机制保证：
 //   1. apply() 时按设置页的配置读正文：`skillInjectSkills` 是一串有序技能（默认
-//      ['execution-framework']，逐个读它的 SKILL.md、剥 frontmatter）+ `skillInjectText`
+//      ['thinking-framework']，逐个读它的 SKILL.md、剥 frontmatter）+ `skillInjectText`
 //      自定义正文（永远排在所有技能正文之后），拼成一段 systemPrompt section（order 100，
 //      落在调度 persona prefix 之后）—— 这些文本**本身就在系统提示词里**，不需要模型再调工具；
 //   2. section 的 text 是**每次组装都求值的 provider**：设置页的开关、技能列表与自定义正文

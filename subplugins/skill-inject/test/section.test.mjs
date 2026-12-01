@@ -70,7 +70,7 @@ test('stripFrontmatter：CRLF 归一化', () => {
 });
 
 const THINKING_BODY = '---\nname: thinking-framework\n---\n\n# 思维规范框架\n\n先全面思考。\n';
-const EXECUTION_BODY = '---\nname: execution-framework\n---\n\n### 执行框架 BEGIN ###\n\n00 工作循环\n';
+const OTHER_BODY = '---\nname: adg-doc-criterion\n---\n\n# 文档判据\n\n00 工作循环\n';
 const CUSTOM_BODY = '---\nname: my-skill\n---\n\n# 自定义技能\n\n不多也不少。\n';
 
 /** 建一个临时的 skills 根，写三份技能文件，回调拿到「技能名 -> SKILL.md 路径」的解析器。 */
@@ -79,7 +79,7 @@ function withSkillFiles(run) {
   try {
     for (const [name, body] of [
       ['thinking-framework', THINKING_BODY],
-      ['execution-framework', EXECUTION_BODY],
+      ['adg-doc-criterion', OTHER_BODY],
       ['my-skill', CUSTOM_BODY],
     ]) {
       mkdirSync(join(dir, name), { recursive: true });
@@ -99,9 +99,9 @@ test('sectionTextFor：真文件 → 原样返回正文、不降级（不加标�
     assert.ok(t.text.includes('先全面思考。'));
     assert.ok(!t.text.includes('name: thinking-framework'), 'frontmatter 不该出现在注入正文里');
 
-    const e = sectionTextFor(resolvePath('execution-framework'), 'execution-framework');
+    const e = sectionTextFor(resolvePath('adg-doc-criterion'), 'adg-doc-criterion');
     assert.equal(e.degraded, false);
-    assert.ok(e.text.startsWith('### 执行框架 BEGIN ###'));
+    assert.ok(e.text.startsWith('# 文档判据'));
     assert.ok(e.text.includes('00 工作循环'));
 
     const g = sectionTextFor(resolvePath('my-skill'), 'my-skill');
@@ -115,11 +115,11 @@ test('sectionTextFor：技能名不影响正文（正文原样，与选了哪个
   const dir = mkdtempSync(join(tmpdir(), 'adg-skill-inject-'));
   try {
     const file = join(dir, 'SKILL.md');
-    writeFileSync(file, EXECUTION_BODY, 'utf8');
+    writeFileSync(file, OTHER_BODY, 'utf8');
     for (const omitted of [undefined, 'nope', 'Thinking', 'a/b']) {
       const { text, degraded } = sectionTextFor(file, omitted);
       assert.equal(degraded, false);
-      assert.equal(text, '### 执行框架 BEGIN ###\n\n00 工作循环', String(omitted));
+      assert.equal(text, '# 文档判据\n\n00 工作循环', String(omitted));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -130,7 +130,7 @@ test('sectionTextFor：文件缺失 → 降级指令（提示实际要找的那�
   const missing = join(tmpdir(), 'adg-skill-inject-missing', 'SKILL.md');
   assert.equal(sectionTextFor(missing).text, fallbackText(DEFAULT_SKILL), '缺省 = 出厂技能');
   assert.equal(sectionTextFor(missing, 'thinking-framework').text, fallbackText('thinking-framework'));
-  assert.equal(sectionTextFor(missing, 'execution-framework').text, fallbackText('execution-framework'));
+  assert.equal(sectionTextFor(missing, 'adg-doc-criterion').text, fallbackText('adg-doc-criterion'));
   assert.equal(sectionTextFor(missing).degraded, true);
 });
 
@@ -139,7 +139,7 @@ test('sectionTextFor：空文件 → 降级指令', () => {
   try {
     const file = join(dir, 'SKILL.md');
     writeFileSync(file, '---\nname: x\n---\n\n   \n', 'utf8');
-    for (const skill of ['my-skill', 'thinking-framework', 'execution-framework']) {
+    for (const skill of ['my-skill', 'thinking-framework', 'adg-doc-criterion']) {
       const { text, degraded } = sectionTextFor(file, skill);
       assert.equal(degraded, true);
       assert.equal(text, fallbackText(skill));
@@ -153,13 +153,13 @@ test('fallbackText：降级文案提示的是这次实际要找的那份技能�
   const thinking = fallbackText('thinking-framework');
   assert.ok(thinking.startsWith('## thinking-framework（正文缺失，降级指令）'));
   assert.ok(thinking.includes('skills/thinking-framework/SKILL.md'));
-  assert.ok(!thinking.includes('skills/execution-framework/SKILL.md'), 'thinking 的降级文案不该点名别份');
+  assert.ok(!thinking.includes('skills/adg-doc-criterion/SKILL.md'), 'thinking 的降级文案不该点名别份');
 
-  const execution = fallbackText('execution-framework');
-  assert.ok(execution.startsWith('## execution-framework（正文缺失，降级指令）'));
-  assert.ok(execution.includes('skills/execution-framework/SKILL.md'));
+  const other = fallbackText('adg-doc-criterion');
+  assert.ok(other.startsWith('## adg-doc-criterion（正文缺失，降级指令）'));
+  assert.ok(other.includes('skills/adg-doc-criterion/SKILL.md'));
 
-  assert.equal(fallbackText(), execution, '不给参数 = 出厂技能');
+  assert.equal(fallbackText(), thinking, '不给参数 = 出厂技能');
 });
 
 test('listSkills：只列出含 SKILL.md 的子目录、升序；根不存在时为空数组', () => {
@@ -248,7 +248,7 @@ test('内容层闸门：总开关关着时谁都没有正文', () => {
   withSettingsDir(
     {
       skillInjectEnabled: false,
-      skillInjectSkills: ['execution-framework'],
+      skillInjectSkills: ['thinking-framework'],
       skillInjectSkillsSubagent: true,
       skillInjectText: '框架正文',
       skillInjectTextSubagent: true,
@@ -264,7 +264,7 @@ test('契约常量：名字与取值符合仓库口径', () => {
   assert.equal(SECTION_NAME, 'adg:thinking-framework', 'section 唯一名与选哪份技能无关，保持不变');
   assert.equal(SECTION_ORDER, 100);
   assert.equal(TARGET_PRESET, 'adg-ptc');
-  assert.equal(DEFAULT_SKILL, 'execution-framework', '出厂技能 = 执行框架');
+  assert.equal(DEFAULT_SKILL, 'thinking-framework', '出厂技能 = 思考框架');
 });
 
 test('技能 → 技能文件：路径拼装（不写死本机绝对路径）', () => {
@@ -272,13 +272,13 @@ test('技能 → 技能文件：路径拼装（不写死本机绝对路径）', 
   try {
     process.env.DSH_HOME = join('X:', 'dsh-home');
     assert.equal(skillPathFor('thinking-framework'), join('X:', 'dsh-home', 'skills', 'thinking-framework', 'SKILL.md'));
-    assert.equal(skillPathFor('execution-framework'), join('X:', 'dsh-home', 'skills', 'execution-framework', 'SKILL.md'));
-    assert.equal(skillPathFor(), skillPathFor('execution-framework'), '缺省 = 出厂技能');
+    assert.equal(skillPathFor('adg-doc-criterion'), join('X:', 'dsh-home', 'skills', 'adg-doc-criterion', 'SKILL.md'));
+    assert.equal(skillPathFor(), skillPathFor('thinking-framework'), '缺省 = 出厂技能');
   } finally {
     if (saved === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = saved;
   }
-  assert.ok(DEFAULT_SKILL_PATH.endsWith(join('skills', 'execution-framework', 'SKILL.md')));
+  assert.ok(DEFAULT_SKILL_PATH.endsWith(join('skills', 'thinking-framework', 'SKILL.md')));
 });
 
 // ── resolveSectionText：多技能按顺序在前，自定义正文永远最后 ─────────────────────
@@ -286,17 +286,17 @@ test('技能 → 技能文件：路径拼装（不写死本机绝对路径）', 
 test('resolveSectionText：技能正文在前（按列表顺序），自定义正文永远最后', () => {
   withSkillFiles(resolvePath => {
     const { text, degraded } = resolveSectionText({
-      skills: ['thinking-framework', 'execution-framework'],
+      skills: ['thinking-framework', 'adg-doc-criterion'],
       customText: '自定义尾巴',
       resolvePath,
     });
     assert.equal(degraded, false);
     const iThink = text.indexOf('# 思维规范框架');
-    const iExec = text.indexOf('### 执行框架 BEGIN');
+    const iOther = text.indexOf('# 文档判据');
     const iCustom = text.indexOf('自定义尾巴');
-    assert.ok(iThink >= 0 && iExec >= 0 && iCustom >= 0, '三段都在');
-    assert.ok(iThink < iExec, '技能按列表顺序：thinking 在 execution 前');
-    assert.ok(iExec < iCustom, '自定义正文永远排在所有技能正文之后');
+    assert.ok(iThink >= 0 && iOther >= 0 && iCustom >= 0, '三段都在');
+    assert.ok(iThink < iOther, '技能按列表顺序');
+    assert.ok(iOther < iCustom, '自定义正文永远排在所有技能正文之后');
   });
 });
 
@@ -316,7 +316,7 @@ test('resolveSectionText：只有技能、正文留空 → 只有技能正文', 
   withSkillFiles(resolvePath => {
     const { text } = resolveSectionText({ skills: ['thinking-framework'], customText: '', resolvePath });
     assert.ok(text.startsWith('# 思维规范框架'));
-    assert.ok(!text.includes('### 执行框架 BEGIN'));
+    assert.ok(!text.includes('# 文档判据'));
   });
 });
 
@@ -338,8 +338,8 @@ test('resolveSectionText：技能列表规范化（非数组→空、非法名�
   resolveSectionText({ skills: 'nope', resolvePath });
   assert.deepEqual(seen, []);
   seen.length = 0;
-  resolveSectionText({ skills: ['execution-framework', 'Bad/Name', 'execution-framework', '../etc', 42, 'thinking-framework'], resolvePath });
-  assert.deepEqual(seen, ['execution-framework', 'thinking-framework'], '只保留合法且不重复的技能');
+  resolveSectionText({ skills: ['adg-doc-criterion', 'Bad/Name', 'adg-doc-criterion', '../etc', 42, 'thinking-framework'], resolvePath });
+  assert.deepEqual(seen, ['adg-doc-criterion', 'thinking-framework'], '只保留合法且不重复的技能');
 });
 
 test('resolveSectionText：既无技能正文也无自定义正文 → 空串', () => {
@@ -362,42 +362,42 @@ test('技能切换：skillInjectSkills 换一下注入的正文跟着换；技�
   process.env.DSH_HOME = repoRoot;
   try {
     assert.equal(skillPathFor('thinking-framework'), join(repoRoot, 'skills', 'thinking-framework', 'SKILL.md'));
-    assert.equal(skillPathFor('execution-framework'), join(repoRoot, 'skills', 'execution-framework', 'SKILL.md'));
+    assert.equal(skillPathFor('adg-doc-criterion'), join(repoRoot, 'skills', 'adg-doc-criterion', 'SKILL.md'));
 
     withSettingsDir({ skillInjectEnabled: true, skillInjectText: '' }, (dir) => {
       const fallback = sectionTextNow();
-      assert.ok(fallback.startsWith('### 执行框架 BEGIN'), '缺项 → 出厂执行框架那份文件正文');
+      assert.ok(fallback.startsWith('# 思维规范框架'), '缺项 → 出厂思考框架那份文件正文');
 
       for (const [skills, marker] of [
         [['thinking-framework'], '# 思维规范框架'],
-        [['execution-framework'], '### 执行框架 BEGIN'],
-        [['thinking-framework', 'execution-framework'], '# 思维规范框架'],
+        [['adg-doc-criterion'], '# 角色与原则'],
+        [['thinking-framework', 'adg-doc-criterion'], '# 思维规范框架'],
       ]) {
         writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: skills }));
         assert.ok(sectionTextNow().startsWith(marker), JSON.stringify(skills));
       }
 
-      // 多技能顺序：thinking 在 execution 前
-      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework', 'execution-framework'] }));
+      // 多技能顺序：thinking 在 adg-doc-criterion 前
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework', 'adg-doc-criterion'] }));
       const multi = sectionTextNow();
-      assert.ok(multi.indexOf('# 思维规范框架') < multi.indexOf('### 执行框架 BEGIN'), '按列表顺序拼接');
+      assert.ok(multi.indexOf('# 思维规范框架') < multi.indexOf('# 角色与原则'), '按列表顺序拼接');
 
       // 技能子代理闸门：默认关 ⇒ 子代理无；开 ⇒ 子代理有
-      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework'], skillInjectText: '' }));
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework'], skillInjectText: '' }));
       assert.equal(sectionTextNow({ subagent: true }), '', '技能闸门默认关 ⇒ 子代理无技能正文');
-      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework'], skillInjectSkillsSubagent: true }));
-      assert.ok(sectionTextNow({ subagent: true }).startsWith('### 执行框架 BEGIN'), '技能闸门开 ⇒ 子代理有技能正文');
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework'], skillInjectSkillsSubagent: true }));
+      assert.ok(sectionTextNow({ subagent: true }).startsWith('# 思维规范框架'), '技能闸门开 ⇒ 子代理有技能正文');
 
       // 非数组 → 回落出厂技能文件
       for (const bad of ['Thinking', 'a/b', '../etc']) {
         writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: bad }));
-        assert.ok(sectionTextNow().startsWith('### 执行框架 BEGIN'), '非数组 ' + JSON.stringify(bad) + ' 回落出厂技能');
+        assert.ok(sectionTextNow().startsWith('# 思维规范框架'), '非数组 ' + JSON.stringify(bad) + ' 回落出厂技能');
       }
       // 数组内坏项：逐项丢弃、保留好项（保序去重）
       writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['Bad'] }));
       assert.equal(sectionTextNow(), '', '全坏项 ⇒ 空列表 ⇒ 不注入任何技能正文');
-      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['execution-framework', 'execution-framework'] }));
-      assert.ok(sectionTextNow().startsWith('### 执行框架 BEGIN'), '重复项去重后保留一份');
+      writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['thinking-framework', 'thinking-framework'] }));
+      assert.ok(sectionTextNow().startsWith('# 思维规范框架'), '重复项去重后保留一份');
       writeFileSync(join(dir, STORE_NAME), JSON.stringify({ skillInjectEnabled: true, skillInjectSkills: ['Bad', 'thinking-framework'] }));
       assert.ok(sectionTextNow().startsWith('# 思维规范框架'), '坏项丢掉、好项保留');
     });

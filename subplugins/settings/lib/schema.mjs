@@ -62,7 +62,7 @@ export const FIELDS = Object.freeze([
     key: 'skillInjectSkills',
     kind: 'skillList',
     group: 'skillInject',
-    default: Object.freeze(['execution-framework']),
+    default: Object.freeze(['thinking-framework']),
     maxLength: 100,
     maxItems: 50,
     consumer: 'adg-skill-inject',

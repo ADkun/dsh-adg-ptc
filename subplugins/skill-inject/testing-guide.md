@@ -20,21 +20,21 @@ last_reviewed: 2026-11-29
 | U3 | 文件缺失 → `fallbackText(skill)`、`degraded: true` | `sectionTextFor` 用例（指向不存在的路径） | I3 | `[机检]` |
 | U4 | 空文件（剥完 frontmatter 剩空白）→ 降级 | `sectionTextFor` 用例 | I3 | `[机检]` |
 | U5 | 判据矩阵（注册层）：preset 为 `adg-ptc` 的 Adg 调度者注入 / **preset 为 `adg-ptc` 的子代理同样注入**（子代理不在注册层被排除）/ 其他 preset 不注入 / 判据全缺不注入 | `shouldInjectFor` 用例组 | R1 / design 注册层 | `[机检]` |
-| U6 | 契约常量：`SECTION_NAME` / `SECTION_ORDER` / `TARGET_PRESET` / `DEFAULT_SKILL` / `skillPathFor` 形状（`SECTION_NAME` 仍是 `'adg:thinking-framework'` —— 它是 section 唯一名，与选哪份技能无关；`DEFAULT_SKILL === 'execution-framework'`） | 契约常量 + 路径拼装 + `listSkills` 用例 | R7 | `[机检]` |
+| U6 | 契约常量：`SECTION_NAME` / `SECTION_ORDER` / `TARGET_PRESET` / `DEFAULT_SKILL` / `skillPathFor` 形状（`SECTION_NAME` 仍是 `'adg:thinking-framework'` —— 它是 section 唯一名，与选哪份技能无关；`DEFAULT_SKILL === 'thinking-framework'`） | 契约常量 + 路径拼装 + `listSkills` 用例 | R7 | `[机检]` |
 | U7 | 正文构成与顺序：`resolveSectionText({skills:[a,b], customText:'X'})` → 正文＝a 正文、b 正文、X 依次拼接（两两之间空行），**自定义正文永远在技能之后**；纯正文（`skills:[]` + 有正文）只剩正文；纯技能（`customText:''`）只剩技能正文 —— 都不加标题、不加导语 | `resolveSectionText` 用例组 | I2 / I7 | `[机检]` |
 | U8 | 空输入与缺文件降级：`skills:[]` + `customText:''` → 空串；`skills` 里某份文件缺失 → 该技能走 `fallbackText`（其它技能与自定义正文照常拼接）；`normalizeSkills` 丢掉非法/重复技能名 | `resolveSectionText` 用例组 | I2 / I3 | `[机检]` |
 | U9 | 子代理的两条独立闸门：总开关开 + `skillInjectSkillsSubagent` **关** → 子代理拿不到技能正文，但 `skillInjectTextSubagent` **开** 时子代理仍拿到自定义正文；两键都关 → 子代理整段空串；两键都开 → 技能正文与正文都拿到；总开关关时都拿不到 | `sectionTextNow({ subagent: true/false })` 用例（设置文件写到临时目录） | R1 / I3 | `[机检]` |
 | U10 | `isSubagentHeader` 只认会话头的 `origin === 'subagent'`：子代理头为真，调度者头为假；缺 `origin` 视为非子代理 | `isSubagentHeader` 用例组 | R1 | `[机检]` |
-| U11 | 每份技能各自的降级文案提示的是**自己那份**技能文件（不写死一份） | `fallbackText('thinking-framework')` / `fallbackText('execution-framework')` 用例，各自断言不出现另一份的路径；`fallbackText()` 缺省＝出厂技能 | I3 | `[机检]` |
-| U12 | 技能列表端到端：`skillInjectSkills: ['thinking-framework','execution-framework']` → 两段正文按此顺序出现（走 `sectionTextNow()` + 仓库那两份真 SKILL.md）；单元素、空列表（只出正文/空串）；数组内非法项逐项丢弃、保留好项（全坏项→空串）；非数组才整项回落 `['execution-framework']` | `section.test.mjs` 的「技能列表」用例 | I2 / I7 | `[机检]` |
-| S1 | 出厂默认 `{skillInjectEnabled: true, skillInjectSkills: ['execution-framework'], skillInjectSkillsSubagent: false, skillInjectText: '', skillInjectTextSubagent: false}`、冻结（含列表冻结）、`STORE_NAME` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `MAX_SKILLS` | `user-settings.test.mjs` | I7 | `[机检]` |
+| U11 | 每份技能各自的降级文案提示的是**自己那份**技能文件（不写死一份） | `fallbackText('thinking-framework')` / `fallbackText('adg-doc-criterion')` 用例，各自断言不出现另一份的路径；`fallbackText()` 缺省＝出厂技能 | I3 | `[机检]` |
+| U12 | 技能列表端到端：`skillInjectSkills: ['thinking-framework','adg-doc-criterion']` → 两段正文按此顺序出现（走 `sectionTextNow()` + 仓库那两份真 SKILL.md）；单元素、空列表（只出正文/空串）；数组内非法项逐项丢弃、保留好项（全坏项→空串）；非数组才整项回落 `['thinking-framework']` | `section.test.mjs` 的「技能列表」用例 | I2 / I7 | `[机检]` |
+| S1 | 出厂默认 `{skillInjectEnabled: true, skillInjectSkills: ['thinking-framework'], skillInjectSkillsSubagent: false, skillInjectText: '', skillInjectTextSubagent: false}`、冻结（含列表冻结）、`STORE_NAME` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `MAX_SKILLS` | `user-settings.test.mjs` | I7 | `[机检]` |
 | S2 | `settingsFile()` 与宿主同口径（`DSH_PROFILE_DIR` > `DSH_HOME`） | 同上 | I7 | `[机检]` |
 | S3 | 文件不存在 / 坏 JSON / 数组 / `null` → 出厂默认、不抛错 | 同上 | I7 | `[机检]` |
 | S4 | 缺项 / 坏项只影响那一项（含字符串形式的布尔） | 同上 | I7 | `[机检]` |
 | S5 | 正文长度上限：正好 20000 收、20001 回落空串 | 同上 | I7 | `[机检]` |
-| S6 | `skillInjectSkills` 的宽容读法（逐项丢坏项、保留好项）：`['execution-framework']` 默认；多元素保序、空数组合法；数组内非串 / 空串 / 超长 / 非法名（大写、带空白、`'a/b'`、`'../etc'`、`'-x'`、`'x-'`）/ 重复项 → 逐项丢弃（重复去重；全坏得 `[]`）；非数组 → 整项回落 `['execution-framework']`；条目上限 `MAX_SKILLS` 与登记表 `maxItems` 一致 | 同上 | I7 | `[机检]` |
-| M1 | Adg 新会话的系统提示词里有框架段 | 重启 dsh → 新 Adg 会话，看系统提示词（会话日志/轨迹）开头附近出现下拉选中那份技能文件的正文（出厂＝执行框架正文首行「### 执行框架 BEGIN」） | I6 | `[人]` |
-| M2 | 子代理的系统提示词里**没有**框架段（两个子代理开关默认都关） | 同一次 Adg 会话里派一个子代理，看它的系统提示词（轨迹/会话日志）既无技能正文也无自定义正文（出厂＝无「### 执行框架 BEGIN」）；调度者那侧始终有 | R1 / R2 | `[人]` |
+| S6 | `skillInjectSkills` 的宽容读法（逐项丢坏项、保留好项）：`['thinking-framework']` 默认；多元素保序、空数组合法；数组内非串 / 空串 / 超长 / 非法名（大写、带空白、`'a/b'`、`'../etc'`、`'-x'`、`'x-'`）/ 重复项 → 逐项丢弃（重复去重；全坏得 `[]`）；非数组 → 整项回落 `['thinking-framework']`；条目上限 `MAX_SKILLS` 与登记表 `maxItems` 一致 | 同上 | I7 | `[机检]` |
+| M1 | Adg 新会话的系统提示词里有框架段 | 重启 dsh → 新 Adg 会话，看系统提示词（会话日志/轨迹）开头附近出现下拉选中那份技能文件的正文（出厂＝思考框架正文首行「# 思维规范框架」） | I6 | `[人]` |
+| M2 | 子代理的系统提示词里**没有**框架段（两个子代理开关默认都关） | 同一次 Adg 会话里派一个子代理，看它的系统提示词（轨迹/会话日志）既无技能正文也无自定义正文（出厂＝无「# 思维规范框架」）；调度者那侧始终有 | R1 / R2 | `[人]` |
 | M3 | 其他 preset（standard / ptc / cordis）新会话没有框架段 | 新开一个 standard 会话，同 M1 的检查点 | R1 | `[人]` |
 | M4 | 技能文件更新后正文跟着换 | 改 SKILL.md → 重启 dsh → 新 Adg 会话看注入正文已是新版 | I2 | `[人]` |
 | M5 | 冷恢复：resume 旧 Adg 会话框架仍在 | 重启 dsh → resume 旧 Adg 会话 → 同 M1 检查点（这条同时是 design.md 的未观测项的量法） | design 未观测① | `[人]` |
@@ -42,7 +42,7 @@ last_reviewed: 2026-11-29
 | M7 | 设置页关掉「注入框架」→ 框架段消失；再开 → 回来 | 设置页关掉保存 → 发消息看系统提示词里没有框架段 → 再打开保存 → 发消息看框架段回来 | I7 / R11 | `[人]` |
 | M8 | 输入框下方不再有「注入」chip，包里也不再有浏览器半边 | subplugins/skill-inject 目录下已无那颗 chip 的半边源码文件、package.json 无 `./client` 与 `dsh.client` 键；重启 dsh 打开聊天页，输入框下方看不到「注入」开关 | I7 / R11 | `[机检]` |
 | M9 | 打开「子代理也注入技能」→ **不重启**、下一轮派出的子代理系统提示词里出现技能正文；关掉 → 技能正文消失。同理验「子代理也注入正文」——两个开关各管各的 | 设置页分别打开两个子代理开关并保存 → 在同一条会话里再派子代理，看它系统提示词里对应内容出现/消失（**不用重启**）；技能开关关、正文开关开时，子代理只有自定义正文没有技能正文 | R1 / I6 | `[人]` |
-| M10 | 技能列表编辑：在列表里加 thinking-framework、排到 execution-framework 之前、或删掉一项 → **不重启**、下一轮系统提示词里技能正文的顺序/数量跟着变（列表顺序即注入顺序）；再往设置页填自定义正文 → 正文出现在所有技能正文**之后** | 设置页增删/上移下移列表并保存 → 在同一条会话里发下一条消息，看系统提示词那一段的顺序（**不用重启**）；填自定义正文再发，确认它排在技能之后 | I2 / I6 / I7 | `[人]` |
+| M10 | 技能列表编辑：在列表里加 adg-doc-criterion、排到 thinking-framework 之前、或删掉一项 → **不重启**、下一轮系统提示词里技能正文的顺序/数量跟着变（列表顺序即注入顺序）；再往设置页填自定义正文 → 正文出现在所有技能正文**之后** | 设置页增删/上移下移列表并保存 → 在同一条会话里发下一条消息，看系统提示词那一段的顺序（**不用重启**）；填自定义正文再发，确认它排在技能之后 | I2 / I6 / I7 | `[人]` |
 
 ## 沙箱注意
 
