@@ -7,10 +7,11 @@
  *      目录栏的刻度条上**右键**也是同一个开关（左键仍是 dsh 原生跳转）。
  *   2. 一个 DOM"上色器"：把被收藏的轮次在右侧目录栏（TurnNavigator）的轨道条上染成粉色，
  *      并在正文里那一轮的提问行左侧加一道粉色标记。轨道条本身就是按钮，点击即原生跳转
- *      （已加载的直接滚过去，未加载的由 dsh 自己翻页）—— 本插件不另造跳转。
- *   3. 官方设置（左下「更多 / 账号菜单」→「设置」）里一个独立的「书签管理」页：跨会话列出书签，
- *      按「活跃 / 已归档」分页，再按工作区分组（组名可折叠/展开、工具栏一键折叠全部），卡上只显示会话标题，
- *      可跳转、可统一编辑删除、并可一键维护清理已删会话。
+ *      （已加载的直接滚过去，未加载的由 dsh 自己翻页）—— 本插件不另造跳转，只在新会话打开后
+ *      对那颗原生按钮补一次 .click()，让它把视图滚到收藏的轮次。
+ *   3. 左侧边栏「书签管理」面板：跨会话列出书签，按「活跃 / 已归档」分页，再按工作区分组
+ *      （组名可折叠/展开、工具栏一键折叠全部），卡上只显示会话标题；点会话标题或某轮书签会打开会话
+ *      并自动定位到那一轮，可统一编辑删除、并可一键维护清理已删会话。
  *
  * 为什么上色要靠 DOM 属性而不是改 dsh 的组件：TurnNavigator 由 ChatView 直接渲染、不经过任何
  * slot，第三方无法往里插元素。所以只在它已有的 <button data-index> 上加一个 data-adg-tb 属性，
@@ -32,17 +33,17 @@ window.__ModuleLoader__.load({
     const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'];
     /** 重点色：用户点名要的粉色。 */
     const PINK = '#ff5c9d';
-    /** 书签管理页在官方设置里的 section id（图标注册要与它同 id）。 */
+    /** 书签管理面板 id：同时作 sidebar.panellist 的 id 与 main 面板的 key（图标注册也要同 id）。 */
     const SECTION_ID = 'turn-bookmarks';
 
-    /** 文案：星标两键 + 书签管理页（section 入口、标题、状态、动作、跳转、编辑态）。 */
+    /** 文案：星标两键 + 书签管理页（侧边栏入口、标题、状态、动作、跳转、编辑态）。 */
     const DICT = {
       zh: {
         add: '收藏这一轮（右侧目录栏会标成粉色）',
         remove: '取消收藏这一轮',
         nav: '书签管理',
         title: '书签管理',
-        sub: '跨会话查看并清理你收藏过的轮次。书签按工作区分组，点组名折叠/展开；点会话标题可直接跳过去；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
+        sub: '跨会话查看并清理你收藏过的轮次。书签按工作区分组，点组名折叠/展开；点会话标题可直接跳到该轮；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
         loading: '正在加载…',
         emptyActive: '还没有活跃书签。在任意一轮末尾点一下星标即可收藏。',
         emptyArchived: '没有已归档会话的书签。',
@@ -76,7 +77,7 @@ window.__ModuleLoader__.load({
         remove: 'Remove this bookmark',
         nav: 'Bookmarks',
         title: 'Bookmarks',
-        sub: 'Review and clean up your bookmarked turns across sessions. Bookmarks are grouped by workspace — click a group name to fold or unfold it; click a title to open it; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
+        sub: 'Review and clean up your bookmarked turns across sessions. Bookmarks are grouped by workspace — click a group name to fold or unfold it; click a title to open it at that turn; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
         loading: 'Loading…',
         emptyActive: 'No active bookmarks yet. Click the star at the end of any turn to bookmark it.',
         emptyArchived: 'No bookmarks from archived sessions.',
@@ -118,6 +119,7 @@ window.__ModuleLoader__.load({
       'button[data-index][data-adg-tb="1"]:before{background:' + PINK + ' !important;opacity:1 !important;transform:translateY(-50%) scaleX(1) !important}',
       '[data-chat-turn][data-chat-flow-kind="user"][data-adg-tb="1"]{box-shadow:inset 3px 0 0 0 ' + PINK + '}',
       '@media (prefers-reduced-motion: reduce){.atb_star{transition:none}}',
+      '.atb_mgr_page{box-sizing:border-box;height:100%;overflow:auto;padding:22px 26px}',
       '.atb_mgr{display:flex;flex-direction:column;gap:16px;padding:4px 2px;color:var(--dsw-alias-label-primary)}',
       '.atb_mgr_head{display:flex;flex-direction:column;gap:4px}',
       '.atb_mgr_title{font-size:16px;font-weight:600;line-height:1.4}',
@@ -157,7 +159,7 @@ window.__ModuleLoader__.load({
       '.atb_mgr_chip{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
       '.atb_mgr_chip:hover{background:#ff5c9d1f}',
       '.atb_mgr_chip_x{opacity:.7;font-size:13px;line-height:1}',
-      '.atb_mgr_chipstatic{display:inline-flex;align-items:center;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent}',
+      '.atb_mgr_chipstatic{display:inline-flex;align-items:center;appearance:none;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
       '.atb_mgr_foot{display:flex;align-items:center;gap:8px}',
       '.atb_mgr_count{font-size:11px;color:var(--dsw-alias-label-tertiary)}',
       '.atb_mgr_clear{margin-left:auto}',
@@ -181,7 +183,7 @@ window.__ModuleLoader__.load({
     const sessions = new Map();
     /** 书签管理页聚合缓存（stale-while-revalidate）：进页面先秒开上次结果，再后台刷新到最新。 */
     let aggregateCache = null; // { sessions }
-    /** 分组折叠偏好（模块级，不进 settings schema）：关掉设置弹窗再开仍保留；只在本机内存，不写后端。 */
+    /** 分组折叠偏好（模块级，不进 settings schema）：面板重开仍保留；只在本机内存，不写后端。 */
     let collapsedGroups = new Set();
 
     function slotOf(sessionId) {
@@ -281,6 +283,236 @@ window.__ModuleLoader__.load({
     const view = { sessionId: null, railTurns: [] };
     const frame = { pending: false, last: 0 };
 
+    // @adg-jump-helpers-begin —— 以下纯函数会被测试原样抽出做行为验证，别引用闭包外的变量。
+    /** 轨道刻度：只用公开 data-index，不碰构建期哈希类名，也不依赖 aria-label 的语言。 */
+    function railButtons(doc) {
+      if (doc === null || typeof doc.querySelectorAll !== 'function') return [];
+      return Array.prototype.slice.call(doc.querySelectorAll('button[data-index]'));
+    }
+
+    /** 兜底：从 aria-label（「跳转到第 3 轮」/「Jump to turn 3」/「加载并跳转到第 3 轮」）取轮次。 */
+    function turnFromLabel(element) {
+      const label = element.getAttribute('aria-label');
+      if (typeof label !== 'string') return null;
+      const found = label.match(/[0-9]+/);
+      if (found === null) return null;
+      const value = Number(found[0]);
+      return Number.isInteger(value) && value >= 0 ? value : null;
+    }
+
+    /** 刻度对应的轮次：aria-label 优先（任意数字语言），读不到才按 data-index + railTurns 回退。 */
+    function buttonTurn(button, railTurns) {
+      const fromLabel = turnFromLabel(button);
+      if (fromLabel !== null) return fromLabel;
+      const index = Number(button.getAttribute('data-index'));
+      if (Number.isInteger(index) && index >= 0 && Array.isArray(railTurns)) {
+        const fromOutline = railTurns[index];
+        if (Number.isInteger(fromOutline) && fromOutline >= 0) return fromOutline;
+      }
+      return null;
+    }
+
+    /**
+     * 刻度所在的 nav：从带 data-index 的按钮往上找，且该 nav 里确有同类按钮。
+     * 不按 aria-label 文案筛语言，只按「数字轮次 + 同组按钮」认轨道，避免全应用其它
+     * data-index 按钮（tanstack/devtools 等）被误当刻度。
+     */
+    function railNav(doc) {
+      const buttons = railButtons(doc);
+      for (const button of buttons) {
+        if (typeof button.closest !== 'function') continue;
+        const nav = button.closest('nav');
+        if (nav === null || nav === undefined || typeof nav.querySelectorAll !== 'function') continue;
+        const inside = Array.prototype.slice.call(nav.querySelectorAll('button[data-index]'));
+        if (inside.length === 0) continue;
+        if (inside.some(candidate => turnFromLabel(candidate) !== null)) return nav;
+        // 某些 locale 的 aria-label 可能暂时拿不到数字；轨道 nav 的首子是 scroller，
+        // 仍按公开结构认它，轮次号交给 buttonTurn 的 data-index + railTurns 回退。
+        const first = nav.firstElementChild;
+        if (first !== null && first !== undefined && first.nodeType === 1) return nav;
+      }
+      return null;
+    }
+
+    /** 只取轨道 nav 内的刻度；全应用其它 data-index 按钮一律不碰。 */
+    function railButtonsInNav(doc) {
+      const nav = railNav(doc);
+      if (nav === null) return [];
+      const inside = Array.prototype.slice.call(nav.querySelectorAll('button[data-index]'));
+      return inside.filter(button => typeof button.closest !== 'function' || button.closest('nav') === nav);
+    }
+
+    /**
+     * 找到刻度的滚动容器：DSH 的 nav 第一个子元素就是 scroller，不改类名也能拿到。
+     * 它只用来把目标刻度滚进虚拟窗口，最终跳转仍由 button.click() 走 dsh 原生逻辑。
+     */
+    function railScroller(doc, buttons) {
+      const nav = railNav(doc);
+      if (nav === null) return null;
+      const first = nav.firstElementChild;
+      if (first !== null && first !== undefined && first.nodeType === 1) return first;
+      return typeof nav.querySelector === 'function' ? nav.querySelector('div') : null;
+    }
+
+    /** 目标轮次在数据里的下标：outline 有就用它，否则按「轮次从 1 连续」兜底。 */
+    function targetIndex(turn, railTurns) {
+      if (Array.isArray(railTurns)) {
+        const found = railTurns.indexOf(turn);
+        if (found >= 0) return found;
+      }
+      return turn > 0 ? turn - 1 : 0;
+    }
+
+    /**
+     * 计算下一次要试的 scrollTop。DSH 的虚拟轨道每轮 10px、前后各 1px padding，
+     * 居中公式 start + 5 - clientHeight/2。试过的位置记在 probes 里，不重复扫。
+     */
+    function probeScrollTops(scroller, turn, railTurns, probes) {
+      const max = Math.max(0, Number(scroller.scrollHeight || 0) - Number(scroller.clientHeight || 0));
+      const marks = scroller.firstElementChild;
+      const rawHeight = marks !== null && marks !== undefined && marks.style !== undefined ? parseFloat(marks.style.height) : NaN;
+      const total = Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : Number(scroller.scrollHeight || 0);
+      const count = Math.max(1, Math.round((total - 2) / 10));
+      const index = Math.min(count - 1, targetIndex(turn, railTurns));
+      const wanted = Math.round(6 + index * 10 - Number(scroller.clientHeight || 0) / 2);
+      const candidates = [wanted, 0, max * 0.25, max * 0.5, max * 0.75, max];
+      for (const candidate of candidates) {
+        const value = Math.max(0, Math.min(max, Math.round(candidate)));
+        if (probes.indexOf(value) < 0) {
+          probes.push(value);
+          return value;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * 一次定位尝试：目标刻度在当前 DOM 就点它；否则先探测虚拟轨道把刻度滚进窗口；
+     * 轨道不存在或候选耗尽时才退到已渲染正文提问行。status=waiting 表示暂时无法定位。
+     */
+    function performJumpStep(doc, turn, context) {
+      if (doc === null || typeof doc.querySelectorAll !== 'function' || !Number.isInteger(turn) || turn < 0) return { status: 'waiting' };
+      const buttons = railButtonsInNav(doc);
+      for (const button of buttons) {
+        if (buttonTurn(button, context.railTurns) !== turn) continue;
+        button.click();
+        return { status: 'clicked' };
+      }
+      const scroller = railScroller(doc, buttons);
+      if (scroller !== null && typeof scroller.scrollTop === 'number') {
+        const probes = Array.isArray(context.probes) ? context.probes : [];
+        const value = probeScrollTops(scroller, turn, context.railTurns, probes);
+        if (value !== null) {
+          scroller.scrollTop = value;
+          return { status: 'scrolled' };
+        }
+      }
+      const row = typeof doc.querySelector === 'function'
+        ? doc.querySelector('[data-chat-turn="' + turn + '"][data-chat-flow-kind="user"]')
+        : null;
+      if (row !== null && row !== undefined && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'center' });
+        return { status: 'row' };
+      }
+      return { status: 'waiting' };
+    }
+
+    function jumpExpired(pending, now) {
+      return pending.turn !== null && now > pending.expires;
+    }
+
+    function jumpMatchesSession(viewSessionId, pending) {
+      return pending.sessionId !== null && viewSessionId === pending.sessionId;
+    }
+
+    /**
+     * openSession 把 main 从书签管理切回 chat 时，正文提问行先到、TurnNavigator 后到。
+     * 轨道尚未渲染就滚正文行会把 pending 提前消费掉，所以这里只认轨道是否存在。
+     */
+    function waitingForRail(doc) {
+      return railButtonsInNav(doc).length === 0;
+    }
+
+    /** 下一次自唤醒延迟的纯计算，供假时钟行为用例钉住（不靠字符串断言）。 */
+    function nextWakeDelay(now, nextProbeAt, status, gap) {
+      if (status === 'throttled') return Math.max(0, Number(nextProbeAt) - Number(now));
+      return Math.max(0, Number(gap) || 0);
+    }
+    // @adg-jump-helpers-end
+
+    /**
+     * 从书签页点开会话时要顺带定位到那一轮。openSession 只认会话 id，没有 turn 参数；
+     * 这里把目标轮次挂在模块级，等新会话的星标把 view.sessionId 切过去后，由 paint() 反复尝试：
+     * 先把虚拟轨道滚到目标刻度附近，找到后点 dsh 自己的按钮（右键收藏那条路完全不碰 click）。
+     */
+    const pendingJump = { sessionId: null, turn: null, expires: 0, probes: [], nextProbeAt: 0 };
+    const PENDING_JUMP_MS = 10000;
+    const PROBE_GAP_MS = 150;
+    let pendingWake = null;
+    function cancelPendingWake() {
+      if (pendingWake !== null) {
+        clearTimeout(pendingWake);
+        pendingWake = null;
+      }
+    }
+    function wakePendingJump(delay) {
+      if (pendingWake !== null) return;
+      pendingWake = setTimeout(() => {
+        pendingWake = null;
+        if (pendingJump.turn === null) return;
+        paint();
+      }, Math.max(0, Number(delay) || 0));
+    }
+    function clearPendingJump() {
+      cancelPendingWake();
+      pendingJump.sessionId = null;
+      pendingJump.turn = null;
+      pendingJump.expires = 0;
+      pendingJump.probes = [];
+      pendingJump.nextProbeAt = 0;
+    }
+    function notePendingJump(sessionId, turn) {
+      clearPendingJump();
+      pendingJump.sessionId = sessionId;
+      pendingJump.turn = turn;
+      pendingJump.expires = Date.now() + PENDING_JUMP_MS;
+      pendingJump.probes = [];
+      pendingJump.nextProbeAt = 0;
+    }
+    function consumePendingJump() {
+      const now = Date.now();
+      if (jumpExpired(pendingJump, now)) {
+        clearPendingJump();
+        return;
+      }
+      if (pendingJump.turn === null || !jumpMatchesSession(view.sessionId, pendingJump)) return;
+      if (now < pendingJump.nextProbeAt) {
+        // 关键：节流早退必须自己约下一次唤醒，否则静态会话在 150ms 后再没人推进。
+        wakePendingJump(nextWakeDelay(now, pendingJump.nextProbeAt, 'throttled', PROBE_GAP_MS));
+        return;
+      }
+      // 关键：openSession 后轨道比正文晚到。此刻退正文行会 clearPendingJump，
+      // 等 TurnNavigator 渲染出来 dsh 已把 active 恢复到原轮次，jump 就永久丢了。
+      if (waitingForRail(document)) {
+        pendingJump.nextProbeAt = now + PROBE_GAP_MS;
+        wakePendingJump(nextWakeDelay(now, pendingJump.nextProbeAt, 'waiting', PROBE_GAP_MS));
+        return;
+      }
+      const result = performJumpStep(document, pendingJump.turn, {
+        railTurns: view.railTurns,
+        probes: pendingJump.probes,
+      });
+      if (result.status === 'clicked' || result.status === 'row') {
+        clearPendingJump();
+        return;
+      }
+      // 给虚拟列表一点渲染时间，别在同一帧里连扫好几个位置把目标跳过去；候选耗尽也别忙等。
+      if (result.status === 'scrolled' || result.status === 'waiting') {
+        pendingJump.nextProbeAt = now + PROBE_GAP_MS;
+        wakePendingJump(nextWakeDelay(now, pendingJump.nextProbeAt, result.status, PROBE_GAP_MS));
+      }
+    }
+
     /**
      * 流式输出时 body 每帧都在变，按 rAF 合并之外再加一个最小间隔（80ms），
      * 免得长会话里每帧都全文档扫一遍按钮和提问行。
@@ -315,16 +547,6 @@ window.__ModuleLoader__.load({
       return Array.from(turns).sort((left, right) => left - right);
     }
 
-    /** 兜底：从 aria-label（「跳转到第 3 轮」/「Jump to turn 3」）里取第一个数字。 */
-    function turnFromLabel(element) {
-      const label = element.getAttribute('aria-label');
-      if (typeof label !== 'string') return null;
-      const found = label.match(/[0-9]+/);
-      if (found === null) return null;
-      const value = Number(found[0]);
-      return Number.isInteger(value) && value >= 0 ? value : null;
-    }
-
     function applyAttr(element, on) {
       if (on) {
         if (element.getAttribute('data-adg-tb') !== '1') element.setAttribute('data-adg-tb', '1');
@@ -335,22 +557,17 @@ window.__ModuleLoader__.load({
 
     /** 一个刻度按钮对应的轮次号：优先 aria-label，回退 turnOutline 下标（见 R5）。 */
     function turnForButton(button) {
-      const index = Number(button.getAttribute('data-index'));
-      const mapped = Number.isInteger(index) && index >= 0 && index < view.railTurns.length ? view.railTurns[index] : null;
-      const fromLabel = turnFromLabel(button);
-      return fromLabel === null ? mapped : fromLabel;
+      return buttonTurn(button, view.railTurns);
     }
 
     function paint() {
       if (typeof document === 'undefined') return;
       const slot = view.sessionId === null ? undefined : sessions.get(view.sessionId);
       const marked = slot === undefined ? new Set() : slot.turns;
-      // 目录栏刻度就是唯一的 button[data-index]（全应用 grep 只有它），再用 aria-label 里的
-      // "turn/轮" 认一遍，避免将来别处出现同属性按钮被误染。轮次号**优先从 aria-label 读**：
-      // 它不依赖"下标与 outline 对齐"，流式新轮次让 outline 短暂落后时也不会染错一格。
-      for (const button of document.querySelectorAll('button[data-index]')) {
-        const label = button.getAttribute('aria-label');
-        if (typeof label !== 'string' || !/turn|轮/i.test(label)) continue;
+      // 只在 DSH 轨道 nav 内取刻度：按 aria-label 里的数字认轮次（8 种 locale 文案不同，
+      // 但都带目标轮次数字），读不到才回退 railTurns[i]。不按 turn/轮 文案筛，也不碰
+      // 宿主/其它插件在 nav 外渲染的 data-index 按钮。
+      for (const button of railButtonsInNav(document)) {
         const turn = turnForButton(button);
         applyAttr(button, turn !== null && marked.has(turn));
       }
@@ -359,6 +576,7 @@ window.__ModuleLoader__.load({
         const turn = Number(row.getAttribute('data-chat-turn'));
         applyAttr(row, Number.isInteger(turn) && marked.has(turn));
       }
+      consumePendingJump();
     }
 
     /** 启动上色器并返回卸载函数（观察器、监听器、帧回调全部回收）。 */
@@ -382,8 +600,8 @@ window.__ModuleLoader__.load({
         if (target === null || typeof target.closest !== 'function') return;
         const button = target.closest('button[data-index]');
         if (button === null) return;
-        const label = button.getAttribute('aria-label');
-        if (typeof label !== 'string' || !/turn|轮/i.test(label)) return;
+        const nav = railNav(document);
+        if (nav === null || (typeof nav.contains === 'function' && !nav.contains(button))) return;
         if (view.sessionId === null || view.sessionId === undefined) return;
         const turn = turnForButton(button);
         if (turn === null) return;
@@ -394,6 +612,7 @@ window.__ModuleLoader__.load({
       document.addEventListener('contextmenu', onContextMenu, true);
       schedulePaint();
       return () => {
+        clearPendingJump();
         observer.disconnect();
         document.removeEventListener('scroll', repaint, true);
         document.removeEventListener('contextmenu', onContextMenu, true);
@@ -460,7 +679,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    // ---- 书签管理页（官方设置 settings.section 的内容列）--------------------------------
+    // ---- 书签管理页（左侧边栏面板 + 同名 main 面板的内容）----------------------------
 
     /** 把聚合路由回包收成可渲染的会话记录；空书签与坏记录直接丢。status 决定分页。 */
     function cleanSessions(raw) {
@@ -592,7 +811,7 @@ window.__ModuleLoader__.load({
     /**
      * 书签管理页：读聚合路由，按会话分「活跃 / 已归档」两页列出书签，页内再按工作区分组。
      * 工作区只作分组头（可折叠/展开，工具栏一键折叠全部），卡上只留会话标题（displayTitle）；
-     * 点标题跳到该会话并关掉设置；工具栏一个「编辑」按钮统一切换全页可删态（防误触）；「维护」清掉已删会话的书签。
+     * 点标题或轮次 chip 打开会话并自动定位到该轮（借 dsh 原生跳转）；工具栏一个「编辑」按钮统一切换全页可删态（防误触）；「维护」清掉已删会话的书签。
      * 加载优化：模块级 aggregateCache 先秒开上次结果、再后台刷新；会话/工作区映射与分组用 useMemo 缓存。
      */
     function BookmarkManagerPage(props) {
@@ -622,7 +841,7 @@ window.__ModuleLoader__.load({
           : null,
       );
 
-      // 折叠偏好只在本地内存里回写：关掉设置重开仍保留，但从不写后端、不进 settings schema。
+      // 折叠偏好只在本地内存里回写：面板重开仍保留，但从不写后端、不进 settings schema。
       useEffect(() => {
         collapsedGroups = collapsed;
       }, [collapsed]);
@@ -798,15 +1017,23 @@ window.__ModuleLoader__.load({
         });
       }
 
-      function jumpTo(record, summary) {
+      function jumpTo(record, summary, turnNo) {
         if (record.status !== 'active' || summary === undefined) return;
+        const turn = Number(turnNo);
+        if (!Number.isInteger(turn) || turn < 0) return;
+        if (typeof props.openSession !== 'function') return;
+        const sessionId = summary.id || record.sessionId;
+        let opened = false;
         try {
-          if (typeof props.openSession === 'function') props.openSession(summary.id || record.sessionId);
+          opened = props.openSession(sessionId) !== false;
         } catch (error) {
           console.warn('[adg-turn-bookmarks] 打开会话失败：', error);
           return;
         }
-        if (typeof props.close === 'function') props.close();
+        // 只有 openSession 真发起后才登记；失败/不支持时绝不留下 10 秒的悬挂 pending。
+        if (!opened) return;
+        notePendingJump(sessionId, turn);
+        schedulePaint();
       }
 
       function titleOf(record, summary) {
@@ -967,7 +1194,7 @@ window.__ModuleLoader__.load({
                           className: 'atb_mgr_jump',
                           title: t('open'),
                           'aria-label': t('open') + '：' + titleText,
-                          onClick: () => jumpTo(record, summary),
+                          onClick: () => jumpTo(record, summary, record.turns[0]),
                         },
                           titleText,
                           h('span', { className: 'atb_mgr_jumpicon', 'aria-hidden': 'true' }, '↗'),
@@ -995,7 +1222,14 @@ window.__ModuleLoader__.load({
                                 turnText(t, turnNo),
                                 h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
                               )
-                            : h('span', { key: turnNo, className: 'atb_mgr_chipstatic' }, turnText(t, turnNo)),
+                            : h('button', {
+                                key: turnNo,
+                                type: 'button',
+                                className: 'atb_mgr_chipstatic',
+                                title: t('open') + ' · ' + turnText(t, turnNo),
+                                'aria-label': t('open') + ' · ' + turnText(t, turnNo),
+                                onClick: () => jumpTo(record, summary, turnNo),
+                              }, turnText(t, turnNo)),
                         ),
                       ),
                       h('div', { className: 'atb_mgr_foot' },
@@ -1021,7 +1255,12 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'atb_mgr' }, children);
     }
 
-    /** 官方设置左侧导航的书签图标（可选；不注册就用默认齿轮）。 */
+    /** main 面板的页面壳：layout 的 .mainPanel 不给滚动/内边距，这里补上（与 Adg 设置同口径）。 */
+    function BookmarkManagerPanel(props) {
+      return h('div', { className: 'atb_mgr_page' }, h(BookmarkManagerPage, props));
+    }
+
+    /** 侧边栏「书签管理」面板的书签图标（与 sidebar.panellist 同 id，DSH 经 sidebar.panel.icon 找它）。 */
     function BookmarkGlyph(props) {
       const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18;
       const active = props.active === true;
@@ -1055,41 +1294,35 @@ window.__ModuleLoader__.load({
         ),
       );
 
-      // 官方设置「更多 → 设置」弹窗里的独立书签管理页：注册一个 settings.section（左侧导航入口）
-      // 与可选的 settings.section.icon（书签图标；不注册则用默认齿轮）。
-      // inject face 在渲染时求值：sessions 取会话标题，openSession 走 uiWorkspace 跳转。
-      ctx.slots.inject('settings.section', () =>
+      // 书签管理从官方设置移到左侧边栏：一个 sidebar.panellist 入口 + 同名 main 面板，
+      // 图标就是这里注册的组件 —— DSH 的 sidebar.panel.icon 工厂会按 id 回头渲染它。
+      // main 面板没有内边距/滚动，所以用 BookmarkManagerPanel 这层壳补上，和 Adg 设置的 as_page 同口径。
+      const managerFace = () => ({
+        t,
+        sessions: ctx.get('sessions'),
+        workspaces: ctx.get('workspaces'),
+        openSession: sessionId => {
+          const workspace = ctx.get('uiWorkspace');
+          if (!workspace || typeof workspace.openSession !== 'function') return false;
+          workspace.openSession(sessionId);
+          return true;
+        },
+      });
+
+      ctx.slots.inject('main', () =>
         ctx.slots.register(
-          {
-            name: 'settings.section',
-            id: SECTION_ID,
-            order: 100,
-            locale: NS,
-            label: () => t('nav'),
-            inject: () => ({
-              t,
-              sessions: ctx.get('sessions'),
-              workspaces: ctx.get('workspaces'),
-              openSession: sessionId => {
-                const workspace = ctx.get('uiWorkspace');
-                if (workspace && typeof workspace.openSession === 'function') workspace.openSession(sessionId);
-              },
-            }),
-          },
-          BookmarkManagerPage,
+          { name: 'main', key: SECTION_ID, locale: NS, inject: managerFace },
+          BookmarkManagerPanel,
         ),
       );
 
-      ctx.slots.inject('settings.section.icon', () =>
+      ctx.slots.inject('sidebar.panellist', () =>
         ctx.slots.register(
-          {
-            name: 'settings.section.icon',
-            id: SECTION_ID,
-            locale: NS,
-          },
-          props => h(BookmarkGlyph, { size: props.size, active: props.active }),
+          { name: 'sidebar.panellist', id: SECTION_ID, order: 5, label: () => t('nav'), locale: NS },
+          BookmarkGlyph,
         ),
       );
+
 
       ctx.effect(() => startPainter(), 'adg-turn-bookmarks: rail painter');
     }

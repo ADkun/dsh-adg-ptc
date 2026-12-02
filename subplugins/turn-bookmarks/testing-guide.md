@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 24 / pass 24 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 33 / pass 33 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -42,14 +42,23 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | DELETE 清空 sidecar；再 GET 回空列表 | 删文件后 GET 仍是空 |
 | GET 聚合：列出有书签的会话，跳过空书签与无 sidecar | 前缀根空路径 GET 返回 `{ok,sessions,counts}`；只列有 sidecar 且 turns 非空的会话，字段 sessionId/project/updatedAt/turns/status 齐全，counts 三态合计正确 |
 | GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态 | R15：造 sidecar+写 `session.v4.jsonl.zstd`=active；无日志=deleted；`ctx.get('workspaceRegistry')` 返回 `archivedSessionIds:['session-archived']`→archived；断言 `status` 与 `counts {active:1,archived:1,deleted:1}` |
-| 书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `settings.section` 与 `settings.section.icon`、样式前缀 `.atb_mgr` |
-| 书签管理页：标题取会话标题、跳转并关设置、全局单一编辑态、按工作区分组 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 从官方设置移到左侧边栏，注册 main + sidebar.panellist，不劫持图标工厂 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `main`（`key: SECTION_ID`）+ `sidebar.panellist`（`order: 5`，排在插件市场 0 与自动化任务 10 之间）、页面壳 `.atb_mgr_page`，且不含 `name: 'settings.section'` 与 `name: 'sidebar.panel.icon'`（图标由 panellist 组件提供） |
+| 点标题定位到书签 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；标题 `onClick` 传 `record.turns[0]`、源码无 `props.close`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click | R14/I17：源码有 `notePendingJump` / `consumePendingJump` / `performJumpStep` / `probeScrollTops` / `jumpMatchesSession(view.sessionId, pendingJump)` / `PENDING_JUMP_MS = 10000` / `button.click()` / `scrollIntoView({ block: 'center' })`，确认 `openSession` 真发起后才登记（返回 false 立即 return），且无 `addEventListener('click'`；源码无 aria-label 语言过滤，`buttonTurn` 按 `aria-label` 第一个数字优先、读不到按 `data-index` + `railTurns` 回退；刻度只从 `railNav(document)` 认出的轨道 nav 里取，nav 外 `data-index` 按钮不碰；150ms 节流早退用 `wakePendingJump` 的 `setTimeout` 自唤醒，waiting/scrolled 都排下一次唤醒，唤醒延迟由 `nextWakeDelay` 纯函数给出，清理时 `cancelPendingWake()`；`waitingForRail(document)` 在轨道未渲染时拦住正文行回退，不许提前清空 pending |
 | 书签管理页：按稳定键分组、折叠/展开、一键不跨页 | R16：源码有 `workspaceKey` / `groupByWorkspace(records, infoOf)` / `setStateCollapsed` / `toggleGroup(key)` / `aria-controls` / `hidden: isCollapsed` / `allCollapsed`，折叠键带 `tab:` 前缀、toggleGroup 函数体内无 fetch、折叠偏好模块级回写；DICT `collapseAll:` / `expandAll:` / `sessions:` / `ungrouped:` zh+en 各≥2 |
 | 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
 | 同源栅栏 | 跨站来源 403、回环同源放行 |
 | connection 服务在场时以它的判定为准 | R9：401 直接生效，绕过本地栅栏 |
 | 跨半边漂移 | `client.js` 里的 factory id / `ROUTE` / DICT 的 zh-en 键与宿主一致 |
 | 轨道右键是收藏入口，且绝不接管左键跳转 | R12：源码有 `contextmenu` 监听 + `preventDefault`（含卸载时摘除），且没有 `addEventListener('click'` |
+| 自动定位（行为级）：目标刻度在 DOM 时只点一次原生按钮 | 从 `@adg-jump-helpers` 标记原样抽出纯函数；目标按钮 clicks=1、其它刻度 clicks=0、`scrollTop` 不变 |
+| 自动定位（行为级）：虚拟轨道缺目标时先滚进窗口，绝不空等超时 | 先返回 `scrolled` 并记录探测位置；第二次换位置；模拟刻度进入 DOM 后返回 `clicked`，证明不靠 10 秒超时空等 |
+| 自动定位（行为级）：只取轨道 nav 内的刻度，fr/ja 文案按数字识别 | fr `Aller au tour 4` / ja `ターン 4 へ移動` 按第一个数字认轮次；nav 外 `data-index` 按钮不点击 |
+| 自动定位（行为级）：aria-label 无数字时按 data-index + railTurns 回退轮次 | `aria-label` 为 `tours`（无 turn/轮/数字）仍能按 `data-index` 找到目标刻度并只点一次 |
+| 自动定位（行为级）：轨道存在时先探测轨道，探测耗尽才退到正文行 | 有轨道时先返回 `scrolled`、不滚正文；候选全试过才返回 `row` |
+| 自动定位（行为级）：轨道未渲染时只等待，不拿正文行回退冒充定位 | `waitingForRail(noRailDoc) === true`、`waitingForRail(railDoc) === false`；证明此刻 `performJumpStep` 确会返回 `row`，所以 `consumePendingJump` 必须先用 guard 拦住 |
+| 自动定位（行为级）：唤醒延迟由纯函数给出，假时钟可钉住 | `nextWakeDelay(1000,1070,'throttled',150)===70`、waiting/scrolled 均为 150，删掉调用会让行为用例红 |
+| performJumpStep（纯步骤）：无轨道时退到正文提问行；过期/错会话不消费 | `row.scrollIntoView({block:'center'})`；错 `sessionId` 不消费、过期消费（这是纯步骤兜底，不是 `consumePendingJump` 的路径） |
 | 星标进操作栏行、交付卡不挤占 | 源码里有 `[data-turn-tail]{…column…position:relative…}`；星标绝对定位被 `[data-actions-reveal]` 门控（无操作栏的 `closing === null` 轮次不浮起），末子项 `margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))` 同样门控；星标尺寸是 `calc(28px + var(--dsh-content-font-delta,0px))`；正则挡住 `flex-direction:row` 与 `flex-flow:…row`（回归根因护栏） |
 
 ## 测试测不到的（必须真机量）
@@ -82,4 +91,4 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **未观测**：刷新页面 / 重启 dsh 后收藏是否还在；量法：收藏后刷新页面，看星标是否仍为实心、轨道是否仍为粉色（读的是 sidecar）。
 - **未观测**：悬停刻度弹出的问题预览（dsh 自带）是否不受影响；量法：鼠标悬停任一**未收藏**与**已收藏**的刻度，确认气泡仍正常出现、文字颜色未被粉色污染。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
-- **未观测**：设置弹窗「更多 / 账号菜单」→「设置」里是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题是否跳到该会话并关掉设置弹窗；量法：重启 dsh → 左下「更多 / 账号菜单」→「设置」→ 左侧导航点「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 关掉设置重开，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题确认跳到该会话且设置弹窗关闭。
+- **未观测**：左侧边栏「扩展」区是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题/轮次 chip 是否打开该会话并**自动定位到该书签轮次**；量法：重启 dsh → 点左侧边栏「扩展」区的「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 切到别的面板再回来，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题或某轮 chip，确认切到该会话且视口/目录栏定位到该轮（不是只打开会话顶部）。

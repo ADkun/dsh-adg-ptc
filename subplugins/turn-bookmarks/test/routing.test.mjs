@@ -12,6 +12,73 @@ import test from 'node:test';
 import { STORE_FILE, serializeStore } from '../lib/bookmarks.mjs';
 import { ROUTE_PATH, apply, name as pluginName } from '../index.mjs';
 
+/**
+ * 把 client.js 里标记包裹的纯函数原样抽出来跑行为用例。浏览器半边是 __ModuleLoader__ 工厂，
+ * Node 无法直接 import；抽源码比复制一份实现更不容易漂移。
+ */
+function loadJumpHelpers() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('// @adg-jump-helpers-begin');
+  const end = source.indexOf('// @adg-jump-helpers-end', begin + 1);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带自动定位纯函数标记');
+  const body = source.slice(begin, end);
+  return new Function(
+    '"use strict";' + body + '\nreturn { railButtons, railNav, railButtonsInNav, turnFromLabel, buttonTurn, railScroller, targetIndex, probeScrollTops, performJumpStep, jumpExpired, jumpMatchesSession, waitingForRail, nextWakeDelay };',
+  )();
+}
+const jump = loadJumpHelpers();
+
+/** 一个假刻度：只实现自动定位真的用到的 DOM 面，不做完整 DOM 模拟。 */
+function fakeButton(index, turn, nav) {
+  const attrs = { 'data-index': String(index), 'aria-label': '跳转到第 ' + turn + ' 轮' };
+  return {
+    attrs,
+    clicks: 0,
+    getAttribute(key) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, key) ? this.attrs[key] : null;
+    },
+    click() {
+      this.clicks += 1;
+    },
+    closest() {
+      return nav;
+    },
+  };
+}
+
+function fakeRail(turns, scroller) {
+  const nav = {
+    firstElementChild: scroller,
+    querySelector: () => null,
+    querySelectorAll: selector => {
+      assert.equal(selector, 'button[data-index]');
+      return buttons;
+    },
+    contains: button => buttons.indexOf(button) >= 0,
+  };
+  const buttons = turns.map((turn, index) => fakeButton(index, turn, nav));
+  const doc = {
+    querySelectorAll(selector) {
+      assert.equal(selector, 'button[data-index]');
+      return buttons;
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  return { doc, buttons, nav, scroller };
+}
+
+function fakeScroller(totalPx) {
+  return {
+    nodeType: 1,
+    scrollHeight: totalPx,
+    clientHeight: 200,
+    scrollTop: 0,
+    firstElementChild: { style: { height: String(totalPx) + 'px' } },
+  };
+}
+
 /** 一个临时会话根：<root>/<slug>/<sessionDirName>/（模拟 dsh 的真实两层结构）。 */
 function makeRoot(sessionDirName) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-turn-bookmarks-'));
@@ -207,15 +274,20 @@ test('GET 聚合：按磁盘真值标注 active / archived / deleted 三种状�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('书签管理页：client.js 注册 settings.section 入口，id 固定且页面样式前缀齐备', () => {
+test('书签管理页：从官方设置移到左侧边栏，注册 main + sidebar.panellist，不劫持图标工厂', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, 'section id 固定为 turn-bookmarks');
-  assert.equal(source.includes("name: 'settings.section'"), true, '必须注册 settings.section（入口进官方设置）');
-  assert.equal(source.includes("name: 'settings.section.icon'"), true, '顺带注册书签图标');
-  assert.equal(source.includes('.atb_mgr{'), true, '书签管理页样式前缀 atb_mgr');
+  assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, '面板 id 固定为 turn-bookmarks');
+  assert.equal(source.includes("name: 'main'"), true, '书签页挂到 main 面板');
+  assert.equal(source.includes('key: SECTION_ID'), true, 'main 面板 key 与侧边栏 id 同值');
+  assert.equal(source.includes("name: 'sidebar.panellist'"), true, '左侧边栏入口');
+  assert.equal(source.includes('order: 5'), true, '入口排在插件市场(order 0)与自动化任务(order 10)之间');
+  assert.equal(/name: 'sidebar\.panellist'[\s\S]{0,260}BookmarkGlyph/.test(source), true, '图标由 sidebar.panellist 注册的组件提供');
+  assert.equal(source.includes("name: 'sidebar.panel.icon'"), false, '不劫持 DSH 的 sidebar.panel.icon 工厂');
+  assert.equal(source.includes('.atb_mgr_page{'), true, 'main 面板壳提供滚动与内边距');
+  assert.equal(source.includes("name: 'settings.section'"), false, '官方设置弹窗里不再有旧入口');
 });
 
-test('书签管理页：标题取会话标题、点标题跳转并关设置、全局单一编辑态、按工作区分组', () => {
+test('书签管理页：标题取会话标题、点标题定位到书签、全局单一编辑态、按工作区分组', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   // 标题来自客户端会话目录（displayTitle），要用 sessions 服务；工作区要用 workspaces 服务反查分组名
   assert.equal(source.includes("'sessions'"), true, 'inject 要带上 sessions 服务以取会话标题');
@@ -223,7 +295,9 @@ test('书签管理页：标题取会话标题、点标题跳转并关设置、�
   assert.equal(source.includes("'uiWorkspace'"), true, 'inject 要带上 uiWorkspace 以跳转');
   assert.equal(source.includes('displayTitle'), true, '标题取 SessionSummary.displayTitle');
   assert.equal(source.includes('openSession'), true, '跳转走 ctx.uiWorkspace.openSession');
-  assert.equal(source.includes('props.close'), true, '跳转后关闭设置弹窗');
+  assert.equal(source.includes('props.close'), false, 'main 面板被 openSession 替换，不再调 props.close');
+  assert.equal(source.includes('record.turns[0]'), true, '点标题跳到该会话最早的一条书签');
+  assert.equal(source.includes('onClick: () => jumpTo(record, summary, turnNo)'), true, '点某一轮书签跳到那一轮');
   // 全局单一「编辑」按钮：不再有逐卡的 editingId，编辑态是一个布尔 editing
   assert.equal(source.includes('editingId'), false, '不要每个书签一个编辑：去掉 editingId 单卡态');
   assert.equal(/setEditing\b/.test(source), true, '编辑态改用全局布尔 editing');
@@ -260,7 +334,7 @@ test('书签管理页：按稳定键分组、组可折叠/展开、一键折叠�
   assert.equal(source.includes('allCollapsed'), true, '一键按钮按「是否全折叠」切换文案');
   assert.equal(source.includes('next.delete(key)'), true, '一键展开只删当前页的键');
   assert.equal(source.includes('next.add(key)'), true, '一键折叠只加当前页的键');
-  assert.equal(source.includes('collapsedGroups'), true, '折叠偏好跨设置弹窗重开保留（模块级内存，不进 schema）');
+  assert.equal(source.includes('collapsedGroups'), true, '折叠偏好面板重开保留（模块级内存，不进 schema）');
   for (const key of ['collapseAll:', 'expandAll:', 'sessions:', 'ungrouped:']) {
     const count = source.split(key).length - 1;
     assert.equal(count >= 2, true, '文案键 ' + key + ' 需要 zh 与 en 各一份，实际 ' + count);
@@ -336,6 +410,146 @@ test('轨道右键是收藏入口，且绝不接管左键跳转', () => {
   assert.equal(source.includes("removeEventListener('contextmenu'"), true, '卸载要把 contextmenu 监听摘掉');
   assert.equal(source.includes('preventDefault'), true, '右键必须先 preventDefault，别弹浏览器菜单');
   assert.equal(source.includes(clickListen), false, '左键跳转必须保持 dsh 原生行为：本插件不挂 click 监听');
+});
+
+test('点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes('function notePendingJump(sessionId, turn)'), true, '跳转前记下目标轮次');
+  assert.equal(source.includes('function consumePendingJump()'), true, '新会话就绪后消费目标轮次');
+  assert.equal(source.includes('function performJumpStep(doc, turn, context)'), true, '定位走可测的纯步骤');
+  assert.equal(source.includes('function probeScrollTops(scroller, turn, railTurns, probes)'), true, '虚拟化轨道缺目标时先把刻度滚进窗口');
+  assert.equal(source.includes('jumpMatchesSession(view.sessionId, pendingJump)'), true, '等新会话的星标把 view 切过去再定位');
+  assert.equal(source.includes('button.click()'), true, '定位靠点 dsh 自己的轨道按钮（原生 jump/scroll）');
+  assert.equal(source.includes("scrollIntoView({ block: 'center' })"), true, '轨道不存在或探测耗尽时退而滚到正文提问行');
+  assert.equal(source.includes('PENDING_JUMP_MS = 10000'), true, '超时清理悬挂请求，避免将来误跳');
+  assert.equal(source.includes('function wakePendingJump(delay)'), true, '节流早退必须自己约下一次唤醒，静态会话也能推进');
+  assert.equal(source.includes('waitingForRail(document)'), true, '轨道未渲染时不能走正文行回退，必须等轨道出现');
+  assert.equal(source.includes('nextWakeDelay(now, pendingJump.nextProbeAt'), true, '唤醒延迟由纯函数计算，可被假时钟行为用例钉住');
+  assert.equal(source.includes('setTimeout(() => {'), true, '用定时器推进等待中的自动定位');
+  assert.equal(source.includes('cancelPendingWake()'), true, '清理 pending 时一并取消唤醒定时器');
+  assert.equal(source.includes('railButtonsInNav(document)'), true, '染色只在轨道 nav 内取刻度');
+  assert.equal(source.includes("/turn|轮/i.test(label)"), false, '语言白名单已移除，8 种 locale 都能染色与右键');
+  assert.equal(source.includes("addEventListener('click'"), false, '自动定位不得加 click 监听，仍走 dsh 原生跳转');
+  // openSession 真发起后才登记 pending，失败或不支持时不能留下悬挂跳转。
+  assert.equal(source.includes("if (typeof props.openSession !== 'function') return;"), true, '没有 openSession 时不登记');
+  assert.equal(source.includes('opened = props.openSession(sessionId) !== false;'), true, 'openSession 返回 false 视为失败');
+  assert.equal(source.includes('if (!opened) return;'), true, '打开失败立即返回，不 notePendingJump');
+  assert.equal(source.includes('return true;'), true, 'managerFace.openSession 成功时报告 true');
+});
+
+test('自动定位（行为级）：目标刻度在 DOM 时只点一次原生按钮', () => {
+  const rail = fakeRail([1, 2, 3, 8], fakeScroller(1420));
+  const result = jump.performJumpStep(rail.doc, 8, { railTurns: [1, 2, 3, 8], probes: [] });
+  assert.deepEqual(result, { status: 'clicked' });
+  assert.equal(rail.buttons[3].clicks, 1, '只点目标刻度一次');
+  assert.equal(rail.buttons.slice(0, 3).reduce((sum, button) => sum + button.clicks, 0), 0, '不碰别的刻度');
+  assert.equal(rail.scroller.scrollTop, 0, '目标已在 DOM 时不需要滚虚拟轨道');
+});
+
+test('自动定位（行为级）：虚拟轨道缺目标时先滚进窗口，绝不空等超时', () => {
+  const scroller = fakeScroller(1420);
+  const rail = fakeRail([1, 2, 3], scroller);
+  const state = { railTurns: [1, 2, 3, 4, 5, 6, 7, 8, 9], probes: [] };
+  const first = jump.performJumpStep(rail.doc, 8, state);
+  assert.deepEqual(first, { status: 'scrolled' });
+  assert.equal(state.probes.length, 1, '记下试过的位置');
+  assert.ok(scroller.scrollTop >= 0, 'scrollTop 落在合法范围');
+  const firstTop = scroller.scrollTop;
+  const second = jump.performJumpStep(rail.doc, 8, state);
+  assert.deepEqual(second, { status: 'scrolled' });
+  assert.notEqual(scroller.scrollTop, firstTop, '同一帧里不重复扫同一个位置');
+  assert.equal(state.probes.length, 2);
+  // 模拟虚拟化窗口滚动后目标按钮出现：这一步必须能点到它并结束。
+  rail.buttons.push(fakeButton(7, 8, rail.nav));
+  const third = jump.performJumpStep(rail.doc, 8, state);
+  assert.deepEqual(third, { status: 'clicked' });
+  assert.equal(rail.buttons[3].clicks, 1);
+});
+
+test('自动定位（行为级）：只取轨道 nav 内的刻度，fr/ja 文案按数字识别', () => {
+  const scroller = fakeScroller(1420);
+  const rail = fakeRail([], scroller);
+  rail.buttons.push(fakeButton(3, 4, rail.nav));
+  rail.buttons[0].attrs['aria-label'] = 'Aller au tour 4';
+  rail.nav.querySelectorAll = () => [rail.buttons[0]];
+  const outside = { attrs: { 'data-index': '7', 'aria-label': '跳转到第 4 轮' }, getAttribute(k) { return this.attrs[k] ?? null; }, closest: () => null, click() { throw new Error('outside clicked'); } };
+  rail.doc.querySelectorAll = selector => {
+    assert.equal(selector, 'button[data-index]');
+    return [outside].concat(rail.buttons);
+  };
+  assert.deepEqual(jump.railButtonsInNav(rail.doc), [rail.buttons[0]], 'nav 外的 data-index 按钮不能混入');
+  const result = jump.performJumpStep(rail.doc, 4, { railTurns: [1, 2, 3, 4], probes: [] });
+  assert.deepEqual(result, { status: 'clicked' });
+  assert.equal(rail.buttons[0].clicks, 1, 'fr 文案（无 turn 字样）仍能被认出');
+  rail.buttons[0].attrs['aria-label'] = 'ターン 4 へ移動';
+  assert.equal(jump.buttonTurn(rail.buttons[0], [1, 2, 3, 4]), 4, 'ja 文案按第一个数字识别');
+});
+
+test('自动定位（行为级）：aria-label 无数字时按 data-index + railTurns 回退轮次', () => {
+  const scroller = fakeScroller(1420);
+  const rail = fakeRail([], scroller);
+  rail.buttons.push(fakeButton(4, null, rail.nav));
+  rail.buttons[0].attrs['aria-label'] = 'tours';
+  const result = jump.performJumpStep(rail.doc, 5, { railTurns: [1, 2, 3, 4, 5], probes: [] });
+  assert.deepEqual(result, { status: 'clicked' });
+  assert.equal(rail.buttons[0].clicks, 1, '不靠任何语言文案也能找到目标刻度');
+});
+
+test('自动定位（行为级）：轨道存在时先探测轨道，探测耗尽才退到正文行', () => {
+  const scroller = fakeScroller(1420);
+  const rail = fakeRail([1, 2, 3], scroller);
+  let rowScrolls = 0;
+  rail.doc.querySelector = () => ({ scrollIntoView: () => { rowScrolls += 1; } });
+  const state = { railTurns: [1, 2, 3, 4, 5], probes: [] };
+  const first = jump.performJumpStep(rail.doc, 5, state);
+  assert.deepEqual(first, { status: 'scrolled' });
+  assert.equal(rowScrolls, 0, '轨道还在时不能先滚正文、跳过原生轨道高亮');
+
+  const exhausted = { railTurns: [1, 2, 3, 4, 5], probes: [0, 305, 610, 915, 1220] };
+  const fallback = jump.performJumpStep(rail.doc, 5, exhausted);
+  assert.deepEqual(fallback, { status: 'row' });
+  assert.equal(rowScrolls, 1, '探测耗尽后才退到正文提问行');
+});
+
+test('自动定位（行为级）：轨道未渲染时只等待，不拿正文行回退冒充定位', () => {
+  let rowScrolls = 0;
+  const doc = {
+    querySelectorAll: () => [],
+    querySelector: () => ({ scrollIntoView: () => { rowScrolls += 1; } }),
+  };
+  assert.equal(jump.waitingForRail(doc), true, 'openSession 后 chat 先到、轨道后到：此时必须判为未就绪');
+  // 这正是真机 bug：若此刻调 performJumpStep 会走 row 分支并让 consumePendingJump 清空 pending。
+  assert.deepEqual(jump.performJumpStep(doc, 8, { railTurns: [], probes: [] }), { status: 'row' });
+  assert.equal(rowScrolls, 1, '证明回退确实会滚正文——所以 consume 必须先拦住它');
+  const scroller = fakeScroller(1420);
+  const rail = fakeRail([1, 8], scroller);
+  assert.equal(jump.waitingForRail(rail.doc), false, '轨道出现后才允许消费 pending');
+});
+
+test('自动定位（行为级）：唤醒延迟由纯函数给出，假时钟可钉住', () => {
+  assert.equal(jump.nextWakeDelay(1000, 1070, 'throttled', 150), 70, '节流早退按剩余时间唤醒');
+  assert.equal(jump.nextWakeDelay(1000, 1150, 'waiting', 150), 150, '等轨道/探测等待按固定间隔唤醒');
+  assert.equal(jump.nextWakeDelay(1000, 1150, 'scrolled', 150), 150, '滚动后也按固定间隔唤醒');
+  assert.equal(jump.nextWakeDelay(1000, 0, 'waiting', 0), 0, '无间隔时不造负延迟');
+});
+
+test('自动定位（行为级）：无轨道时退到正文提问行；过期/错会话不消费', () => {
+  let scrolledWith = null;
+  const row = {
+    scrollIntoView(options) {
+      scrolledWith = options;
+    },
+  };
+  const doc = { querySelectorAll: () => [], querySelector: () => row };
+  const result = jump.performJumpStep(doc, 5, { railTurns: [], probes: [] });
+  assert.deepEqual(result, { status: 'row' });
+  assert.deepEqual(scrolledWith, { block: 'center' });
+
+  const pending = { sessionId: 's1', turn: 5, expires: 1000 };
+  assert.equal(jump.jumpMatchesSession('s2', pending), false, '不同会话不能误消费');
+  assert.equal(jump.jumpMatchesSession('s1', pending), true);
+  assert.equal(jump.jumpExpired(pending, 999), false);
+  assert.equal(jump.jumpExpired(pending, 1001), true, '过期要清理');
 });
 
 test('星标进操作栏行（且仅在有操作栏时），交付卡不受挤占', () => {
