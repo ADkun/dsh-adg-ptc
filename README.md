@@ -10,17 +10,18 @@
 - **`subplugins/settings/`** —— 仓库内部第一方子插件 `adg-settings`：在左侧边栏「扩展」区注册一个入口 **Adg 设置**（点开是同名 main 面板，设置弹窗里不再保留这一页），把 `adg-notify` 的**三项行为**（**通知默认标题** / **响提示音** / **通知常驻**）与 `adg-skill-inject` 的**五项行为**（**注入框架** 开关 / **注入技能列表**（有序、可增删可排序可空，从当前可用技能里枚举，**默认只含 `thinking-framework`**）/ **子代理也注入技能正文** 开关（默认关）/ **自定义注入正文**（永远追加在技能之后，空＝不追加）/ **子代理也注入正文** 开关（默认关））做成可配置项，改动写进 `${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（优先当前 profile 目录；本机实际就是 `<profile>\adg-settings.json`），**保存后立即生效、不用重启**（没有这项设置时通知走出厂默认）。它同时是一套**登记表驱动的框架**：加一项配置只需在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS` 加一条登记 + 在 `subplugins/settings/client.js` 的 DICT 补两条文案（zh/en），宿主与客户端逻辑都不用改 —— 详见下方「设置页（Adg 设置）」一节；
 - **`subplugins/skill-inject/`** —— 仓库内部第一方子插件 `adg-skill-inject`：把一组技能正文 + 追加的自定义正文注入 **Adg 会话（调度智能体，以及按各自开关开启后的子代理）**的系统提示词 —— 不依赖模型自觉去 read（persona 级的"先读技能"指令已被证过不可靠），系统提示词不参与折叠，"不许压缩"由机制天然满足。技能正文默认取思考框架 `skills/thinking-framework/SKILL.md`（可在「左侧边栏 → 扩展 → Adg 设置」里从当前可用技能里增删、排序多份），还能在那一页追加一段自定义正文（永远排在技能正文之后）。**只在 Adg PTC 模式注入**：按 preset 身份（`adg-ptc`）逐 agent 判定，其他 preset 的会话一律不注入；子代理要不要也带技能正文 / 自定义正文，由设置页两个独立开关「**子代理也注入技能正文**」「**子代理也注入正文**」分别决定（默认都关 —— 关着时只有调度者有）。不注册任何工具；
 - **`subplugins/turn-bookmarks/`** —— 仓库内部第一方子插件 `adg-turn-bookmarks`：**不注册任何工具**，在每一轮回答末尾放一颗星标 —— 点一下把这一轮收藏，已收藏的轮次在**右侧目录栏的轨道条**上染成粉色、正文里该轮提问行左侧加一道粉线；再点一下取消（也可以直接在**轨道条上右键**切换收藏/取消，左键仍是 dsh 原生跳转，插件不拦）。最终仍借 dsh 原生轨道按钮跳转；目标刻度被虚拟化时按公开 DOM 契约探测 `scrollTop` 让它进窗口后补一次 `click`（不改目录栏组件、不接管 `click`）。书签存在**每个会话自己目录**下的 sidecar `adg-turn-bookmarks.json`（宿主半边一条同源栅栏路由读写它），所以删会话时书签跟着一起删；另在**左侧边栏「扩展」区**有一个**「书签管理」**面板，按会话汇总所有已收藏的轮次：书签**按工作区分组**（组名可折叠/展开，工具栏一键折叠全部）、卡上只留会话标题、按**「活跃 / 已归档」分页**、用**一个「编辑」按钮**统一切换全页可删（防误触）、点会话标题或轮次 chip 可**跳到该会话并自动定位到该书签轮次**（借 dsh 原生轨道按钮；目标刻度被虚拟化时探测 `scrollTop` 让它进窗口后补一次 `click`，不另造跳转、不接管 `click`），并可用**「维护」**一键清掉已删除会话的书签（跨会话总览）；细节与边界见 `subplugins/turn-bookmarks/design.md`；
-- **`subplugins/ptc-parallel/`** —— 仓库内部第一方子插件 `adg-ptc-parallel`：**不注册任何工具**，给 **PTC 呈现的 agent（调度者与子代理都算）**注入一段「PTC 并行执行」的系统提示词 —— 说清无依赖的调用该在**一次 `run_code` 里一次全发**；末尾那份**可并发 / 独占清单每次组装提示词时现算**（按该 agent 当前可见的工具），不写死工具名；
+- **`subplugins/tool-parallel/`** —— 仓库内部第一方子插件 `adg-tool-parallel`：**不注册任何工具**，给**每个** agent（调度者与子代理都算，不按 preset、不按呈现模式设门槛）注入一段「并行执行（一次输出里多做）」的系统提示词 —— 讲清无依赖的调用该在**一次输出里一次全发**、有依赖的串行接、平台按每个工具自己的并发安全声明调度（声明了并发的并行跑，没声明的一律独占形成 barrier）；**PTC 呈现只是特例**：那种会话里正文多一句「所谓一次输出里多发，就是在同一次 `run_code` 程序里并发 `await tools.x()`」；末尾那份**可并发 / 独占清单每次组装提示词时现算**（按该 agent 当前可见的工具），不写死工具名；
 - **`subplugins/harness-identity/`** —— 仓库内部第一方子插件 `adg-harness-identity`：**不注册任何工具**，在**每个 `adg-ptc` 的 agent（调度者与子代理都算）自己的 scope** 上注册**三段**与平台固定段**同名（`harness:identity` / `harness:source` / `app:web-surface`）、正文为空**的系统提示词 section —— scoped 同名 section 覆盖 global 同名那条、空文本在渲染时被丢弃，于是系统提示词里**开头那一行** `You are an AI agent, powered by DeepSeek Harness.` 与 checkout 说明段、Web GUI 说明段这三段平台默认话术被**完全去掉**（不替换成别的话、不留空行；含子代理；那两段同名的 runtime-context“当前值行”是另一套机制，不删）；
 - **`subplugins/sandbox-notice/`** —— 仓库内部第一方子插件 `adg-sandbox-notice`：**不注册任何工具**，在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行；denied 拒绝句与其它内容都不动）；
 - **`subplugins/tool-timeout-mgm/`** —— 仓库内部第一方子插件 `adg-tool-timeout-mgm`：**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、范围 1–3600）同步进 PTC 运行时的 `config.timeoutMs`（并保证 `maxTimeoutMs` 不小于它），使「省略 `timeoutMs` 的 `run_code`」以该值为默认执行预算；改完设置页即时生效、不用重启，但装插件本身仍要重启 dsh；
-- **`skills/`** —— 六份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）：
+- **`skills/`** —— 七份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）：
   - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
   - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
   - `adg-grill-me` —— 给**调度智能体自己**看：把方案 / 决策画成设计树，按「轮」追问整个前沿、每问附推荐答案；事实自己查（要子代理就经 `delegate` 现派）、决策一律交用户、**没调 `delegate` 就不许声称派了子代理**、共识达成前不动手。它同时是用户入口（`/adg-grill-me`），取代原先外部的 `dsh-grill-me` 插件；
   - `adg-session-handoff` —— 给**调度智能体自己**看：用户调用后把当前会话交接给一个**全新会话**，产出一份可直接整块粘贴的**交接提示词**（目标与验收 / 硬约束 / 已定决策与理由 / 当前状态与产物 / 环境事实 / 未决项 / 已排除的路 / 下一步与起手句）；判据是新会话零上下文只读这份字就能不追问、不重走弯路地接着干。它同时是用户入口（`/adg-session-handoff`）；
   - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `testing-guide.md` 与 `_index.md` 的写作规范、质量红线清单与反模式；
   - `thinking-framework` —— 给**调度智能体**用：思考框架正文不靠人 read —— 由 `adg-skill-inject` 插件（见上）直接注入调度者系统提示词；技能文件本身是正文的事实源（改完重启即换）；它可加入设置页的「**注入技能列表**」（出厂默认列表只含它自己；可加多份、排序、清空）；
+  - `agsi-elegance` —— 给**做交付的调度者与子代理**看：用户自己的一份准则（`D:/dsh/agsi.md` 的入库版）—— 优雅与审美（结果优雅六条 / 过程优雅三条 / 交付前自问）、执行框架（目标 · 为谁服务 · 范围 · 验证标准 + 三级闭环验证）、程序化与脱敏；与 `thinking-framework` 分工：后者管「怎么想」，它管「做成什么样」；
 
 要看**怎么改这个仓库**（命令、红线、模块地图、质量门）请看根 `AGENTS.md`；本文是给人看的：怎么装、怎么用、怎么排错。
 
@@ -76,10 +77,21 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `subplugins/settings/` | 稳定副本（`plugins/adg-settings/`，9 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-3 / 4c-6 / 4c-7 步做的就是这个） | **重启 dsh** 后左侧边栏「扩展」区才出现「Adg 设置」入口；**页面里的改动保存即生效，不用重启** |
 | `subplugins/skill-inject/` | 稳定副本（`plugins/adg-skill-inject/`，9 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-4 / 4c-8 / 4c-9 步做的就是这个） | **重启 dsh** + 新 Adg 会话 |
 | `subplugins/turn-bookmarks/` | 稳定副本（`plugins/adg-turn-bookmarks/`，8 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-7 / 4c-14 / 4c-15 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话 |
-| `subplugins/ptc-parallel/` | 稳定副本（`plugins/adg-ptc-parallel/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-6 / 4c-12 / 4c-13 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新 PTC 会话（子代理那侧也有该段） |
+| `subplugins/tool-parallel/` | 稳定副本（`plugins/adg-tool-parallel/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-6 / 4c-12 / 4c-13 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话（**标准模式与 Adg 模式都应有该段**；PTC 会话多一句 `run_code` 特例，标准模式不含 `run_code`；子代理那侧也有该段） |
 | `subplugins/harness-identity/` | 稳定副本（`plugins/adg-harness-identity/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-8 / 4c-16 / 4c-17 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后系统提示词里开头那行 `You are an AI agent…` 与 checkout 段、Web GUI 段三段平台默认话术都不再出现 |
 | `subplugins/sandbox-notice/` | 稳定副本（`plugins/adg-sandbox-notice/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后跑 `run_code`，结果末尾才不再有那句状态声明 |
 | `subplugins/tool-timeout-mgm/` | 稳定副本（`plugins/adg-tool-timeout-mgm/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-10 / 4c-20 / 4c-21 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后，设置页「run_code 超时」才被同步进运行时；页面里改该值即时生效、不用重启 |
+
+### 从 `adg-ptc-parallel` 改名成 `adg-tool-parallel` 的迁移顺序
+
+早先这个模块叫 `adg-ptc-parallel`（目录 `subplugins/ptc-parallel/`），只对 **PTC 呈现**的 agent 注入；现在叫 `adg-tool-parallel`，对**每个** agent 都注入，正文降级成"通用并发指引 + 一句 PTC 特例"。**两个包不能共存**：同一进程里两个插件都会在 `agent/created` 注册同类 section，系统提示词里会出现两段近似的话。顺序：
+
+1. `dsh plugin --profile <p> remove adg-ptc-parallel` —— 它是 pnpm 的直通命令（`dsh plugin --help` 明说 "forwarding the remaining arguments to pnpm"），跑完会 `reconcile` 一遍 bundle 选择：`node_modules/adg-ptc-parallel` 与 `dependencies` 那一行被删掉，`dsh.profile.bundles` 里那条**也会一并剔除**（`reconcile` 只保留"仍是依赖且声明了 `dsh.bundle`"的名字）。跑完仍要按下面第 4 步读回三格复核，不拿它的返回码当证据。
+2. 删掉用户根下的旧稳定副本 `${DSH_HOME:-~/.dsh}/plugins/adg-ptc-parallel/`。
+3. 重跑 `install.ps1`：第 2b-6 步建 `plugins/adg-tool-parallel/` 稳定副本，第 4c-12 / 4c-13 步 `dsh plugin add` 并读回断言三格。
+4. **重启 dsh** + 新建对话验收；`dsh plugin --profile <p> list` 里应只剩新名。
+
+`node_modules` 被正在运行的 dsh 占着时 `pnpm` 会报 `os error 32`：那是**预期**，先关掉 dsh 再删/装，不要杀进程硬删。
 
 ## 味道：一份源文件，按注入组组合生成多份
 
@@ -230,7 +242,7 @@ node "$env:DSH_HOME\browser\cli.mjs" close       # 唯一让登录态落盘的�
 node tools/check-preset.mjs
 ```
 
-通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd subplugins/delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd subplugins/notify && node --test test`、`cd subplugins/settings && node --test test`、`cd subplugins/skill-inject && node --test test`、`cd subplugins/ptc-parallel && node --test test`、`cd subplugins/turn-bookmarks && node --test test`、`cd subplugins/harness-identity && node --test test`、`cd subplugins/sandbox-notice && node --test test`、`cd subplugins/tool-timeout-mgm && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
+通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd subplugins/delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd subplugins/notify && node --test test`、`cd subplugins/settings && node --test test`、`cd subplugins/skill-inject && node --test test`、`cd subplugins/tool-parallel && node --test test`、`cd subplugins/turn-bookmarks && node --test test`、`cd subplugins/harness-identity && node --test test`、`cd subplugins/sandbox-notice && node --test test`、`cd subplugins/tool-timeout-mgm && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。
 
 ## 设置页（Adg 设置）
 
@@ -287,7 +299,7 @@ node tools/check-preset.mjs
 
 ## 许可
 
-`preset` 的包清单（`preset/bundle.package.json`）与 `subplugins/notify/`、`subplugins/delegate/`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/ptc-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/` 的包清单都声明 **MIT**。仓库里没有单独的 `LICENSE` 文件；以包清单里的字段为准。
+`preset` 的包清单（`preset/bundle.package.json`）与 `subplugins/notify/`、`subplugins/delegate/`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/` 的包清单都声明 **MIT**。仓库里没有单独的 `LICENSE` 文件；以包清单里的字段为准。
 
 ## 未观测
 
@@ -309,5 +321,5 @@ node tools/check-preset.mjs
 10. **装 `subplugins/sandbox-notice/` 子插件**：同样拷一个稳定副本（7 个文件：`index.mjs` / `lib/strip.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`）+ `dsh plugin --profile <p> add "file:<稳定副本>"` + 读回清单确认三格齐（`install.ps1` 的第 2b-9 / 4c-18 / 4c-19 步做的就是这个；`install.sh` 不管本模块）。它**不注册任何工具**：在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行、其它不动）。同一套稳定副本里还有 **`subplugins/tool-timeout-mgm/` 子插件**（7 个文件：`index.mjs` / `lib/user-settings.mjs` / `cordis.patch.yml` / `package.json` / `AGENTS.md` / `design.md` / `testing-guide.md`；`install.ps1` 的 2b-10 / 4c-20 / 4c-21 步做的就是这个；`install.sh` 不管本模块）：它同样**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、1..3600）同步进 PTC 运行时的 `config.timeoutMs`，让省略 `timeoutMs` 的 `run_code` 按该秒数执行。
 11. **拷两个本机操作工具链**：`<tempdir>/browser/` → `${DSH_HOME:-~/.dsh}/browser/`、`<tempdir>/desktop/` → `${DSH_HOME:-~/.dsh}/desktop/`（`install.*` 的第 2 / 2c 步做的就是这个：**先删后拷整个目录**）。两者都是用户根下的普通文件，重跑安装脚本即生效、**不用重启**；但 `desktop/` 还有前提 —— 要真正驱动普通用户窗口，**调用它的那一次会话必须是完全权限**，否则 UIPI 会静默拦下合成输入。
 12. **校验（只有真实挂载算证据）**：挂一个注入 `agentPresets` 的临时插件，按「真实挂载验证」一节那三条判据核 —— `.broken` 必须为空、`list()` 里能看到 `adg-ptc`、`compositionInventory()` 里**恰好一条**启用委派行（`agent`）且没有 `tool-subagent-fork` 行（它报的是**模块名**：`@deepseek-ai/dsh-tool-subagent` 出现 3 次＝1 条启用 + 两条 `disabled: true`，按"出现次数 = 委派行数"断言会误报失败）。也可以直接 `node <tempdir>/tools/check-preset.mjs`（exit 0 表示通过），但它只是**文本扫描器**，上面那条真实挂载的校验不能省。
-13. 明确告诉用户：**preset 改动与装了的那几个子插件（`subplugins/notify/` / `subplugins/delegate/` / `subplugins/settings/` / `subplugins/skill-inject/` / `subplugins/ptc-parallel/` / `subplugins/turn-bookmarks/` / `subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/` —— 后五者只有 `install.ps1` 装）都按"重启 dsh + 新会话"验收**（已挂载的会话不会中途换组合）。重启后在新建对话里选择「Adg PTC 模式」。
+13. 明确告诉用户：**preset 改动与装了的那几个子插件（`subplugins/notify/` / `subplugins/delegate/` / `subplugins/settings/` / `subplugins/skill-inject/` / `subplugins/tool-parallel/` / `subplugins/turn-bookmarks/` / `subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/` —— 后五者只有 `install.ps1` 装）都按"重启 dsh + 新会话"验收**（已挂载的会话不会中途换组合）。重启后在新建对话里选择「Adg PTC 模式」。
 14. 明确告诉用户：可复用的能力/经验都做成 `skills/<名字>/SKILL.md`，装到 `${DSH_HOME:-~/.dsh}/skills/` 后**热加载、立即生效、不用重启**；要让某次委派用上某份技能，就把它的**绝对路径**写进委派 prompt、要子代理先 `read`。

@@ -1,6 +1,6 @@
-// adg-ptc-parallel 的单元测试：判定逻辑 + 正文常量 + 动态工具清单 + 接线层 + 契约一致性。
+// adg-tool-parallel 的单元测试：正文变体 + 判定逻辑 + 动态工具清单 + 接线层 + 契约一致性。
 //
-// 跑法：cd subplugins/ptc-parallel && node --test test
+// 跑法：cd subplugins/tool-parallel && node --test test
 //         （DSH 沙箱（workspace-write）里必须加 --test-isolation=none）
 //
 // 本文件零第三方依赖、零副作用：不写盘、不起进程、不碰真会话、不联网。
@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { apply, name, inject, GUIDE_TEXT, guideTextFor, isPtcAgent } from '../index.mjs';
 import {
   CLASSIFICATION_NOTE,
+  PTC_NOTE,
   classifyVisibleTools,
   renderToolLists,
 } from '../lib/guide.mjs';
@@ -26,8 +27,10 @@ const readModuleFile = (rel) => readFileSync(join(moduleRoot, rel), 'utf8');
 const BT = String.fromCharCode(96);
 
 /**
- * 防回归：正文一旦出现任何工具名硬编码，这条就红。
+ * 防回归：正文主体一旦出现任何工具名硬编码，这条就红。
  * 写死的清单会过期（dsh 升级新增工具、agent 工具面变化），模型会拿过期清单下结论。
+ * 注意 `run_code` **不在**这个集合里 —— 它是唯一允许出现在 PTC 特例那一句里的名字，
+ * 单独由 S5 / S6 钉住"只许出现在那里"。
  */
 const TOOL_NAME_PATTERN = /\b(pwsh|write|edit|glob|grep|read|web_search|web_fetch|delegate|notify_user|ask_user)\b/;
 
@@ -42,7 +45,7 @@ const nativeExecutor = () => ({
   describe: (defs) => ({ schemas: (Array.isArray(defs) ? defs : []).map((d) => ({ name: d.name })) }),
 });
 
-// ── G 系列：isPtcAgent 的判定 ────────────────────────────────────────────────
+// ── G 系列：isPtcAgent 的判定（现在只用来选正文变体）─────────────────────────
 
 test('G1 判定：tools 服务不存在 ⇒ false', () => {
   const ctx = { get: () => undefined };
@@ -91,7 +94,7 @@ test('G4 判定：PTC 执行器 describe 声明 run_code ⇒ true，且 selectEx
   assert.deepEqual(calls, [{ get: 'tools' }, { selectExecutor: agent }, { definitions: agent }, { describe: [] }]);
 });
 
-test('G5 判定：缺 ctx / 缺 agent / ctx.get 不是函数 ⇒ false（判据缺失不注入）', () => {
+test('G5 判定：缺 ctx / 缺 agent / ctx.get 不是函数 ⇒ false（判据缺失按"非 PTC"走通用正文）', () => {
   assert.equal(isPtcAgent(undefined, { id: 'a1' }), false);
   assert.equal(isPtcAgent({}, { id: 'a1' }), false);
   assert.equal(isPtcAgent({ get: () => ({ selectExecutor: () => ptcExecutor() }) }, undefined), false);
@@ -104,7 +107,7 @@ test('G6 判定：执行器只给 schemas（无 knownNames）但 schema 里有 r
   assert.equal(isPtcAgent({ get: () => tools }, { id: 'a1' }), true);
 });
 
-test('G7 判定：selectExecutor 返回非对象 / 执行器缺 describe ⇒ false（形状不对不注入）', () => {
+test('G7 判定：selectExecutor 返回非对象 / 执行器缺 describe ⇒ false（形状不对按"非 PTC"走）', () => {
   const tools1 = { selectExecutor: () => ({}), definitions: () => [] };
   assert.equal(isPtcAgent({ get: () => tools1 }, { id: 'a1' }), false);
   const tools2 = { selectExecutor: () => ({ describe: 42 }), definitions: () => [] };
@@ -113,16 +116,17 @@ test('G7 判定：selectExecutor 返回非对象 / 执行器缺 describe ⇒ fal
   assert.equal(isPtcAgent({ get: () => tools3 }, { id: 'a1' }), false);
 });
 
-// ── S 系列：正文常量 ──────────────────────────────────────────────────────────
+// ── S 系列：正文常量与变体 ────────────────────────────────────────────────────
 
-test('S1 正文：非空、含关键锚点（Promise.all / run_code）', () => {
+test('S1 正文主体：非空、标题是通用的「并行执行」（不提 PTC、不含 run_code）', () => {
   assert.equal(typeof GUIDE_TEXT, 'string');
   assert.ok(GUIDE_TEXT.length > 0);
-  assert.match(GUIDE_TEXT, /Promise\.all/);
-  assert.match(GUIDE_TEXT, /run_code/);
+  assert.match(GUIDE_TEXT, /^## 并行执行/);
+  assert.doesNotMatch(GUIDE_TEXT, /PTC/);
+  assert.doesNotMatch(GUIDE_TEXT, /run_code/);
 });
 
-test('S2 正文：讲的是判据与机制（并发 / 独占 / 上限），不是工具名单', () => {
+test('S2 正文主体：讲的是判据与机制（并发 / 独占 / 限制），不写死上限数字', () => {
   assert.match(GUIDE_TEXT, /并发/);
   assert.match(GUIDE_TEXT, /独占/);
   assert.match(GUIDE_TEXT, /上限/);
@@ -133,12 +137,35 @@ test('S2 正文：讲的是判据与机制（并发 / 独占 / 上限），不�
 test('S3 防回归：GUIDE_TEXT 与 CLASSIFICATION_NOTE 里不得出现任何工具名', () => {
   assert.doesNotMatch(GUIDE_TEXT, TOOL_NAME_PATTERN);
   assert.doesNotMatch(CLASSIFICATION_NOTE, TOOL_NAME_PATTERN);
+  // 主体里连 run_code 也不许出现 —— 它只属于 PTC 特例那一句。
+  assert.doesNotMatch(GUIDE_TEXT, /run_code/);
+  assert.doesNotMatch(CLASSIFICATION_NOTE, /run_code/);
 });
 
 test('S4 过渡句：CLASSIFICATION_NOTE 非空，且说明清单是现算的', () => {
   assert.equal(typeof CLASSIFICATION_NOTE, 'string');
   assert.ok(CLASSIFICATION_NOTE.trim().length > 0);
   assert.match(CLASSIFICATION_NOTE, /现算/);
+});
+
+test('S5 PTC 特例：PTC_NOTE 是**一句**、只在该变体里出现，且只提 run_code 这一个工具名', () => {
+  assert.equal(typeof PTC_NOTE, 'string');
+  assert.ok(PTC_NOTE.trim().length > 0);
+  assert.equal(PTC_NOTE.trim().split('\n').length, 1, 'PTC 特例必须只有一句');
+  assert.match(PTC_NOTE, /run_code/);
+  // 除 run_code 之外不许再出现别的工具名
+  const withoutRunCode = PTC_NOTE.split(BT + 'run_code' + BT).join('');
+  assert.doesNotMatch(withoutRunCode, TOOL_NAME_PATTERN);
+});
+
+test('S6 正文变体：非 PTC ⇒ 不含 run_code；PTC ⇒ 主体 + 那一句', () => {
+  const plain = guideTextFor({ ptc: false });
+  assert.equal(plain, GUIDE_TEXT);
+  assert.doesNotMatch(plain, /run_code/);
+  const boosted = guideTextFor({ ptc: true });
+  assert.ok(boosted.startsWith(GUIDE_TEXT.trimEnd()));
+  assert.ok(boosted.includes(PTC_NOTE.trimEnd()));
+  assert.match(boosted, /run_code/);
 });
 
 // ── L 系列：动态工具清单（分类 → 渲染 → 组装）────────────────────────────────
@@ -227,13 +254,13 @@ test('L7 组装：混合定义 ⇒ 指引 + 过渡句 + 两列清单（run_code 
   assert.doesNotMatch(listPart, /run_code/);
 });
 
-test('L8 组装：tools 服务不存在 ⇒ 只返回 GUIDE_TEXT（没有清单）', () => {
+test('L8 组装：tools 服务不存在 ⇒ 只返回主体（没有清单）', () => {
   const out = guideTextFor({ ctx: { get: () => undefined }, scope: { id: 'a1' } });
   assert.equal(out, GUIDE_TEXT);
   assert.ok(!out.includes(CLASSIFICATION_NOTE.trimEnd()));
 });
 
-test('L9 组装：view 抛错 ⇒ 只返回 GUIDE_TEXT，不外抛', () => {
+test('L9 组装：view 抛错 ⇒ 只返回主体，不外抛', () => {
   const tools = fakeTools([], { throwOnView: true });
   const ctx = { get: (n) => (n === 'tools' ? tools : undefined) };
   let out = null;
@@ -241,7 +268,7 @@ test('L9 组装：view 抛错 ⇒ 只返回 GUIDE_TEXT，不外抛', () => {
   assert.equal(out, GUIDE_TEXT);
 });
 
-test('L10 组装：可见工具为空 ⇒ 只返回 GUIDE_TEXT（清单整节不渲染）', () => {
+test('L10 组装：可见工具为空 ⇒ 只返回主体（清单整节不渲染）', () => {
   const tools = fakeTools([]);
   const out = guideTextFor({ ctx: { get: (n) => (n === 'tools' ? tools : undefined) }, scope: { id: 'a1' } });
   assert.equal(out, GUIDE_TEXT);
@@ -258,6 +285,19 @@ test('L11 组装：scope 原样传给 tools.view（拿到的是那个 agent 自�
   const scope = { id: 'a1' };
   guideTextFor({ ctx: { get: (n) => (n === 'tools' ? tools : undefined) }, scope });
   assert.deepEqual(seen, [scope]);
+});
+
+test('L12 组装：PTC 变体 + 有清单 ⇒ 主体 + 特例 + 过渡句 + 两列', () => {
+  const tools = fakeTools([['read', { isConcurrencySafe: () => true }]]);
+  const out = guideTextFor({
+    ctx: { get: (n) => (n === 'tools' ? tools : undefined) },
+    scope: { id: 'a1' },
+    ptc: true,
+  });
+  assert.ok(out.startsWith(GUIDE_TEXT.trimEnd()));
+  assert.ok(out.indexOf(PTC_NOTE.trimEnd()) > out.indexOf(GUIDE_TEXT.trimEnd()));
+  assert.ok(out.includes(CLASSIFICATION_NOTE.trimEnd()));
+  assert.ok(out.includes(BT + 'read' + BT));
 });
 
 // ── W 系列：接线层（假 ctx，不 import cordis）─────────────────────────────────
@@ -304,7 +344,7 @@ function fakeAgent() {
 }
 
 test('W1 契约三件套：name / inject / apply 齐且形状正确', () => {
-  assert.equal(name, 'adg-ptc-parallel');
+  assert.equal(name, 'adg-tool-parallel');
   assert.deepEqual(inject, ['systemPrompt']);
   assert.equal(typeof apply, 'function');
 });
@@ -314,27 +354,30 @@ test('W2 挂载：恰好注册一个 agent/created 监听器，effect 标签在�
   apply(ctx);
   assert.equal(ctx.listeners.length, 1);
   assert.equal(ctx.listeners[0].event, 'agent/created');
-  assert.ok(ctx.effects.includes('adg-ptc-parallel.section()'));
+  assert.ok(ctx.effects.includes('adg-tool-parallel.section()'));
 });
 
-test('W3 调用：PTC 呈现的 agent 在自己的 scope 上注册了 section（name / order / 正文）', () => {
+test('W3 调用：PTC 呈现的 agent 在自己的 scope 上注册了 section（name / order / 正文含特例）', () => {
   const ctx = fakeCtx({ selectExecutor: () => ptcExecutor(), definitions: () => [] });
   apply(ctx);
   const agent = fakeAgent();
   ctx.listeners[0].handler({ agent });
   assert.equal(agent.sections.length, 1);
-  assert.equal(agent.sections[0].name, 'adg:ptc-parallel');
+  assert.equal(agent.sections[0].name, 'adg:tool-parallel');
   assert.equal(agent.sections[0].order, 810);
-  // 假 tools 没有 view ⇒ 现算失败 ⇒ 退回 GUIDE_TEXT
-  assert.equal(agent.sections[0].text(), GUIDE_TEXT);
+  // 假 tools 没有 view ⇒ 现算失败 ⇒ 只返回正文主体 + PTC 特例
+  const rendered = agent.sections[0].text({ scope: agent });
+  assert.ok(rendered.startsWith(GUIDE_TEXT.trimEnd()));
+  assert.ok(rendered.includes(PTC_NOTE.trimEnd()));
 });
 
-test('W4 调用：非 PTC 呈现的 agent 不注册任何 section', () => {
+test('W4 调用：非 PTC 呈现的 agent **也**注册 section（判定不再是注入门槛）', () => {
   const ctx = fakeCtx({ selectExecutor: () => nativeExecutor(), definitions: () => [] });
   apply(ctx);
   const agent = fakeAgent();
   ctx.listeners[0].handler({ agent });
-  assert.equal(agent.sections.length, 0);
+  assert.equal(agent.sections.length, 1);
+  assert.equal(agent.sections[0].name, 'adg:tool-parallel');
 });
 
 test('W5 调用：payload 里没有 agent 时不注册、也不抛错', () => {
@@ -345,7 +388,7 @@ test('W5 调用：payload 里没有 agent 时不注册、也不抛错', () => {
   assert.doesNotThrow(() => handler({}));
 });
 
-test('W6 调用：判定抛错时不外抛（异常一律当作"不是 PTC"）', () => {
+test('W6 调用：判定抛错时不外抛，且仍然注册（正文退回通用变体）', () => {
   const ctx = fakeCtx({
     selectExecutor: () => {
       throw new Error('boom');
@@ -355,7 +398,8 @@ test('W6 调用：判定抛错时不外抛（异常一律当作"不是 PTC"）',
   apply(ctx);
   const agent = fakeAgent();
   assert.doesNotThrow(() => ctx.listeners[0].handler({ agent }));
-  assert.equal(agent.sections.length, 0);
+  assert.equal(agent.sections.length, 1);
+  assert.equal(agent.sections[0].text({ scope: agent }), GUIDE_TEXT);
 });
 
 test('W7 卸载：effect 返回的 disposer 移除监听器', () => {
@@ -373,7 +417,7 @@ test('W8 调用：section 的 text 是 provider（吃 context），清单随组�
     ['read', { isConcurrencySafe: () => true }],
     ['pwsh', {}],
   ]);
-  // 判定走 PTC（selectExecutor/definitions），清单现算走 view —— 两者都要给。
+  // 判定走 selectExecutor/definitions，清单现算走 view —— 两者都要给。
   const ctx = fakeCtx({
     selectExecutor: () => ptcExecutor(),
     definitions: () => [],
@@ -391,35 +435,76 @@ test('W8 调用：section 的 text 是 provider（吃 context），清单随组�
   assert.ok(rendered.includes(BT + 'pwsh' + BT));
 });
 
+test('W9 调用：非 PTC agent 的正文里没有 run_code（PTC 特例不追加）', () => {
+  const ctx = fakeCtx({ selectExecutor: () => nativeExecutor(), definitions: () => [] });
+  apply(ctx);
+  const agent = fakeAgent();
+  ctx.listeners[0].handler({ agent });
+  const rendered = agent.sections[0].text({ scope: agent });
+  assert.ok(rendered.startsWith(GUIDE_TEXT.trimEnd()));
+  assert.doesNotMatch(rendered, /run_code/);
+  assert.ok(!rendered.includes(PTC_NOTE.trimEnd()));
+});
+
+test('W10 调用：text provider 里现判呈现模式（scope 交给 selectExecutor）', () => {
+  const seen = [];
+  const ctx = fakeCtx({
+    selectExecutor: (scope) => {
+      seen.push(scope);
+      return ptcExecutor();
+    },
+    definitions: () => [],
+  });
+  apply(ctx);
+  const agent = fakeAgent();
+  const payloadAgent = { ...agent, marker: 'created' };
+  ctx.listeners[0].handler({ agent: payloadAgent });
+  assert.equal(payloadAgent.sections.length, 1);
+  // 组装时传进来的 scope 才是判据的入参
+  const scope = { marker: 'assembled' };
+  payloadAgent.sections[0].text({ scope });
+  assert.deepEqual(seen, [scope]);
+});
+
 // ── C 系列：文件契约（逐字一致性，防漂移）────────────────────────────────────
 
 test('C1 契约：cordis.patch.yml 的 insert id 与 index.mjs 的 export const name 一致', () => {
   const patch = readModuleFile('cordis.patch.yml');
   const match = patch.match(/- id: (\S+)/);
   assert.ok(match, 'cordis.patch.yml 里没有 - id: 行');
-  assert.equal(match[1], 'adg-ptc-parallel');
+  assert.equal(match[1], 'adg-tool-parallel');
   assert.equal(name, match[1]);
   // insert 行的两个键：id 与 name（与 subplugins/skill-inject/cordis.patch.yml 同形，name 与 id 同级）
-  assert.match(patch, /name: adg-ptc-parallel/);
+  assert.match(patch, /name: adg-tool-parallel/);
 });
 
 test('C2 契约：package.json 的 name 与 index.mjs 的 export const name 一致', () => {
   const pkg = JSON.parse(readModuleFile('package.json'));
-  assert.equal(pkg.name, 'adg-ptc-parallel');
+  assert.equal(pkg.name, 'adg-tool-parallel');
   assert.equal(pkg.name, name);
   assert.equal(pkg.main, './index.mjs');
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
 });
 
-test('C3 契约：index.mjs 源码里出现 section name 与 order', () => {
+test('C3 契约：index.mjs 源码里出现 section name 与 order，且不再有注入门槛', () => {
   const source = readModuleFile('index.mjs');
-  assert.match(source, /export const name = 'adg-ptc-parallel'/);
-  assert.match(source, /'adg:ptc-parallel'/);
+  assert.match(source, /export const name = 'adg-tool-parallel'/);
+  assert.match(source, /'adg:tool-parallel'/);
   assert.match(source, /810/);
+  // 判定从"注入门槛"降级成"选正文变体"：apply() 里不许再有 `if (!isPtcAgent(...)) return;` 这种闸门
+  assert.doesNotMatch(source, /if \(!isPtcAgent\([^)]*\)\) return;/);
 });
 
 test('C4 契约：index.mjs 里的 text 是吃 context 的 provider，不是常量字符串', () => {
   const source = readModuleFile('index.mjs');
   assert.match(source, /text: \(context\) =>/);
-  assert.match(source, /guideTextFor\(\{ ctx, scope: context\?\.scope \?\? context\?\.agent \}\)/);
+  assert.match(source, /guideTextFor\(\{ ctx, scope, ptc: isPtcAgent\(ctx, scope\) \}\)/);
+});
+
+test('C5 防残留：本模块源码与文件里不再出现旧的 ptc-parallel 名字', () => {
+  for (const rel of ['index.mjs', 'lib/guide.mjs', 'cordis.patch.yml', 'package.json']) {
+    const text = readModuleFile(rel);
+    assert.doesNotMatch(text, /adg-ptc-parallel/, rel);
+    assert.doesNotMatch(text, /adg:ptc-parallel/, rel);
+  }
 });

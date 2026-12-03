@@ -1,9 +1,9 @@
 {
-  "name": "adg-ptc-parallel",
+  "name": "adg-tool-parallel",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Adg PTC 并行执行提示插件：给 PTC 呈现的 agent（调度者与子代理）注入一段「一次 run_code 里把无依赖的调用并行发出去」的系统提示词（不注册任何工具；按 scope 的呈现模式逐 agent 判定）",
+  "description": "并行执行提示插件：给每个 agent（调度者与子代理）注入一段「一次输出里把无依赖的调用并发发出去」的系统提示词；PTC 呈现的会话多一句 run_code 特例（不注册任何工具）",
   "license": "MIT",
   "main": "./index.mjs",
   "exports": {
@@ -30,8 +30,8 @@
     "dsh",
     "dsh-plugin",
     "cordis",
-    "ptc",
-    "run-code"
+    "system-prompt",
+    "parallel"
   ],
   "dsh": {
     "bundle": {

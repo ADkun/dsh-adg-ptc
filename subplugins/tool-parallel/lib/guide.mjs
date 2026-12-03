@@ -1,10 +1,18 @@
-// adg-ptc-parallel 的可测内核：正文常量 + 「这个 scope 是不是 PTC 呈现」的判定
-// + 「这个 scope 当前看得见哪些工具、哪些能并发」的现算。
+// adg-tool-parallel 的可测内核：正文常量 + 正文变体（PTC 特例）+ 「这个 scope 是不是
+// PTC 呈现」的判定 + 「这个 scope 当前看得见哪些工具、哪些能并发」的现算。
 //
 // 这个文件刻意不 import 任何 cordis API —— 只用纯函数与字符串常量，
 // `node --test test` 能在零依赖下直接测它；index.mjs 只做"把内核接到 cordis 上"。
 //
-// ── 判定：是不是 PTC 呈现 ───────────────────────────────────────────────
+// ── 正文：通用主体 + 一句 PTC 特例 ──────────────────────────────────────
+// 主体讲的是**平台通用**的并发调度：一次输出里可以发多个工具调用，平台按每个工具
+// 自己的并发安全声明调度（声明了并发的并行跑，没声明的一律独占）。标准呈现与 PTC
+// 呈现都成立 —— 依据：dsh-tools 的 `executionMode` 与两个执行器共用同一条
+// `executeToolBatch` 并发通道，原生执行器的并发上限默认 10（见 design.md 第 5 节）。
+// PTC 呈现只多一件事：那次"多个调用"落在同一个 `run_code` 程序里。所以它被降级成
+// 追加**一句**特例（PTC_NOTE），只在 isPtcAgent 为真时接上。
+//
+// ── 判定：是不是 PTC 呈现（只决定正文变体，不再是注入门槛）────────────────
 // 判定只用**公开 API**：`ctx.get('tools').selectExecutor(agent).describe(...)`。
 // rc.5 起，工具呈现由每个 scope 的**执行器**决定（PTC 执行器 vs native 执行器）：
 // `run_code` 是保留名、从不进任何 layer，所以 `view().visible` / `get('run_code')`
@@ -26,27 +34,38 @@
 
 /**
  * 平台保留的 PTC 呈现传输层工具名（也是本插件判定 PTC 呈现时用的那个名字）。
+ *
+ * 全仓库唯一允许出现在正文里的工具名，且只出现在 `PTC_NOTE` 那一句里。
  */
 export const RUN_CODE_NAME = 'run_code';
 
 /**
- * 注入正文：**唯一真相源**。index.mjs 只 import 它，不另抄一份。
+ * 注入正文的主体：**通用**表述，唯一真相源。index.mjs 只 import 它，不另抄一份。
  *
- * 这段话是**操作指引**（怎么把活拆进一次调用里），不随会话变化 —— 所以它是常量。
- * 但它**不含任何工具名**：工具名会过期（见文件头），工具清单现算后追加在后面。
+ * 这段话是**操作指引**（怎么把活拆成一次输出里的多个调用），不随会话变化 —— 所以
+ * 它是常量。但它**不含任何工具名**（`run_code` 只在 PTC_NOTE 里）：工具名会过期
+ * （见文件头），工具清单现算后追加在后面。
  */
-export const GUIDE_TEXT = `## PTC 并行执行（一次 run_code 里多做）
+export const GUIDE_TEXT = `## 并行执行（一次输出里多做）
 
 动手前先想清楚：这轮要做的事能拆成哪些工具调用，它们之间有没有依赖。
 
-- **无依赖的，一次全发**：互不影响、也不需要对方结果的调用，在同一次调用里一起发出去（\`Promise.all\`），不要分成几轮。
-- **有依赖的，串行接**：后一个要用前一个的输出，就把前一个的返回值在程序里处理后喂给后一个 —— 处理留在程序里做，不要先返回再开下一轮。
-- **一次能干完的，别拆成多次调用**：多一轮就多一份上下文、多一次等待。
+- **无依赖的，一次全发**：互不影响、也不需要对方结果的调用，在同一次输出里一起发出去，不要拆成几轮。
+- **有依赖的，串行接**：后一个要用前一个的输出，就把前一个的结果拿到手之后再发下一个 —— 别为了"多发几个"把有依赖的也一起发出去。
+- **一次能干完的，别拆成多次**：多一轮就多一份上下文、多一次等待。
 
-平台按每个工具**自己的并发安全声明**调度这些调用：声明了并发的真的并行跑；没声明的一律独占 —— 它不返回，排在它后面的调用就都等着。所以你不用背下哪几个工具能并发：无依赖的调用一起发出去就是对的，最坏情况是独占的退化成串行，不报错、也不丢结果。唯一要留神的只有一点：别让一个慢调用挡在快调用前面。
+平台按每个工具**自己的并发安全声明**调度这些调用：声明了并发的真的并行跑；没声明的一律独占 —— 它不返回，排在它后面的调用就都等着（等于一道屏障）。所以你不用背下哪几个工具能并发：无依赖的调用一起发出去就是对的，最坏情况是独占的退化成串行，不报错、也不丢结果。唯一要留神的只有一点：别让一个慢调用挡在快调用前面。
 
-并发的子调用数有平台上限，超出的那批会排队。
+并发的调用有平台上限，超出的那批会排队。
 `;
+
+/**
+ * PTC 呈现专用的一句特例：把"一次输出里多发"落到 `run_code` 程序里。
+ *
+ * 只在这一种情况下追加：那个 scope 的执行器是 PTC 执行器（`isPtcAgent` 为真）。
+ * 标准呈现的会话不该看到这段话 —— 它们没有 `run_code`，读到只会困惑。
+ */
+export const PTC_NOTE = `这场对话里的工具是经 \`run_code\` 调的：所谓「一次输出里多发」，就是在同一次 \`run_code\` 程序里并发 \`await tools.x()\` 把结果一起拿回来。`;
 
 /**
  * 动态清单前面的一句过渡：告诉模型这份清单是**现算**的，别把它当常量。
@@ -57,7 +76,7 @@ export const CLASSIFICATION_NOTE = `下面这份清单是这次组装提示词�
 `;
 
 /**
- * 判定一个 scope 是不是 PTC 呈现。
+ * 判定一个 scope 是不是 PTC 呈现（现在只用来选正文变体，不再决定注不注入）。
  *
  * 判据（公开 API，与平台组装提示词时对执行器的调用同源）：
  *   `ctx.get('tools').selectExecutor(agent).describe(tools.definitions(agent))`
@@ -74,7 +93,7 @@ export const CLASSIFICATION_NOTE = `下面这份清单是这次组装提示词�
  *
  * 为什么必须 try/catch：`selectExecutor` 在没有执行器时抛
  * `ToolExecutorUnavailableError`；PTC 执行器的 `describe` 要现造传输层（取 PTC
- * runtime 等），缺服务时会抛错。异常一律当作"不是 PTC"（不注入）。
+ * runtime 等），缺服务时会抛错。异常一律当作"不是 PTC"（→ 用通用正文）。
  *
  * @param {{get?: (name: string) => unknown}} ctx 插件挂载上下文
  * @param {unknown} agent 目标 agent（scope key 就是它自己）
@@ -180,7 +199,10 @@ export function renderToolLists({ parallel, exclusive } = {}) {
 }
 
 /**
- * 组装完整正文：常量指引 + （工具清单现算成功时）一句过渡 + 两列清单。
+ * 组装完整正文：通用主体 + （PTC 呈现时）一句特例 + （清单现算成功时）一句过渡 + 两列清单。
+ *
+ * `ptc` 由调用方（`index.mjs` 的 text provider）用 `isPtcAgent(ctx, scope)` 现判后传入：
+ * 内核不自己去判定，保持纯函数、可在测试里直接喂两种变体。
  *
  * 取工具的路径：`ctx.get('tools')` 拿 dsh-tools 的 ToolRuntime（cordis 的按名取服务，
  * 不需要 inject），再 `tools.view(scope)` 取**这个 scope** 当前看得见的工具集合 ——
@@ -189,27 +211,29 @@ export function renderToolLists({ parallel, exclusive } = {}) {
  * scoped layer 是共享的，所以不同 agent 各看各的视图。
  *
  * 整个函数体 try/catch：任何一步失败（服务不存在、view 抛错、返回形状不对）都只
- * 返回 GUIDE_TEXT —— 少一段清单不影响指引成立，绝不能让提示词组装炸掉。
+ * 返回主体（PTC 呈现时连同那句特例），少一段清单不影响指引成立，绝不能让提示词
+ * 组装炸掉。
  *
- * @param {{ctx?: unknown, scope?: unknown}} input ctx 与目标 scope（agent 实例）
+ * @param {{ctx?: unknown, scope?: unknown, ptc?: boolean}} input ctx、目标 scope（agent 实例）与呈现变体
  * @returns {string} 完整正文
  */
-export function guideTextFor({ ctx, scope } = {}) {
+export function guideTextFor({ ctx, scope, ptc = false } = {}) {
+  const body = ptc === true ? `${GUIDE_TEXT.trimEnd()}\n\n${PTC_NOTE.trimEnd()}\n` : GUIDE_TEXT;
   try {
-    if (ctx === null || typeof ctx !== 'object') return GUIDE_TEXT;
-    if (typeof ctx.get !== 'function') return GUIDE_TEXT;
+    if (ctx === null || typeof ctx !== 'object') return body;
+    if (typeof ctx.get !== 'function') return body;
     const tools = ctx.get('tools');
-    if (tools === null || typeof tools !== 'object') return GUIDE_TEXT;
-    if (typeof tools.view !== 'function') return GUIDE_TEXT;
+    if (tools === null || typeof tools !== 'object') return body;
+    if (typeof tools.view !== 'function') return body;
     const view = tools.view(scope);
-    if (view === null || typeof view !== 'object') return GUIDE_TEXT;
+    if (view === null || typeof view !== 'object') return body;
     const lists = classifyVisibleTools(view.visible);
     const rendered = renderToolLists(lists);
-    if (rendered === '') return GUIDE_TEXT;
-    // 两个常量都带结尾换行（照抄原文本块），拼接前先去掉，免得中间空出三行。
-    return `${GUIDE_TEXT.trimEnd()}\n\n${CLASSIFICATION_NOTE.trimEnd()}\n\n${rendered}\n`;
+    if (rendered === '') return body;
+    // 常量都带结尾换行（照抄原文本块），拼接前先去掉，免得中间空出三行。
+    return `${body.trimEnd()}\n\n${CLASSIFICATION_NOTE.trimEnd()}\n\n${rendered}\n`;
   } catch {
     // 现算失败只丢清单，不丢指引。
-    return GUIDE_TEXT;
+    return body;
   }
 }

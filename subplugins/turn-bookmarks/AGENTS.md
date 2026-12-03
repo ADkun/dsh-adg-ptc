@@ -76,6 +76,6 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-turn-bookmarks` —— **装了 ≠ 被选中**。
 3. **运行期生效没生效**：只有重启 dsh 之后才能观测。
 
-部署由 `install.ps1` 的第 2b-7 步（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与第 4c-14 / 4c-15 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `ptc-parallel` 也没管）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.ps1` 的第 2b-7 步（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与第 4c-14 / 4c-15 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `tool-parallel` 也没管）—— Windows 上装本模块走 `install.ps1`。
 
 **未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线；以及左侧边栏「扩展」区是否出现「书签管理」入口并能列出书签、按**工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、卡上只留会话标题、按**活跃/已归档**分页、用**一个编辑按钮**统一删除、「维护」清掉已删除会话的书签、点标题/轮次打开会话并**自动定位到该书签轮次**。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写、状态分类与随滚动的重染。量法见同文件「未观测项」。

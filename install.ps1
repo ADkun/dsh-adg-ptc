@@ -433,7 +433,7 @@ if ($SkipPackages) {
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。目录结构是 index.js + client.js +
   # lib/schema.mjs（有子目录，所以要先建出 lib\）。
   New-Item -ItemType Directory -Force -Path (Join-Path $settingsDest 'lib') | Out-Null
-  $settingsFiles = @('index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'cordis.patch.yml',
+  $settingsFiles = @('index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'lib\presets.mjs', 'cordis.patch.yml',
     'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $settingsCopied = 0
   $settingsMissing = @()
@@ -504,18 +504,19 @@ if ($SkipPackages) {
   }
 }
 
-# ── 2b-6. subplugins/ptc-parallel/ 插件（PTC 并行执行提示）────────────────────────────
+# ── 2b-6. subplugins/tool-parallel/ 插件（并行执行提示）────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 / 2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
-# 它不注册任何工具：在 agent/created 时判定"这个 scope 是不是 PTC 呈现"（判据是
-# ctx.get('tools').selectExecutor(agent).describe(tools.definitions(agent)) 的
-# knownNames/schemas 里含 run_code），是就在那个 agent 自己的 agent.ctx 上注册一段
-# 系统提示词 section（调度者与子代理都算）。
+# 它不注册任何工具：在 agent/created 时给**每个** agent（调度者与子代理都算，不按 preset、
+# 不按呈现模式设门槛）在**那个 agent 自己的 agent.ctx** 上注册一段系统提示词 section。
+# 呈现模式只决定正文变体：ctx.get('tools').selectExecutor(agent).describe(tools.definitions(agent))
+# 的 knownNames/schemas 里含 run_code ⇒ 正文多一句 PTC 特例（"就是在同一次 run_code 程序里并发
+# await tools.x()"）；不含 ⇒ 只有通用主体。判定抛错一律当"不是 PTC"走通用正文。
 # 正文里**不写死任何工具名**：末尾那份"可并发 / 独占"清单是每次组装提示词时从
 # tools.view(scope).visible 现算的（写死即过期，模型会拿过期清单下结论）。
-# 漏装的症状是 PTC 会话的系统提示词里没有「## PTC 并行执行（一次 run_code 里多做）」段
-# （退回"模型不知道 PTC 能并行"的旧状态），不报错。
-$parallelSrc = Join-Path $here 'subplugins\ptc-parallel'
-$parallelDest = Join-Path $root 'plugins\adg-ptc-parallel'
+# 漏装的症状是任何会话的系统提示词里都没有「## 并行执行（一次输出里多做）」段
+# （退回"模型不知道一次能发多个调用"的旧状态），不报错。
+$parallelSrc = Join-Path $here 'subplugins\tool-parallel'
+$parallelDest = Join-Path $root 'plugins\adg-tool-parallel'
 $parallelNote = ''
 $parallelSkipped = $false
 # 4c-12 的断言要用它；在这里初始化，免得某个分支没赋值就被读。
@@ -524,10 +525,10 @@ if ($SkipPackages) {
   $parallelNote = '跳过（-SkipPackages）'
   $parallelSkipped = $true
 } elseif (-not (Test-Path -LiteralPath (Join-Path $parallelSrc 'package.json'))) {
-  $parallelNote = "未找到 $parallelSrc，跳过 subplugins/ptc-parallel/ 插件部署"
+  $parallelNote = "未找到 $parallelSrc，跳过 subplugins/tool-parallel/ 插件部署"
   $parallelSkipped = $true
 } else {
-  # 本清单与 subplugins/ptc-parallel/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # 本清单与 subplugins/tool-parallel/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $parallelDest 'lib') | Out-Null
   $parallelFiles = @('index.mjs', 'lib\guide.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
@@ -543,12 +544,12 @@ if ($SkipPackages) {
     $parallelCopied += 1
   }
   if ($parallelMissing.Count -gt 0) {
-    $parallelNote = "subplugins/ptc-parallel/ 部署不完整：源里缺 $($parallelMissing -join ', ')"
+    $parallelNote = "subplugins/tool-parallel/ 部署不完整：源里缺 $($parallelMissing -join ', ')"
     $parallelSkipped = $true
   } elseif ($parallelCopied -gt 0) {
-    $parallelNote = "subplugins/ptc-parallel/ 插件 -> $parallelDest（本次更新 $parallelCopied 个文件）"
+    $parallelNote = "subplugins/tool-parallel/ 插件 -> $parallelDest（本次更新 $parallelCopied 个文件）"
   } else {
-    $parallelNote = "subplugins/ptc-parallel/ 插件 -> $parallelDest（已是最新，无需拷贝）"
+    $parallelNote = "subplugins/tool-parallel/ 插件 -> $parallelDest（已是最新，无需拷贝）"
   }
 }
 
@@ -620,7 +621,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/harness-identity/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $harnessDest 'lib') | Out-Null
-  $harnessFiles = @('index.mjs', 'lib\section.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $harnessFiles = @('index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $harnessCopied = 0
   $harnessMissing = @()
   foreach ($rel in $harnessFiles) {
@@ -1105,56 +1106,56 @@ foreach ($name in $Profiles) {
     }
   }
 
-  # 4c-12. adg-ptc-parallel 插件（PTC 并行执行提示）也装进这个 profile。
-  # 与 4c-8 同形（file: 依赖 + reconcile）。漏装的后果：PTC 会话的系统提示词里
-  # 没有「## PTC 并行执行（一次 run_code 里多做）」段（模型回到"不知道 PTC 能并行"的旧状态），
+  # 4c-12. adg-tool-parallel 插件（并行执行提示）也装进这个 profile。
+  # 与 4c-8 同形（file: 依赖 + reconcile）。漏装的后果：任何会话的系统提示词里
+  # 没有「## 并行执行（一次输出里多做）」段（模型回到"不知道一次能发多个调用"的旧状态），
   # 不报错、不崩 —— 所以同样要如实报告。装了之后还要**重启 dsh**（插件在 agent/created 时才注册）。
   if ($parallelSkipped) {
-    $installNotes += "$name : adg-ptc-parallel 未部署（$parallelNote）—— PTC 会话的系统提示词里不会有那段并行指引"
+    $installNotes += "$name : adg-tool-parallel 未部署（$parallelNote）—— 任何会话的系统提示词里都不会有那段并行指引"
   } else {
-    $parallelInProfile = Join-Path $profileDir "node_modules\adg-ptc-parallel\package.json"
+    $parallelInProfile = Join-Path $profileDir "node_modules\adg-tool-parallel\package.json"
     $parallelNeedInstall = -not (Test-Path -LiteralPath $parallelInProfile)
     if (-not $parallelNeedInstall) {
-      $installNotes += "$name : adg-ptc-parallel 已经在 node_modules 里"
+      $installNotes += "$name : adg-tool-parallel 已经在 node_modules 里"
     } elseif (-not $dshInvoke) {
-      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-ptc-parallel 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$parallelDest`""
+      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-tool-parallel 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$parallelDest`""
     } else {
       Push-Location $profileDir
       try {
         # 同 4a / 4c / 4c-2 / 4c-4 / 4c-6 / 4c-8：走 cmd /c 收流，否则 PS 5.1 下 pnpm 的 stderr 会变成终止错误。
-        $parallelLog = Join-Path $profileDir 'pnpm-adg-ptc-parallel.log'
+        $parallelLog = Join-Path $profileDir 'pnpm-adg-tool-parallel.log'
         cmd /c "$dshInvoke plugin --profile $name add `"file:$parallelDest`" > `"$parallelLog`" 2>&1"
         $parallelExit = $LASTEXITCODE
       } finally { Pop-Location }
       if (Test-Path -LiteralPath $parallelInProfile) {
         Remove-Item -LiteralPath $parallelLog -Force -ErrorAction SilentlyContinue
-        $installNotes += "$name : 已装 adg-ptc-parallel（dsh plugin add exit $parallelExit）"
+        $installNotes += "$name : 已装 adg-tool-parallel（dsh plugin add exit $parallelExit）"
       } else {
-        $installNotes += "$name : adg-ptc-parallel 没装进 $profileDir（dsh plugin add exit $parallelExit）—— 关掉 dsh 后重跑本脚本（日志 $parallelLog）"
+        $installNotes += "$name : adg-tool-parallel 没装进 $profileDir（dsh plugin add exit $parallelExit）—— 关掉 dsh 后重跑本脚本（日志 $parallelLog）"
         if (Test-Path -LiteralPath $parallelLog) { Write-Host (Get-Content -LiteralPath $parallelLog -Raw -Encoding UTF8) }
       }
     }
   }
 
-  # 4c-13. 读回来断言 adg-ptc-parallel 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 一样）。
+  # 4c-13. 读回来断言 adg-tool-parallel 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 一样）。
   if (-not $parallelSkipped) {
     $parallelReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    $parallelDepLine = @($parallelReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-ptc-parallel' }).Count -gt 0
-    $parallelListedLine = @($parallelReread.dsh.profile.bundles) -contains 'adg-ptc-parallel'
+    $parallelDepLine = @($parallelReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-tool-parallel' }).Count -gt 0
+    $parallelListedLine = @($parallelReread.dsh.profile.bundles) -contains 'adg-tool-parallel'
     $parallelPkgName = ''
     if (Test-Path -LiteralPath $parallelInProfile) {
       $parallelPkgName = (Get-Content -LiteralPath $parallelInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
     }
-    if ($parallelPkgName -ne 'adg-ptc-parallel') { $parallelNeedInstall = $true }
-    if ($parallelDepLine -and $parallelListedLine -and ($parallelPkgName -eq 'adg-ptc-parallel')) {
-      $installNotes += "$name : adg-ptc-parallel 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
-    } elseif ($parallelPkgName -eq 'adg-ptc-parallel') {
-      $installNotes += "$name : adg-ptc-parallel 包在位，但 manifest 缺一格（dependencies=$parallelDepLine / dsh.profile.bundles=$parallelListedLine）—— 手工补上再重启"
+    if ($parallelPkgName -ne 'adg-tool-parallel') { $parallelNeedInstall = $true }
+    if ($parallelDepLine -and $parallelListedLine -and ($parallelPkgName -eq 'adg-tool-parallel')) {
+      $installNotes += "$name : adg-tool-parallel 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
+    } elseif ($parallelPkgName -eq 'adg-tool-parallel') {
+      $installNotes += "$name : adg-tool-parallel 包在位，但 manifest 缺一格（dependencies=$parallelDepLine / dsh.profile.bundles=$parallelListedLine）—— 手工补上再重启"
     } else {
       # 2026-10-22 补：原来只有上面两支，包**根本没进 node_modules** 时两支都不进 —— 整段安静跳过。
-      # 那次 adg-ptc-parallel 缺失就是这样被藏住的：4c-12 打了一行「未找到 dsh 命令，跳过」，
+      # 那次 adg-tool-parallel 缺失就是这样被藏住的：4c-12 打了一行「未找到 dsh 命令，跳过」，
       # 这里本该补一刀却什么都没说，于是"脚本跑完了"和"插件装好了"看起来是同一件事。
-      $installNotes += "$name : adg-ptc-parallel **没装进 node_modules**（dependencies=$parallelDepLine / dsh.profile.bundles=$parallelListedLine）—— 平行委派 section 不生效"
+      $installNotes += "$name : adg-tool-parallel **没装进 node_modules**（dependencies=$parallelDepLine / dsh.profile.bundles=$parallelListedLine）—— 并行执行 section 不生效"
     }
   }
 
@@ -1382,7 +1383,7 @@ foreach ($spec in @(
     @{ Pkg = 'adg-delegate'; Dest = $delegateDest },
     @{ Pkg = 'adg-settings'; Dest = $settingsDest },
     @{ Pkg = 'adg-skill-inject'; Dest = $injectDest },
-    @{ Pkg = 'adg-ptc-parallel'; Dest = $parallelDest },
+    @{ Pkg = 'adg-tool-parallel'; Dest = $parallelDest },
     @{ Pkg = 'adg-turn-bookmarks'; Dest = $tbDest },
     @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest },
     @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest },
@@ -1416,7 +1417,7 @@ Write-Host "  delegate -> $delegateNote（delegate 工具 —— 现有的**唯�
 Write-Host "  settings -> $settingsNote（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
 Write-Host "  skill-inject -> $injectNote（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 thinking-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
 Write-Host "  turn-bookmarks -> $tbNote（轮次书签：每轮末尾一颗星标，收藏的轮次在右侧目录栏轨道条上染成粉色、正文提问行左侧加粉线；跳转仍走 dsh 原生轨道按钮；书签存会话目录 sidecar，不注册工具）"
-Write-Host "  ptc-parallel -> $parallelNote（PTC 并行执行提示：给 PTC 呈现的 agent（调度者与子代理）在自己的 scope 上注册一段系统提示词，说清无依赖的调用该一次全发；末尾那份可并发/独占清单每次组装时现算，不写死工具名；不注册工具）"
+Write-Host "  tool-parallel -> $parallelNote（并行执行提示：给**每个** agent（调度者与子代理都算，不按 preset、不按呈现模式设门槛）在自己的 scope 上注册一段系统提示词，讲清无依赖的调用该一次全发、有依赖的串行接、平台按每个工具自己的并发安全声明调度（没声明的一律独占形成 barrier）；PTC 呈现的会话正文多一句 run_code 特例；末尾那份可并发/独占清单每次组装时现算，不写死工具名；不注册工具）"
 Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段：给每个 adg-ptc 的 agent 在自己的 scope 上注册三段同名（harness:identity / harness:source / app:web-surface）空文本 section，覆盖掉平台开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段；不注册工具）"
 Write-Host "  sandbox-notice -> $sandboxNote（去除 run_code 沙箱提示噪声：在全局层监听 tools/post-execute，把 run_code 结果末尾由 PTC 渲染层追加的 'File sandbox enforcement is partial on this host.' 一行剥掉；只剥末尾整行、其它不动；不注册工具）"
 Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在全局层监听 tools/execute，在 run_code 出队前把设置页里的 runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs；不注册工具）"
@@ -1430,7 +1431,7 @@ Write-Host "（adg-notify 插件：装了之后必须重启 dsh 才注册 ——
 Write-Host "（adg-delegate 插件：同样要重启 dsh 才注册；它是唯一的委派入口 —— 没它调度者开不了子代理。）"
 Write-Host "（adg-settings 插件：同样要重启 dsh 才注册 —— 重启后设置里才会出现「Adg 设置」；没装它只是少一页设置，通知的出厂默认照旧。）"
 Write-Host "（adg-skill-inject 插件：同样要重启 dsh 才注册 —— 重启后新建的 Adg 会话系统提示词里才有框架段；运行中的旧会话不补挂。它随第 1 节的技能拷贝一起工作：技能正文更新后重跑本脚本 + 重启即换。）"
-Write-Host "（adg-ptc-parallel 插件：同样要重启 dsh 才注册 —— 而且 section 是在 agent 创建那一刻挂上的，所以运行中的旧会话不补挂：重启 dsh + 新建对话才看得到。子代理的 scope 同样会被判定，工具清单按每个 agent 当前可见的工具现算。）"
+Write-Host "（adg-tool-parallel 插件：同样要重启 dsh 才注册 —— 而且 section 是在 agent 创建那一刻挂上的，所以运行中的旧会话不补挂：重启 dsh + 新建对话才看得到。它对**每个** agent 都挂（标准呈现与 PTC 呈现都算），呈现模式只决定正文里要不要多那句 run_code 特例；工具清单按每个 agent 当前可见的工具现算。）"
 Write-Host "（adg-turn-bookmarks 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启后新建会话才看得到星标。收藏状态存在会话自己目录下的 adg-turn-bookmarks.json，删会话即一起删。）"
 Write-Host "（adg-harness-identity 插件：同样要重启 dsh 才注册 —— section 是在 agent 创建那一刻挂上的，运行中的旧会话不补挂：重启 dsh + 新建对话后系统提示词里开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段三段才都不出现。子代理的 scope 同样会被判定。）"
 Write-Host "（adg-sandbox-notice 插件：同样要重启 dsh 才注册 —— 它监听 tools/post-execute，重启 dsh + 新建对话后跑 run_code 才看得到结果末尾那句被剥掉；运行中的旧会话不补挂。）"

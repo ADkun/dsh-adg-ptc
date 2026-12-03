@@ -493,7 +493,7 @@ else
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。
   mkdir -p "$settings_dest/lib"
   settings_copied=0
-  for settings_rel in index.js client.js lib/schema.mjs lib/skills.mjs cordis.patch.yml \
+  for settings_rel in index.js client.js lib/schema.mjs lib/skills.mjs lib/presets.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$settings_src/$settings_rel" ]; then
       settings_note="subplugins/settings/ 部署不完整：源里缺 $settings_rel"
