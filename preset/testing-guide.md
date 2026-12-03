@@ -33,9 +33,9 @@ last_reviewed: 2026-10-15
 | EV7 | jobs 三件套 | 给了 `pwsh` 的每一次委派必须同时给 `job_list` / `job_output` / `job_kill`（落在 `delegate` 的 `tools` 上） | I14 | `[机检]` + `[评]` |
 | EV8 | 工具面不写 `skill` | 委派行 `allow` 或 `delegate` 的 `tools` 里出现 `skill` ⇒ WARN；需要技能时由调度者给技能文件的绝对路径 +「先 read 该文件再动手」，不内联技能正文 | I15 | `[机检]` + `[评]` |
 | EV9 | 调度者专用工具 | `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit` 在 `KNOWN_TOOLS` 里（合法名，写进 `allow` 不会报 ERROR），但运行期对子代理一律返回 `subagent_session`（`runForCaller` 的 `delegationDepthOf > 0`）—— 静态检查抓不到这层语义，只能评审「有没有把它们写进某次委派的 `tools`」；期望是**从不出现**在 `tools` 里 | I9 | `[评]` |
-| SV1 | prefix 块与委派入口 | 找不到 prefix 块报 `没找到顶部 persona 的 prefix: \|- block`；persona 既没点名任何委派行的工具名、也没提到 `delegate` ⇒ ERROR `调度 persona 既没点名 X，也没提到唯一委派入口 delegate` | I20 | `[机检]` |
-| SV2 | persona 段结构 | 七个顶级 `##` 段逐个在位、段名未改：`## 预算` / `## 第一原则：优雅与审美`（非功能要求并入其结果优雅第 6 条）/ `## 执行框架`（内含 `### 验证子代理`）/ `## 子代理` / `## 程序化` / `## 提示` / `## 约束`；全文 `【` 计数为 0。**没有脚本查段结构**（`tools/check-preset.mjs` 只切 `prefix: \|-` 块判 `suffix:` 与委派入口），所以靠对抗评审逐段对照 `preset/agent.cordis.yml` 原文 | I22 | `[评]` |
-| SV3 | 段内条目不许删、不许合并 | 逐段对照原文：条目只许加不许删，段不许被合并或改名；`## 约束` 下那条脱敏必须在（只剩一条是现行形态，不是漏段） | I22 | `[评]` |
+| SV1 | prefix 块与委派入口 | 找不到 prefix 块报 `没找到顶部 persona 的 prefix: \|- block`；**空 prefix 块合法**（正文可迁到技能）；非空 persona 既没点名任何委派行的工具名、也没提到 `delegate` ⇒ ERROR `调度 persona 既没点名 X，也没提到唯一委派入口 delegate` | I20 | `[机检]` |
+| SV2 | persona 形态 | `prefix` 块应为空（正文已迁到 `skills/agsi-elegance/SKILL.md`）；全文 `【` 计数为 0。若有人回填了七段，按 I22 判违规。**没有脚本查块内容**（`tools/check-preset.mjs` 只切 `prefix: \|-` 块判 `suffix:` 与非空时的委派入口），靠对抗评审对照 `preset/agent.cordis.yml` 原文 | I22 | `[评]` |
+| SV3 | 正文归属 | 调度正文只住在 `skills/agsi-elegance/SKILL.md`；`prefix` 块里不许出现任何段或条目（回填即违规）。`## 脱敏` 那条在技能正文里必须在 | I22 | `[评]` |
 | SV4 | 段内条目语义 | 不得出现预算 / 字数 / 次数上限；不得被改写成"先做 A 再做 B"的分步流程或固定字段表。旧 `【…】` 段承载的编排口径已退场（合并 / 接续 / digest / 闸门 / 挂号），**别按旧描述去找段或判漏写** | I23 / R4 / 见 R14–R17 的载体栏 | `[评]` |
 | SV5 | 提问纪律 | `ask_user_question` 不进任何一次 `delegate` 的 `tools`（它在 `BUILTIN_DENY` 里）；给了 `ask_user` 的子代理撞上必须问人的岔路时**直接问用户**（卡片落在调度者与用户对话的那个会话里，答复回到它手上），不再走"停手 → 等调度者转达"。persona 侧已无"不确定就问 / 一次问齐 / 不设次数上限"这一段（见 `preset/design.md` 的「退场结论」），别按它判 | I17 / R12 | `[机检]` + `[评]` |
 | SV6 | 权限闸门 | 口径由 `skills/adg-browser-use/SKILL.md` 承担：受限沙箱起不来与"停手 + 如实报出"。不得写成"权限强制"；切换权限后只能重派，不得写成"旧子代理自动就能用" | R10 / R11 | `[评]` |

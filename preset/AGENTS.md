@@ -1,6 +1,6 @@
 # AGENTS.md — preset（Adg preset 的定义）
 
-本模块是 Adg PTC 模式的**定义**：一份调度 persona（`preset/agent.cordis.yml` 顶部那七个 `##` 段）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准）。**没有固定专家名册**：子代理的目标、边界、验收标准、工具面与可选 persona 全由调度者在每次委派时经全局工具 `delegate` 现给。
+本模块是 Adg PTC 模式的**定义**：一份调度 persona（`preset/agent.cordis.yml` 顶部的 `- id: persona` 行；当前是空 `prefix` 块，正文已迁到 `skills/agsi-elegance/SKILL.md`）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准）。**没有固定专家名册**：子代理的目标、边界、验收标准、工具面与可选 persona 全由调度者在每次委派时经全局工具 `delegate` 现给。
 `preset.yml` / `agent.cordis.yml` / `bundle.package.json` 是 **bundle 的源**（唯一真相源，仓库里没有"已安装的第二份"）；`bundle/` 下的生成物不许手改，它由 `tools/gen-preset-bundle.mjs` 生成、装进 profile 的 `dsh.profile.bundles`。
 **任何改动都要重新生成 + 重新安装 + 重启 dsh + 新对话才生效**（见「生效方式」）。设计细节与不变量一律在 `design.md`，验证判据在 `testing-guide.md`。
 
@@ -45,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | # | 红线 | 来源 / 载体 |
 |---|---|---|
 | 3 | 禁止给承载体积旋钮的三行写回覆盖值（`compaction-basic` / `tool-result-pruner` / `tool-web`）：一律用插件出厂默认；一并禁止把交付侧的证据落点判据（验收判据由调度者在每次委派里现给）简化成"让子代理自报"。理由：截断会把工具**已经取到**的事实切掉，子代理只能重取或拿残缺证据下结论；提前压缩让上下文不可逆失真 —— 两者都比不裁更贵；而拿不出前后对比数字就无法判断改动是否真的省了成本，所以确实要改体积旋钮时，必须按 `preset/design.md` 的「PresetRevision」里那条对比数字的不变量，改动前后各按 `preset/testing-guide.md` 的「怎么重新测量」跑一次会话审计。 | `tools/check-preset.mjs`（旋钮行）`[机检]`；`preset/design.md`（证据落点判据）`[评]`—— persona 已无验收判据段，见 `preset/design.md` 的「SchedulerPersona」 |
-| 4 | 禁止在 persona 里写 token / 读取预算或字数次数上限，也禁止把它的七个 `##` 段改写成分步流程与固定字段表。理由：那把子代理的注意力从"做对"挪到"少写"。**条目不许删、段名不许改** —— 逐段判据见 `preset/testing-guide.md` 的 SV2–SV4，靠对抗评审。 | `preset/design.md` 的「SchedulerPersona」（I22 / I23）；`tools/check-preset.mjs` 只查 `prefix: |-` 块在位与委派入口被提到 |
+| 4 | 禁止在 persona 里写 token / 读取预算或字数次数上限，也禁止把它改写成固定字段表。理由：那把子代理的注意力从"做对"挪到"少写"。**persona 现为空 `prefix` 块**：正文已迁到 `skills/agsi-elegance/SKILL.md`，禁止回填或复制回来 —— 判据见 `preset/testing-guide.md` 的 SV1–SV4，靠对抗评审。 | `preset/design.md` 的「SchedulerPersona」（I20 / I22 / I23）；`tools/check-preset.mjs` 只查 `prefix: |-` 块在位、非空时委派入口被提到 |
 | 15 | composition 里每个 `@deepseek-ai/*` 包名都必须对着当前安装核对（判定口径的唯一本体是 `preset/design.md` 的「核心数据模型」里那条包名核对不变量；改动后怎么生效、怎么复核见本文件「生效方式」表同名那行）。 | 真实挂载；静态自检发现不了 |
 
 **原表其余各条的去处**（原编号 → 结论本体现在在哪，跟着编号仍能找到）：
@@ -69,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 
 **编号不重排**：本表只列 preset 独有的三类（#3 / #4 / #15），编号沿用原表编号 —— 外部文档（`desktop/design.md`）按编号引用本表，重排会让那些引用指错；被移走的各条按原编号列在上表，跟着编号仍能找到。原 #3 这一条同时覆盖两项判据（体积旋钮写回 + 交付侧证据落点判据），两项都要照做，不要拆成两条。
 
-**未观测**：不重启 dsh 时新开的会话会不会直接加入重注册后的声明；量法：改一次源文件、重装 bundle，不重启就新开一个会话，读 `agentPresets.resolve('adg-ptc')` 的解析结果与调度 persona 的七个 `##` 段是否已是新版。
+**未观测**：不重启 dsh 时新开的会话会不会直接加入重注册后的声明；量法：改一次源文件、重装 bundle，不重启就新开一个会话，读 `agentPresets.resolve('adg-ptc')` 的解析结果与 `skills/agsi-elegance/SKILL.md` 是否已是新版（persona 的 `prefix` 块应保持为空）。
 
 ## 跨模块路由
 

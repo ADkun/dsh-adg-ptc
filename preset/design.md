@@ -9,7 +9,7 @@ last_reviewed: 2026-10-15
 
 ## 职责与边界
 
-本模块**负责**：Adg PTC 模式的全部定义 —— 调度 persona（`preset/agent.cordis.yml` 顶部那七个 `##` 段）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准），以及这三份源文件 `preset/preset.yml` / `preset/agent.cordis.yml` / `preset/bundle.package.json`（它们是 bundle 的唯一真相源，`bundle/` 下的产物由 `tools/gen-preset-bundle.mjs` 生成，不许手改）。
+本模块**负责**：Adg PTC 模式的全部定义 —— 调度 persona（`preset/agent.cordis.yml` 顶部的 `- id: persona` 行；当前是空 `prefix` 块，正文已迁到 `skills/agsi-elegance/SKILL.md`）与 `delegation` 组里那条唯一的委派行（委派行数以 `node tools/check-preset.mjs` 当场报出的为准），以及这三份源文件 `preset/preset.yml` / `preset/agent.cordis.yml` / `preset/bundle.package.json`（它们是 bundle 的唯一真相源，`bundle/` 下的产物由 `tools/gen-preset-bundle.mjs` 生成，不许手改）。
 
 **不负责**：
 
@@ -97,17 +97,17 @@ stateDiagram-v2
   - **I17**：子代理的工具面不得含平台的 `ask_user_question`（子代理调用它拿 `DELEGATED_CALLER`；该错误文本自己规定要把未决问题写进最终结果），但**必须有** `ask_user` 这条提问通道（`adg-delegate` 的第二个工具）：它以**派它的那个调度者**为 owner 交给提问服务，卡片因此落在调度者与用户对话的那个会话里，用户答完答复直接回到子代理手上。`notify_user` 相反：**刻意可给**（单向补充，不是替代）。
   - **I18**：工具面是真实能力边界 —— 子代理那次可见的工具目录恰好等于它那次的 `tools`（委派行若写了 `toolFilter.allow`，它只减不增、是交集）。**禁止**在 persona 里要求子代理做那次工具面之外的事，也禁止承诺"子代理之间默认能互相转交"。
   - **I19**：禁止给承载体积旋钮的三行（`compaction-basic` / `tool-result-pruner` / `tool-web`）写回覆盖值 —— 本 preset 一律用插件出厂默认值。
-  - **I20**：调度 persona 必须让调度者知道委派入口 —— 点名某个委派行的 `toolName`，或提到唯一入口 `delegate`（`tools/check-preset.mjs` 的报错原文：`调度 persona 既没点名 X，也没提到唯一委派入口 delegate`）。旧的名册↔委派行**双向一致**已无对象（名册段已退场，见「SchedulerPersona」）。
+  - **I20**：调度 persona 的 `prefix` 块允许为空（正文可整体迁到技能）；**非空**时必须让调度者知道委派入口 —— 点名某个委派行的 `toolName`，或提到唯一入口 `delegate`（`tools/check-preset.mjs` 的报错原文：`调度 persona 既没点名 X，也没提到唯一委派入口 delegate`）。旧的名册↔委派行**双向一致**已无对象（名册段已退场，见「SchedulerPersona」）。
   - **I21**：persona 的任何一段都禁止写子代理预算（那是把子代理的注意力从"做对"挪到"少写"）。
 
 ### SchedulerPersona（现行形态）
 
-调度智能体的 persona 段，写在 `preset/agent.cordis.yml` 顶部的 `- id: persona` 行里，`config` 下只有 `prefix` 一个字段（与 standard preset 及各 surface 的 persona 行同形：0.2.1-rc.2 起 `personaSuffix` 部署默认为空串，工作目录改由 `working-directory:current` 运行时上下文提供）。它是一个**结构固定的文本**：**七个顶级 `##` 段** —— `## 预算` / `## 第一原则：优雅与审美`（非功能要求并入其结果优雅第 6 条）/ `## 执行框架`（内含 `### 验证子代理`）/ `## 子代理` / `## 程序化` / `## 提示` / `## 约束`。**没有** `## 目标` / `## 你手上的子代理` 名册 / `## 验收标准` / `## 回复内容`，也**没有** `【…】` 段 —— 那一套结构（含浏览器权限闸门、digest 中转、挂号、派几次）已随 persona 精简整体退场，`grep -c "【" preset/agent.cordis.yml` 为 0。**读与改之前先读原文**，别照旧描述去找段。
+调度智能体的 persona 段，写在 `preset/agent.cordis.yml` 顶部的 `- id: persona` 行里，`config` 下只有 `prefix` 一个字段（与 standard preset 及各 surface 的 persona 行同形：0.2.1-rc.2 起 `personaSuffix` 部署默认为空串，工作目录改由 `working-directory:current` 运行时上下文提供）。**2026-12-03 起 `prefix` 是空块**：正文已整体迁到 `skills/agsi-elegance/SKILL.md`，由 `adg-skill-inject` 注入调度者；不要再往 `prefix` 回填正文，也不要按旧描述去找那七个 `##` 段。旧结构（七段 + 浏览器权限闸门 / digest / 挂号 / 派几次）已整体退场，`grep -c "【" preset/agent.cordis.yml` 为 0。**读与改之前先读原文**。
 
-- `## 约束` 现在只有一条：对可能使个人特征暴露的信息脱敏。
-- 与 `tools/check-preset.mjs` 的契约只剩两条：`prefix: |-` 块必须在位（脚本从这里切出 persona 块判 `suffix:` 是否在场），且它必须让调度者知道委派入口 —— 点名某个委派行的 `toolName`，或提到唯一入口 `delegate`（现在取后者，见 `## 子代理` 段）。名册式的双向一致检查已无对象。
+- 迁移后的正文（`skills/agsi-elegance/SKILL.md`）里保留脱敏那条；`prefix` 块本身不再承载任何段。
+- 与 `tools/check-preset.mjs` 的契约只剩两条：`prefix: |-` 块必须在位（脚本从这里切出 persona 块判 `suffix:` 是否在场）；**空块合法**，**非空**时必须让调度者知道委派入口 —— 点名某个委派行的 `toolName`，或提到唯一入口 `delegate`。名册式的双向一致检查已无对象。
 - 不变量：
-  - **I22**：这七个 `##` 段不许删、不许改名，条目只许加不许删 —— 判据是**对抗评审**（`tools/check-preset.mjs` 是逐行文本扫描器，不读段内容），按 `preset/testing-guide.md` 的 SV3 / SV4 逐段对照原文。
+  - **I22**：`prefix` 块保持为空；正文归 `skills/agsi-elegance/SKILL.md`，不许把旧七段回填进 `prefix`，也不许把技能正文复制回源文件 —— 判据是**对抗评审**（`tools/check-preset.mjs` 是逐行文本扫描器，不读块内容），按 `preset/testing-guide.md` 的 SV2 / SV3 对照原文。
   - **I23**：任何一段都不许改写成 token / 读取预算、字数或次数上限，也不许改写成固定字段表 —— 约束力来自条目语义，不来自字数。
 
 **退场结论（旧形态的编排口径去哪了）**：原 `## 约束` 那 12 个 `【…】` 段承载的编排规则（材料重叠才合并委派 / 同一实体接给已读过它的子代理 / 大材料走 digest / 必要性闸门与挂号 / 浏览器权限闸门与模式 / 进度汇报 / 不确定就问）**在 persona 精简后没有落点**：`grep -rn "digest\|挂号\|接续\|必要性" skills/` 为 0，persona 里也没有。现在仍在位的是 `skills/adg-browser-use/SKILL.md`（无头 / 有头判定与换法、登录墙）。要用回编排那一套，先给它一个载体（技能或 persona），**别指望它现在被动执行**。
@@ -131,7 +131,7 @@ stateDiagram-v2
 | R1 | 禁止加回通用 `subagent` / `subagent_fork` 委派行。理由：子代理继承父代理的整套 composition，一旦存在通用行，子代理就能绕过委派机制再开一个不受限的子代理；`delegation` 组只留一条静态入口是第二道保险。 | 组合文本 + `tools/check-preset.mjs` | `[机检]` |
 | R2 | 工具面（委派行的 `toolFilter.allow` 与 `delegate` 的 `tools`）是真实能力边界，不是提示（见 I18）—— 禁止在 persona 里要求子代理做那次工具面之外的事，禁止承诺子代理互相转交。 | `tools/check-preset.mjs` 的名字校验 + 一次真实委派 | `[机检]`+`[人]` |
 | R3 | 禁止给三行体积旋钮写回覆盖值（见 I19），并禁止把交付侧的证据落点判据（验收判据由调度者在委派里现给）简化成"让子代理自报"。理由：截断工具结果会把工具**已经取到**的事实切掉，子代理只能重取、换查询或拿残缺证据下结论，三者都比不裁更贵；而拿不出前后对比数字就无法判断改动是否真的省了成本。这一行覆盖两项判据，两半的载体不同，见右列。 | 本 preset 的组合文本 | 旋钮那一半：`tools/check-preset.mjs` 的旋钮行检查 `[机检]`；交付侧证据落点判据那一半：对抗评审 `[评]`（persona 已无验收判据段，见「SchedulerPersona」） |
-| R4 | 禁止在 persona 里写 token / 读取预算或字数次数上限。理由：那是把子代理的注意力从"做对"挪到"少写"。 | persona 的七个 `##` 段（「SchedulerPersona」） | `[评]` |
+| R4 | 禁止在 persona 里写 token / 读取预算或字数次数上限；persona 现为空 `prefix` 块，正文在 `skills/agsi-elegance/SKILL.md`，禁止回填。理由：那是把子代理的注意力从"做对"挪到"少写"。 | persona 的 `prefix` 块（「SchedulerPersona」） | `[评]` |
 | R5 | 禁止把 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 从 `adg-delegate` 的 `BUILTIN_DENY` 里删掉、放宽或绕过，或经 `delegate` 的 `tools` 把它们发给子代理（见 I10 / I16 / I17）。理由：前四个都能再开子代理，一放就破坏一跳可达的链路，并让承载编排约束的那几段整段失效。子代理要问人**一律走 `ask_user`**（`adg-delegate` 的第二个工具，owner 是派它的调度者），禁止给平台的 `ask_user_question`；`ask_user` 恰恰**必须**留在可给名单里，禁掉它就等于把子代理打回"单向喊一声 + 等重派"（见 R12）。 | `subplugins/delegate/AGENTS.md` 的 R1 + 组合文本 | `[机检]` |
 | R6 | 禁止给委派行写 `maxDepth`，也禁止 `delegate` 给子代理传 `maxDepth`（见 I12：`subagent depth 1 exceeds maxDepth 0` 会让每次委派失败）。 | 组合文本 + `subplugins/delegate/AGENTS.md` 的 R6 | `[机检]` |
 | R7 | 禁止给任何请求设 `maxTokens` / `agentOptions` / `reasoningEffort`（见 I13）。理由：输出只占账单很小一份，压它损伤质量。 | 组合文本 | `[机检]` |

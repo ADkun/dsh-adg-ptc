@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `--billion-context=auto\|on\|off`（PowerShell：`-BillionContext`） | `on` / `off` 是**整体覆盖**该注入组的探测结果，覆盖与探测不一致时脚本会多打一行黄字警告 |
 | `--save-token=auto\|on\|off`（PowerShell：`-SaveToken`） | 同上，管另一个注入组 |
 
-`auto`（缺省）的语义是"装了什么才注入什么"：脚本对**每个 profile、每个注入组**各探测一次，装着那个插件才把它的全局工具名注入**生成物的调度 persona** —— 生成器在调度 persona 的 `## 约束` 前插一段「本会话的上下文工具」说明，要调度者**每一次委派都把这几个名字一并写进 `delegate` 的 `tools`**（委派行本身刻意不写 `toolFilter`：写进那一次 `tools` 才算数），并给它挑对应的那一份生成物。不传参数时它只挑 `dsh.profile.bundles` 里含 `@deepseek-ai/dsh-web-app` 的 profile —— 判据是 preset 注册服务由那个 bundle 声明，往缺它的 profile 里塞声明行会让该 profile 启动失败。
+`auto`（缺省）的语义是"装了什么才注入什么"：脚本对**每个 profile、每个注入组**各探测一次，装着那个插件才把它的全局工具名注入**生成物的调度 persona** —— 生成器在调度 persona 的 `prefix` 块末尾插一段「本会话的上下文工具」说明，要调度者**每一次委派都把这几个名字一并写进 `delegate` 的 `tools`**（委派行本身刻意不写 `toolFilter`：写进那一次 `tools` 才算数），并给它挑对应的那一份生成物。不传参数时它只挑 `dsh.profile.bundles` 里含 `@deepseek-ai/dsh-web-app` 的 profile —— 判据是 preset 注册服务由那个 bundle 声明，往缺它的 profile 里塞声明行会让该 profile 启动失败。
 
 ### 装完必须重启 dsh
 

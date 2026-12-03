@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 校验 Adg preset 的 `agent.cordis.yml`（以及安装到本机的那一份）。
 //
-// 检查项来自调度 persona 的七个 `##` 段（`preset/design.md` 的「SchedulerPersona」）、各模块 `AGENTS.md` 的硬约束，以及实测事实：
+// 检查项来自调度 persona 的 `prefix` 块（`preset/design.md` 的「SchedulerPersona」；正文可整体迁到技能而留空块）、各模块 `AGENTS.md` 的硬约束，以及实测事实：
 //   1. LF 行尾 + 文件末尾有换行（仓库 .gitattributes 保证跨平台逐字节一致）；
 //   2. `delegation` 组里恰好一条委派行（`- id: agent`）：provider / toolName /
 //      backgroundMode 齐全；persona 与 toolFilter **刻意不写**（能力面与 persona 由
@@ -17,9 +17,10 @@
 //      调度智能体；要用技能就照常委派，但不内联、不复述技能正文，只把技能的**绝对路径**
 //      写进委派 prompt 并要它先 read（只有当时那条委派没给 read 的子代理才内联）——
 //      完整口径见 preset/design.md 的 R25；
-//   6. 文件顶部调度 persona 必须让调度者知道委派入口 —— 点名某个委派行的工具名，或提到唯一入口
-//      `delegate`（简化后的 persona 走后者）；persona 里以 `agent_<name>` 形式提到的委派工具名都要有对应行（历史启发式，保留）
-//      （双向）；子代理的 `tools` 名单是运行期动态值，静态扫描器看不见，不在这里校验；
+//   6. 文件顶部调度 persona 必须是 `prefix: |-` 块：**空块合法**（正文可整体迁到技能，如
+//      `skills/agsi-elegance/SKILL.md`）；非空时必须让调度者知道委派入口 —— 点名某个委派行的
+//      工具名，或提到唯一入口 `delegate`；persona 里以 `agent_<name>` 形式提到的委派工具名都要有
+//      对应行（历史启发式，保留）；子代理的 `tools` 名单是运行期动态值，静态扫描器看不见，不在这里校验；
 //   6b. 顶部调度 persona **不设** `suffix` 字段行 —— 0.2.1-rc.2 起 `{{cwd}}` 不再是注册的
 //      prompt 变量（只有 `provider` / `model`），persona suffix section 没设 `interpolate:false`，
 //      走插值路径会抛 `unknown prompt variable "{{cwd}}"`；工作目录改由 `working-directory:current`
@@ -409,13 +410,17 @@ else {
     block.push(line)
   }
   const roster = block.join('\n')
-  // 调度 persona 只要让调度者知道「有委派入口」就算过：点名某个委派行的工具名，或提到唯一委派入口
-  // `delegate`（简化后的 persona 用一句「用 delegate 工具派出帮手」，不再逐个点名子代理行）。两者都
-  // 没有，调度者才真的不知道该派、怎么派 —— 那才是 ERROR。
-  const rosterTeachesDispatch = roster.includes('delegate')
-  for (const toolName of declared) {
-    if (!roster.includes(toolName) && !rosterTeachesDispatch) {
-      fail(`调度 persona 既没点名 ${toolName}，也没提到唯一委派入口 delegate：persona 没让调度者知道可以派子代理`)
+  // 空 prefix 块合法：persona 正文可整体迁到技能（如 skills/agsi-elegance/SKILL.md），由
+  // `adg-skill-inject` 注入；此时不再要求这里点名委派入口。非空 persona 仍按旧口径判：
+  // 只要让调度者知道「有委派入口」就算过 —— 点名某个委派行的工具名，或提到唯一委派入口
+  // `delegate`。两者都没有，调度者才真的不知道该派、怎么派 —— 那才是 ERROR。
+  const rosterHasText = roster.trim().length > 0
+  if (rosterHasText) {
+    const rosterTeachesDispatch = roster.includes('delegate')
+    for (const toolName of declared) {
+      if (!roster.includes(toolName) && !rosterTeachesDispatch) {
+        fail(`调度 persona 既没点名 ${toolName}，也没提到唯一委派入口 delegate：persona 没让调度者知道可以派子代理`)
+      }
     }
   }
   // persona 里以 `agent_<name>` 形式提到的委派工具名必须都有对应的行。单实例叫 `agent`

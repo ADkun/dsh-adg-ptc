@@ -128,8 +128,9 @@ const NOTE_MARKER = '**本会话的上下文工具'
  * （AGENTS.md 红线 10），所以它只能是生成物里的一段调度指令 —— 而 persona 是调度者每次都读到的固定前缀。
  *
  * 只认本仓库自己固定的形状：`- id: persona`（第 0 列）→ `    prefix: |-`（4 空格）→ 正文第 6 列，
- * 正文里有一行 `      ## 约束`；说明插在它**前面**（与「你手上的子代理」段相邻，正对着委派口径）。
- * 锚点找不到就**直接失败**：静默不注入等于那个 profile 的子代理收得到提示却没有工具。
+ * 说明插在 block scalar 的**末尾**（persona 为空时就是 prefix 行正下方）。persona 正文已迁到技能，
+ * 不再拿 `      ## 约束` 当锚点 —— 锚点留着，persona 清空后带旗标的生成会直接失败。
+ * 形状找不到就**直接失败**：静默不注入等于那个 profile 的子代理收得到提示却没有工具。
  *
  * **一次调用只插一段**：主编排按 `GROUP_ORDER` 收齐本次要注入的所有组，**合并成一段**再交进来 ——
  * 每个组各插一段会让同一个 profile 里出现多段同义说明（自检 `check-bundle-flavor.mjs` 也按
@@ -156,21 +157,15 @@ function addContextToolsNote(source, specs) {
     }
   }
   if (prefixAt < 0) fail('`- id: persona` 行里找不到 `    prefix: |-`（缩进应比 `- id` 深两级）')
-  let anchorAt = -1
+  let blockEnd = prefixAt
   for (let i = prefixAt + 1; i < lines.length; i += 1) {
     const line = lines[i]
     if (line.trim() === '') continue
     if (indentOf(line) <= 4) break // 走出了 block scalar
-    if (/^ {6}## 约束\s*$/.test(line)) {
-      anchorAt = i
-      break
-    }
-  }
-  if (anchorAt < 0) {
-    fail(`调度 persona 的 prefix 里找不到 \`      ## 约束\` 行：${flags} 的注入锚点必须是它（检查那段是否被改写）`)
+    blockEnd = i
   }
   const note = `      ${NOTE_MARKER}**：用 delegate 派子代理时，必须把这几个名字一并写进该次委派的 \`tools\`：${names.join(' / ')}。`
-  lines.splice(anchorAt, 0, note, '')
+  lines.splice(blockEnd + 1, 0, note, '')
   return `${lines.join('\n')}\n`
 }
 
