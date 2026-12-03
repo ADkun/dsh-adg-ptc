@@ -10,22 +10,26 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  DEFAULT_PRESETS,
   DEFAULT_SKILL,
   DEFAULT_SKILL_PATH,
+  MAX_PRESET_ID_LENGTH,
+  MAX_PRESETS,
   SECTION_NAME,
   SECTION_ORDER,
-  TARGET_PRESET,
   fallbackText,
+  isPresetId,
   isSubagentHeader,
   listSkills,
   resolveSectionText,
+  sanitizePresets,
   shouldInjectFor,
   skillPathFor,
   sectionTextFor,
   stripFrontmatter,
 } from '../lib/section.mjs';
 import { sectionTextNow } from '../index.mjs';
-import { STORE_NAME } from '../lib/user-settings.mjs';
+import { PRESETS_KEY, STORE_NAME, readPresetWhitelist } from '../lib/user-settings.mjs';
 
 /**
  * 跑一段代码，期间把 DSH_PROFILE_DIR 指向临时目录（设置文件的落点），跑完恢复并删目录。
@@ -178,25 +182,86 @@ test('listSkills：只列出含 SKILL.md 的子目录、升序；根不存在时
   }
 });
 
-test('shouldInjectFor：Adg 调度者（运行期判定）→ 注入', () => {
+test('shouldInjectFor：缺省白名单＝只勾 adg-ptc（运行期判定 / 会话头后备 / 子代理都不排除）', () => {
   assert.equal(shouldInjectFor({ origin: undefined, agentPreset: 'adg-ptc' }, 'adg-ptc'), true);
-});
-
-test('shouldInjectFor：Adg 调度者（只有会话头后备）→ 注入', () => {
   assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, undefined), true);
+  assert.equal(
+    shouldInjectFor({ origin: 'subagent', agentPreset: 'adg-ptc' }, 'adg-ptc'),
+    true,
+    '子代理在判据层不再排除，由内容层开关决定',
+  );
 });
 
-test('shouldInjectFor：子代理 → 判据层不再排除它（子代理闸门已移到内容层）', () => {
-  assert.equal(shouldInjectFor({ origin: 'subagent', agentPreset: 'adg-ptc' }, 'adg-ptc'), true);
-});
-
-test('shouldInjectFor：其他 preset（standard 等）→ 不注入', () => {
+test('shouldInjectFor：其他 preset（standard 等）→ 不注入（缺省白名单里没有）', () => {
   assert.equal(shouldInjectFor({ agentPreset: 'standard' }, 'standard'), false);
 });
 
-test('shouldInjectFor：两者都拿不到 → 不注入（宁漏勿错）', () => {
+test('shouldInjectFor：两者都拿不到 / 身份非字符串或空串 → 不注入（宁漏勿错）', () => {
   assert.equal(shouldInjectFor({}, undefined), false);
   assert.equal(shouldInjectFor(undefined, undefined), false);
+  assert.equal(shouldInjectFor({ agentPreset: 123 }, 123, ['adg-ptc']), false);
+  assert.equal(shouldInjectFor({}, '', ['adg-ptc']), false);
+  assert.equal(shouldInjectFor({ agentPreset: '' }, undefined, ['adg-ptc']), false);
+  assert.equal(shouldInjectFor({ agentPreset: null }, undefined, ['']), false);
+});
+
+test('shouldInjectFor：白名单可配 —— 新 preset 勾上就注入，adg-ptc 取消勾选就不注入', () => {
+  const presets = ['standard', 'my-preset'];
+  assert.equal(shouldInjectFor({ agentPreset: 'standard' }, 'standard', presets), true);
+  assert.equal(shouldInjectFor({ agentPreset: 'my-preset' }, undefined, presets), true, '会话头后备同口径');
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, 'adg-ptc', presets), false);
+  assert.equal(shouldInjectFor({ origin: 'subagent', agentPreset: 'standard' }, 'standard', presets), true);
+});
+
+test('shouldInjectFor：空白名单 / 非数组 → 不注入（读侧会回落出厂，判据层自己不猜）', () => {
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, 'adg-ptc', []), false);
+  assert.equal(shouldInjectFor({ agentPreset: 'standard' }, 'standard', []), false);
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, 'adg-ptc', 'adg-ptc'), false);
+  assert.equal(shouldInjectFor({ agentPreset: 'standard' }, 'standard', undefined), false, '默认参数只对 adg-ptc 放行');
+});
+
+test('isPresetId：宽松到第三方 id，拒掉路径 / 空白 / 空串 / 超长', () => {
+  for (const id of ['adg-ptc', 'standard', 'A_b.c:d', 'a']) {
+    assert.equal(isPresetId(id), true, id);
+  }
+  for (const bad of ['', '-bad', '.bad', 'a/b', 'has space', 'a\\b', 12, null, undefined, {}]) {
+    assert.equal(isPresetId(bad), false, JSON.stringify(bad));
+  }
+  assert.equal(isPresetId('a'.repeat(MAX_PRESET_ID_LENGTH)), true);
+  assert.equal(isPresetId('a'.repeat(MAX_PRESET_ID_LENGTH + 1)), false);
+});
+
+test('sanitizePresets：非数组→undefined；全坏→空数组；去重保序截断', () => {
+  assert.equal(sanitizePresets(undefined), undefined);
+  assert.equal(sanitizePresets('adg-ptc'), undefined);
+  assert.deepEqual(sanitizePresets(['-bad', '', 'a/b']), []);
+  assert.deepEqual(sanitizePresets(['standard', 'bad/x', 'standard', 'adg-ptc']), ['standard', 'adg-ptc']);
+  const many = Array.from({ length: MAX_PRESETS + 5 }, (_, index) => `p${index}`);
+  const clipped = sanitizePresets(many);
+  assert.equal(clipped.length, MAX_PRESETS);
+  assert.equal(clipped[0], 'p0');
+  assert.equal(clipped[MAX_PRESETS - 1], `p${MAX_PRESETS - 1}`);
+});
+
+test('readPresetWhitelist：缺键 / 读不出 / 非数组→出厂；全坏→空数组；合法→如实（含空数组）', () => {
+  withSettingsDir(undefined, () => {
+    assert.deepEqual(readPresetWhitelist(), [...DEFAULT_PRESETS], '文件不存在→出厂');
+  });
+  withSettingsDir({}, () => {
+    assert.deepEqual(readPresetWhitelist(), [...DEFAULT_PRESETS], '键缺失→出厂');
+  });
+  withSettingsDir({ [PRESETS_KEY]: 'adg-ptc' }, () => {
+    assert.deepEqual(readPresetWhitelist(), [...DEFAULT_PRESETS], '非数组→出厂');
+  });
+  withSettingsDir({ [PRESETS_KEY]: ['-bad', 'a/b'] }, () => {
+    assert.deepEqual(readPresetWhitelist(), [], '全坏→空数组');
+  });
+  withSettingsDir({ [PRESETS_KEY]: [] }, () => {
+    assert.deepEqual(readPresetWhitelist(), [], '空数组＝用户明确哪个 preset 都不注入');
+  });
+  withSettingsDir({ [PRESETS_KEY]: ['standard', 'adg-ptc', 'standard'] }, () => {
+    assert.deepEqual(readPresetWhitelist(), ['standard', 'adg-ptc'], '去重保序');
+  });
 });
 
 test('isSubagentHeader：origin 是 subagent 才是子代理（别的 origin / 缺 origin 都不是）', () => {
@@ -263,7 +328,10 @@ test('内容层闸门：总开关关着时谁都没有正文', () => {
 test('契约常量：名字与取值符合仓库口径', () => {
   assert.equal(SECTION_NAME, 'adg:thinking-framework', 'section 唯一名与选哪份技能无关，保持不变');
   assert.equal(SECTION_ORDER, 100);
-  assert.equal(TARGET_PRESET, 'adg-ptc');
+  assert.deepEqual(DEFAULT_PRESETS, ['adg-ptc'], '出厂白名单 = 只勾 Adg PTC 模式');
+  assert.ok(Object.isFrozen(DEFAULT_PRESETS), '出厂白名单是冻结的，消费方改不动它');
+  assert.equal(MAX_PRESET_ID_LENGTH, 100);
+  assert.equal(MAX_PRESETS, 50);
   assert.equal(DEFAULT_SKILL, 'thinking-framework', '出厂技能 = 思考框架');
 });
 

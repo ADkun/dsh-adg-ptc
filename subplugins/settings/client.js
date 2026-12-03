@@ -47,6 +47,9 @@ window.__ModuleLoader__.load({
         'field.notifyPersist.label': '通知常驻',
         'field.notifyPersist.hint': '开启时通知不自动消失，需要你自己关掉；关闭后约 8 秒自动消失。',
         'group.skillInject': '框架注入',
+        'field.skillInjectPresets.label': '注入到哪些预设',
+        'field.skillInjectPresets.hint':
+          '只给勾选的这些预设会话注入框架。候选是当前已装的全部 preset（值是它的 id），以后新装一个也会出现在这里；出厂只勾 adg-ptc。全部取消勾选＝哪个预设都不注入。保存后新建的会话按新名单走，不需要重启 dsh（已经在跑的旧会话不补挂）。',
         'field.skillInjectEnabled.label': '注入框架',
         'field.skillInjectEnabled.hint':
           '开启后，Adg 调度智能体的系统提示词里会带上所选技能（可多个）的正文；子代理是否也带由下面那颗开关决定（默认不带）。',
@@ -66,6 +69,10 @@ window.__ModuleLoader__.load({
         'field.runCodeTimeoutSeconds.label': 'run_code 超时（秒）',
         'field.runCodeTimeoutSeconds.hint':
           '调度者与子代理调用 run_code 时的默认执行预算（秒，1–3600，出厂 300）。保存后下一次 run_code 生效，不需要重启 dsh；模型在单次调用里显式传的 timeoutMs 仍优先，但会被上限截断。',
+        'group.harnessIdentity': '去除固定段',
+        'field.harnessIdentityPresets.label': '对哪些预设生效',
+        'field.harnessIdentityPresets.hint':
+          '只对勾选的这些预设会话去掉系统提示词开头那三段平台固定话术（You are an AI agent… 一行、checkout 段、Web GUI 段）；出厂只勾 adg-ptc，全部取消＝哪个预设都不动。这个插件在每个会话创建那一刻判定一次，所以保存后新建的会话按新名单走，已经在跑的旧会话不受影响、也不补摘。',
         save: '保存',
         saving: '保存中…',
         saved: '已保存，立即生效（通知在下一次 notify_user、框架在下一次请求）',
@@ -92,12 +99,19 @@ window.__ModuleLoader__.load({
         errInt: '「{label}」必须是 {min}–{max} 之间的整数',
         errEnum: '「{label}」只能从下拉里选一个值',
         errSkillList: '「{label}」最多 {max} 个技能，每项最多 {maxLength} 个字符，且不能重复',
+        errPresetList: '「{label}」最多 {max} 个预设，每项最多 {maxLength} 个字符，且不能重复',
         skillAdd: '添加',
         skillPick: '选一个技能添加…',
         skillRemove: '移除',
         skillUp: '上移',
         skillDown: '下移',
         skillEmpty: '（还没有技能，不注入技能正文）',
+        presetAdd: '添加',
+        presetPick: '选一个预设添加…',
+        presetRemove: '移除',
+        presetUp: '上移',
+        presetDown: '下移',
+        presetEmpty: '（还没有预设，哪个预设都不生效）',
         loading: '正在读取…',
         failed: '读取失败，无法连接插件后端',
         retry: '重试',
@@ -122,6 +136,9 @@ window.__ModuleLoader__.load({
         'field.notifyPersist.hint':
           'When on, the toast stays until you dismiss it; when off it disappears after about 8 seconds.',
         'group.skillInject': 'Framework injection',
+        'field.skillInjectPresets.label': 'Inject into which presets',
+        'field.skillInjectPresets.hint':
+          'Only conversations of the checked presets get the framework. The candidates are every preset installed right now (the value is its id), so a newly installed preset shows up here too; ships with adg-ptc checked. Uncheck everything = no preset gets it. After saving, new conversations follow the new list without restarting dsh (conversations already running are not retrofitted).',
         'field.skillInjectEnabled.label': 'Inject the selected framework',
         'field.skillInjectEnabled.hint':
           'When on, the Adg scheduler prompt carries the text of the selected skill(s); whether subagents also get it is decided by the toggle below (off by default).',
@@ -141,6 +158,10 @@ window.__ModuleLoader__.load({
         'field.runCodeTimeoutSeconds.label': 'run_code timeout (seconds)',
         'field.runCodeTimeoutSeconds.hint':
           'Default execution budget (seconds, 1–3600, ships as 300) when the scheduler or a subagent calls run_code. Applies from the next run_code without restarting dsh; an explicit per-call timeoutMs still wins but is capped by the maximum.',
+        'group.harnessIdentity': 'Remove fixed sections',
+        'field.harnessIdentityPresets.label': 'Applies to which presets',
+        'field.harnessIdentityPresets.hint':
+          'Only conversations of the checked presets lose the three fixed lines the platform puts at the top of the system prompt (the “You are an AI agent…” line, the checkout section, the Web GUI section); ships with adg-ptc checked, uncheck everything = leave every preset alone. The plugin decides once when a conversation is created, so after saving, new conversations follow the new list while ones already running are left as they are.',
         save: 'Save',
         saving: 'Saving…',
         saved: 'Saved; live immediately (notifications on the next notify_user, the framework on the next request)',
@@ -167,12 +188,19 @@ window.__ModuleLoader__.load({
         errInt: '“{label}” must be an integer between {min} and {max}',
         errEnum: '“{label}” must be one of the values listed',
         errSkillList: '“{label}” allows at most {max} skills, each up to {maxLength} characters, with no duplicates',
+        errPresetList: '“{label}” allows at most {max} presets, each up to {maxLength} characters, with no duplicates',
         skillAdd: 'Add',
         skillPick: 'Pick a skill to add…',
         skillRemove: 'Remove',
         skillUp: 'Move up',
         skillDown: 'Move down',
         skillEmpty: '(no skills yet — no skill text will be injected)',
+        presetAdd: 'Add',
+        presetPick: 'Pick a preset to add…',
+        presetRemove: 'Remove',
+        presetUp: 'Move up',
+        presetDown: 'Move down',
+        presetEmpty: '(no presets yet — nothing takes effect)',
         loading: 'Reading…',
         failed: 'Could not reach the plugin backend',
         retry: 'Retry',
@@ -244,10 +272,10 @@ window.__ModuleLoader__.load({
       return String(text).replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
     }
 
-    /** 生效值 → 控件里的草稿：布尔是布尔，技能列表是数组拷贝，其余（含 enum）一律先当字符串。 */
+    /** 生效值 → 控件里的草稿：布尔是布尔，技能/预设列表是数组拷贝，其余（含 enum）一律先当字符串。 */
     function draftValue(field, value) {
       if (field.kind === 'boolean') return value === true;
-      if (field.kind === 'skillList') return Array.isArray(value) ? value.slice() : [];
+      if (field.kind === 'skillList' || field.kind === 'presetList') return Array.isArray(value) ? value.slice() : [];
       return value === undefined || value === null ? '' : String(value);
     }
 
@@ -257,8 +285,9 @@ window.__ModuleLoader__.load({
      */
     function checkField(t, field, draft) {
       if (field.kind === 'boolean') return '';
-      if (field.kind === 'skillList') {
+      if (field.kind === 'skillList' || field.kind === 'presetList') {
         // 列表就是数组；条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义界）。
+        // presetList 与 skillList 的界同形、只是报错文案不同（列表里装的是 preset id）。
         const list = Array.isArray(draft) ? draft : null;
         const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
         const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
@@ -267,7 +296,8 @@ window.__ModuleLoader__.load({
           list.length > maxItems ||
           list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
           new Set(list).size !== list.length;
-        return bad ? fill(t('errSkillList'), { label: t(field.labelKey), max: maxItems, maxLength }) : '';
+        const template = field.kind === 'presetList' ? t('errPresetList') : t('errSkillList');
+        return bad ? fill(template, { label: t(field.labelKey), max: maxItems, maxLength }) : '';
       }
       if (field.kind === 'enum') {
         // 界来自宿主回报的 `allowValues`，这里不写第二份界（R4）。
@@ -297,7 +327,9 @@ window.__ModuleLoader__.load({
       const body = {};
       for (const field of fields) {
         if (field.kind === 'boolean') body[field.key] = draft[field.key] === true;
-        else if (field.kind === 'skillList') body[field.key] = Array.isArray(draft[field.key]) ? draft[field.key].slice() : [];
+        else if (field.kind === 'skillList' || field.kind === 'presetList') {
+          body[field.key] = Array.isArray(draft[field.key]) ? draft[field.key].slice() : [];
+        }
         else if (field.kind === 'integer') body[field.key] = Number(draft[field.key]);
         else if (field.kind === 'enum') body[field.key] = String(draft[field.key] ?? '');
         else body[field.key] = String(draft[field.key] ?? '');
@@ -308,9 +340,10 @@ window.__ModuleLoader__.load({
     /** 「当前生效」里的一个值：开关说开/关，enum 说选项文案，别的原样。 */
     function displayValue(t, field, value) {
       if (field.kind === 'boolean') return value === true ? t('on') : t('off');
-      if (field.kind === 'skillList') {
+      if (field.kind === 'skillList' || field.kind === 'presetList') {
         const list = Array.isArray(value) ? value : [];
-        return list.length === 0 ? t('skillEmpty') : list.join(' → ');
+        const emptyKey = field.kind === 'presetList' ? 'presetEmpty' : 'skillEmpty';
+        return list.length === 0 ? t(emptyKey) : list.join(' → ');
       }
       if (field.kind === 'enum') return t(`option.${field.key}.${String(value ?? '')}`);
       const text = String(value ?? '');
@@ -327,13 +360,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 技能列表控件：按顺序列出已选技能，可上移 / 下移 / 移除，从下拉里挑未选的加上。
-     * 值就是有序的技能目录名数组（顺序＝系统提示词里的先后）；候选来自宿主回报的 field.options。
+     * 有序列表控件（`skillList` 与 `presetList` 共用）：按顺序列出已选项，可上移 / 下移 / 移除，
+     * 从下拉里挑未选的加上。值是有序字符串数组；候选来自宿主回报的 field.options
+     * （技能列表来自技能根枚举，预设白名单来自 agentPresets 服务）。
+     *
+     * 两种 kind 只有文案与「项的显示名」不同：预设项的 value 是 id，显示用候选里的 label
+     * （`display name (id)`），这样用户看见的是 preset 的名字而不是一个裸 id。
      */
-    function SkillListControl({ t, field, value, locked, error, onChange }) {
+    function OrderedListControl({ t, field, value, locked, error, onChange }) {
       const list = Array.isArray(value) ? value : [];
       const options = Array.isArray(field.options) ? field.options : [];
       const available = options.filter(option => !list.includes(option.value));
+      const isPreset = field.kind === 'presetList';
+      const keys = isPreset
+        ? { empty: 'presetEmpty', pick: 'presetPick', add: 'presetAdd', remove: 'presetRemove', up: 'presetUp', down: 'presetDown' }
+        : { empty: 'skillEmpty', pick: 'skillPick', add: 'skillAdd', remove: 'skillRemove', up: 'skillUp', down: 'skillDown' };
       const [pick, setPick] = useState('');
 
       const add = () => {
@@ -350,18 +391,23 @@ window.__ModuleLoader__.load({
         next.splice(target, 0, item);
         onChange(next);
       };
+      const labelOf = item => {
+        if (!isPreset) return item;
+        const option = options.find(candidate => candidate.value === item);
+        return option === undefined ? item : option.label;
+      };
 
       return h('div', { className: 'as_field' },
         h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
         list.length === 0
-          ? h('span', { className: 'as_hint' }, t('skillEmpty'))
+          ? h('span', { className: 'as_hint' }, t(keys.empty))
           : h('div', { className: 'as_skillList' },
-              list.map((skill, index) =>
-                h('div', { className: 'as_skillItem', key: `${skill}-${index}` },
-                  h('span', { className: 'as_skillName' }, `${index + 1}. ${skill}`),
-                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === 0, onClick: () => move(index, -1), 'aria-label': t('skillUp') }, '↑'),
-                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === list.length - 1, onClick: () => move(index, 1), 'aria-label': t('skillDown') }, '↓'),
-                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked, onClick: () => removeAt(index), 'aria-label': t('skillRemove') }, '✕')))),
+              list.map((item, index) =>
+                h('div', { className: 'as_skillItem', key: `${item}-${index}` },
+                  h('span', { className: 'as_skillName' }, `${index + 1}. ${labelOf(item)}`),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === 0, onClick: () => move(index, -1), 'aria-label': t(keys.up) }, '↑'),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked || index === list.length - 1, onClick: () => move(index, 1), 'aria-label': t(keys.down) }, '↓'),
+                  h('button', { className: 'as_skillBtn', type: 'button', disabled: locked, onClick: () => removeAt(index), 'aria-label': t(keys.remove) }, '✕')))),
         h('div', { className: 'as_skillAdd' },
           h('select', {
             className: 'as_select as_skillPicker',
@@ -370,9 +416,9 @@ window.__ModuleLoader__.load({
             'aria-label': t(field.labelKey),
             onChange: event => setPick(event.target.value),
           },
-            h('option', { value: '' }, t('skillPick')),
+            h('option', { value: '' }, t(keys.pick)),
             available.map(option => h('option', { key: option.value, value: option.value }, option.label))),
-          h('button', { className: 'as_btn', type: 'button', disabled: locked || pick === '', onClick: add }, t('skillAdd'))),
+          h('button', { className: 'as_btn', type: 'button', disabled: locked || pick === '', onClick: add }, t(keys.add))),
         error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
         h('span', { className: 'as_hint' }, t(field.hintKey)));
     }
@@ -491,7 +537,7 @@ window.__ModuleLoader__.load({
         const dropped = Array.isArray(payload.dropped) ? payload.dropped : [];
         const locked = busy !== '';
 
-        /** 一个字段的控件：五种 kind 五种画法，界与文案都来自宿主回报的 fields[]。 */
+        /** 一个字段的控件：五种画法（boolean / skill / enum / skillList+presetList 共用同一列表控件 / string+integer 共用输入框），界与文案都来自宿主回报的 fields[]。 */
         const control = field => {
           const error = checkField(t, field, draft[field.key]);
           if (field.kind === 'boolean') {
@@ -549,8 +595,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'as_hint' }, t(field.hintKey)),
                 error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
           }
-          if (field.kind === 'skillList') {
-            return h(SkillListControl, {
+          if (field.kind === 'skillList' || field.kind === 'presetList') {
+            return h(OrderedListControl, {
               key: field.key,
               t,
               field,

@@ -24,21 +24,81 @@ export const SECTION_TARGETS = [
   { name: 'app:web-surface', order: 10100 }, // dsh-harness-dev-context（SECTION_ORDERS.WEB_SURFACE === 10100）
 ];
 
-/** 只对 Adg PTC 模式的 agent 生效（调度者与子代理同 preset 身份）。 */
-export const TARGET_PRESET = 'adg-ptc';
+/**
+ * 出厂白名单：本插件只对这些 preset 身份的 agent 生效。
+ *
+ * 用户可在「Adg 设置」页勾选任意 preset（含以后新装的）—— 键名 harnessIdentityPresets，
+ * 候选由设置页在 GET 时实时向 agentPresets 服务问出来，所以新 preset 自动出现在下拉里、
+ * 不需要改本插件的代码。本常量只是**出厂默认**与读取失败时的回落值。
+ *
+ * 值必须是 preset 的 config.id（不是显示名）。本仓库里 adg-ptc 的 id 由
+ * tools/gen-preset-bundle.mjs 的 PRESET_ID 定；内置的 standard / ptc / minimal / cordis
+ * 各自声明在 dsh-web-app 这个内置包的 presets/*.patch.yml 里（config.id）。
+ */
+export const DEFAULT_PRESETS = Object.freeze(['adg-ptc']);
+
+/**
+ * preset id 的合法语法：宽松到能容纳第三方 preset 的 id（允许大写、下划线、点），
+ * 但只收「一段标识符」—— 不许空白、不许斜杠、不许点开头的路径样式。防的是把用户手改的
+ * 设置文件当路径用，不防拼写错误（拼错的 id 只是不匹配，fail-closed）。
+ */
+const PRESET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+/** 单个 preset id 的长度上限（与设置页登记表上该字段的 maxLength 一致）。 */
+export const MAX_PRESET_ID_LENGTH = 100;
+
+/** 白名单条目上限（与设置页登记表上该字段的 maxItems 一致）。 */
+export const MAX_PRESETS = 50;
 
 /** 覆盖用的空正文：renderPrompt 会把它丢弃，从而不产生任何输出、也不留空行。 */
 export const SHADOW_TEXT = '';
 
 /**
+ * 一个 preset id 是否合法（供设置页读侧容错用；写侧由宿主按同一条正则校验）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isPresetId(value) {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_PRESET_ID_LENGTH &&
+    PRESET_ID.test(value)
+  );
+}
+
+/**
+ * 宽容读法：**逐项丢弃坏项、保留好项**（顺序不变、去重、最多 MAX_PRESETS 条）。
+ * 非数组（读不出「列表」这个形状）返回 undefined，让调用方回落出厂白名单；
+ * 全被丢掉时返回空数组 [] —— 那是用户明确选择「哪个 preset 都不覆盖」，与「没配」不同义。
+ * @param {unknown} raw
+ * @returns {string[] | undefined}
+ */
+export function sanitizePresets(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!isPresetId(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_PRESETS) break;
+  }
+  return out;
+}
+
+/**
  * 该 agent 是否要覆盖这些固定 section。
  * @param {{agentPreset?: string}} [header] agent.session.header
  * @param {string} [composedPresetId] agentPresets.composedPreset(agent.ctx) 的返回值（优先）
- * @returns {boolean} 仅当 preset 身份确定为 adg-ptc 时为 true（拿不到即 false，fail-closed）
+ * @param {readonly string[]} [presets] 用户白名单（缺省出厂白名单）
+ * @returns {boolean} preset 身份落在白名单里才为 true；身份拿不到或名单为空一律 false（fail-closed）
  */
-export function shouldInjectFor(header, composedPresetId) {
+export function shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRESETS) {
   const presetId = composedPresetId ?? header?.agentPreset;
-  return presetId === TARGET_PRESET;
+  if (typeof presetId !== 'string' || presetId === '') return false;
+  return Array.isArray(presets) && presets.includes(presetId);
 }
 
 /**

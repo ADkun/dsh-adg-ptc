@@ -90,7 +90,7 @@ return presetId === 'adg-ptc';
 |---|---|---|
 | I1 | 覆盖 section 的 `name` 逐字为 `harness:identity` / `harness:source` / `app:web-surface`（等于平台全局三段的名字） | S2 / C5 |
 | I2 | 每段覆盖 section 的 `text` 都是空串；本插件不往这些 section 写任何非空文本 | S1 / S4 |
-| I3 | `SECTION_TARGETS`（name/order 三元组）/ `TARGET_PRESET` 只在 `lib/section.mjs` 一处 | C5 + [评] 读 `index.mjs` |
+| I3 | `SECTION_TARGETS`（name/order 三元组）/ `DEFAULT_PRESETS`（出厂白名单，被设置键 `harnessIdentityPresets` 覆盖）只在 `lib/section.mjs` 一处 | C5 + [评] 读 `index.mjs` |
 | I4 | 判定只对 `adg-ptc`，且 fail-closed（拿不到身份不覆盖） | G1–G5 |
 | I5 | 覆盖 section 注册在 **agent 自己的 scope**（`agent.ctx`），绝不在全局层注册同名 | W1 / W3 + [评] 读 `index.mjs` |
 | I6 | 非 `adg-ptc` 的 agent 一个 section 都不注册 | G2 / W2 / W4 |
@@ -117,7 +117,7 @@ return presetId === 'adg-ptc';
 
 ## 6. 未观测项
 
-- **未观测**：`agent/created` 触发时该 agent 的 scope 是否已经能挂 section 并在首次组装前生效（契约上 setup 完成先于 `agent/created`，与 `ptc-parallel` 同形但未在本仓库实测）；量法：装好重启后在新 Adg 会话里读系统提示词，确认开头没有 `You are an AI agent…` 一行、且没有 checkout / Web GUI 那两段。
+- **未观测**：`agent/created` 触发时该 agent 的 scope 是否已经能挂 section 并在首次组装前生效（契约上 setup 完成先于 `agent/created`，与 `tool-parallel` 同形但未在本仓库实测）；量法：装好重启后在新 Adg 会话里读系统提示词，确认开头没有 `You are an AI agent…` 一行、且没有 checkout / Web GUI 那两段。
 - **未观测**：子代理的系统提示词里那三段是否同样消失（子代理由 `delegate` 现建 scope，覆盖按 preset 身份逐 agent 判定）；量法：新 Adg 会话里派一个子代理，看它自己的系统提示词。
 - **未观测**：平台是否会在同一 agent 上重复触发 `agent/created`（若重复触发，第二次 `section()` 会因同 scope 重名抛错，但被 try/catch 吞掉、第一次注册仍生效）；量法：查 dsh 日志里同一 agent 的 `agent/created` 次数，并确认那三段仍然消失。
 - **未观测**：dsh 升级后三段的名字 / 是否仍由 global 层注册 / 是否仍按 `text.length>0` 过滤空段；量法：升级后跑本模块单测（S2/S3/C5 钉住名字与 order），并在真会话里确认三段仍消失。

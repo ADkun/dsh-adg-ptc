@@ -38,7 +38,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 - **R6 这三段覆盖 section 的正文必须都是空串（`SHADOW_TEXT`），禁止往里塞任何非空文本。** 理由：本插件的语义是"删除固定段"；一旦写了非空文本，就变成"用新话术替换旧的"，那是另一个需求。要加提示词请另开一个自有 section 名，别复用这三个名字。来源：design.md 的 I2。载体：[机检] S1 / S4。
 - **R7 禁止只装包、不写 `dsh.profile.bundles`（或反过来）。** 理由：bundle 装载只遍历该列表；只写列表而包装不上会让这个 profile 启动报错。来源：与 `subplugins/notify/AGENTS.md` 的 R7 同源。载体：[机检] `install.ps1` 第 4c-17 步的读回断言三格（`node_modules` 里是真目录 + `dependencies` + `dsh.profile.bundles`）。
 - **R8 禁止写死本机绝对路径。** 理由：本模块落点由安装脚本按环境变量解析，源码里出现盘符路径就换了机器跑不了。来源：根 `AGENTS.md` 的同类红线。载体：[评] 读 `index.mjs` 与 `lib/section.mjs`。
-- **R9 三段 section 的 name / order（`SECTION_TARGETS`）与目标 preset（`TARGET_PRESET`）只在 `lib/section.mjs` 一处。** 理由：另抄一份就是漂移源，改一处漏一处会静默失效。来源：design.md 的 I3。载体：[机检] C5（源码里三个 section 名与 `-1000` / `10000` / `10100` 只从 lib 来）。
+- **R9 三段 section 的 name / order（`SECTION_TARGETS`）与出厂白名单 `DEFAULT_PRESETS` 只在 `lib/section.mjs` 一处**（实际生效名单由设置键 `harnessIdentityPresets` 给出，缺省回落到这份出厂白名单）。理由：另抄一份就是漂移源，改一处漏一处会静默失效。来源：design.md 的 I3。载体：[机检] C5（源码里三个 section 名与 `-1000` / `10000` / `10100` 只从 lib 来）。
 - **R10 禁止为了装 / 换插件去杀或重启正在跑的 dsh。** 理由：宿主进程就是用户正在用的会话；宿主占着 `node_modules` 时 `pnpm` 报 `os error 32` 是**预期**。载体：[评] 按「生效方式」如实报告"需重启"，不擅自杀进程。
 
 ## 跨模块路由
@@ -63,6 +63,6 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-harness-identity` —— **装了 ≠ 被选中**。
 3. **运行期注册没注册**：只有重启 dsh 之后才能观测。
 
-部署由 `install.ps1` 的第 2b-8 步（把 `subplugins/harness-identity/` 拷到用户根的稳定副本）与第 4c-16 / 4c-17 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `ptc-parallel` / `turn-bookmarks` 也没管）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.ps1` 的第 2b-8 步（把 `subplugins/harness-identity/` 拷到用户根的稳定副本）与第 4c-16 / 4c-17 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `tool-parallel` / `turn-bookmarks` 也没管）—— Windows 上装本模块走 `install.ps1`。
 
 **未观测**：重启 dsh 后，系统提示词里那三段（`You are an AI agent…` 一行、checkout 段、Web GUI 段）是否真的都消失（调度者与子代理两侧都要看）；量法见 [testing-guide.md](testing-guide.md) 的 M1 / M2。

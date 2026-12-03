@@ -16,9 +16,11 @@
         notifyTitle: 'DSH 通知'
         notifySound: true
         notifyPersist: true
+        skillInjectPresets: [adg-ptc]
         skillInjectEnabled: true
         skillInjectSkills: [thinking-framework]
         skillInjectSkillsSubagent: false
         skillInjectText: ''
         skillInjectTextSubagent: false
         runCodeTimeoutSeconds: 300
+        harnessIdentityPresets: [adg-ptc]

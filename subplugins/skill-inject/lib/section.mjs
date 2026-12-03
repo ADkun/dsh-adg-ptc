@@ -55,11 +55,34 @@ export const DEFAULT_SKILL_PATH = skillPathFor(DEFAULT_SKILL);
 /** section 名：每个 agent 的 scope 内唯一；重挂载时报重复注册是配置错误，不静默吞掉。 */
 export const SECTION_NAME = 'adg:thinking-framework';
 
-/** 本插件服务的 preset 身份（preset/agent.cordis.yml 生成物里的 config.id）。 */
-export const TARGET_PRESET = 'adg-ptc';
-
 /** section 的 order：落在调度 persona prefix（0）之后、PLAN_POLICY（500）之前。 */
 export const SECTION_ORDER = 100;
+
+/**
+ * 出厂注入目标白名单：本插件只对这些 preset 身份的 agent 生效。
+ *
+ * 用户可在「Adg 设置」页勾选任意 preset（含以后新装的）—— 键名 `skillInjectPresets`，
+ * 候选由设置页 GET 时实时向 agentPresets 服务问出来，所以新 preset 自动出现在候选里、
+ * 不需要改本插件的代码。本常量只是**出厂默认**与读取失败时的回落值。
+ *
+ * 值必须是 preset 的 config.id（不是显示名）。本仓库里 adg-ptc 的 id 由
+ * tools/gen-preset-bundle.mjs 的 PRESET_ID 定；内置的 standard / ptc / minimal / cordis
+ * 各自声明在 dsh-web-app 这个内置包的 presets/*.patch.yml 里（config.id）。
+ */
+export const DEFAULT_PRESETS = Object.freeze(['adg-ptc']);
+
+/**
+ * preset id 的合法语法：宽松到能容纳第三方 preset 的 id（允许大写、下划线、点、冒号），
+ * 但只收「一段标识符」—— 不许空白、不许斜杠、不许点开头的路径样式。防的是把用户手改的
+ * 设置文件当路径用，不防拼写错误（拼错的 id 只是不匹配，fail-closed）。
+ */
+const PRESET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+/** 单个 preset id 的长度上限（与设置页登记表上该字段的 maxLength 一致）。 */
+export const MAX_PRESET_ID_LENGTH = 100;
+
+/** 白名单条目上限（与设置页登记表上该字段的 maxItems 一致）。 */
+export const MAX_PRESETS = 50;
 
 /**
  * 剥掉 SKILL.md 头部的 YAML frontmatter，返回纯正文。
@@ -166,19 +189,58 @@ export function isSubagentHeader(header) {
 }
 
 /**
+ * 一个 preset id 是否合法（供设置页读侧容错用；写侧由宿主按同一条正则校验）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isPresetId(value) {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_PRESET_ID_LENGTH &&
+    PRESET_ID.test(value)
+  );
+}
+
+/**
+ * 宽容读法：**逐项丢弃坏项、保留好项**（顺序不变、去重、最多 MAX_PRESETS 条）。
+ * 非数组（读不出「列表」这个形状）返回 undefined，让调用方回落出厂白名单；
+ * 全被丢掉时返回空数组 [] —— 那是用户明确选择「哪个 preset 都不注入」，与「没配」不同义。
+ * @param {unknown} raw
+ * @returns {string[] | undefined}
+ */
+export function sanitizePresets(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!isPresetId(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_PRESETS) break;
+  }
+  return out;
+}
+
+/**
  * 注入目标判定（纯函数，逐 agent 调用一次）。
  *
- * 只看 **preset 身份**：
+ * 只看 **preset 身份是否落在白名单里**：
  *   - preset 判定：运行期优先 `composedPreset(ctx)`（standing mount，读 scope 链），
  *     会话头 `agentPreset` 字段作后备（两个都由 dsh-subagent / agent-preset-registry 写入）；
- *   - 拿不到时**不注入**：宁可漏，不可把框架塞给非 Adg 会话。
+ *   - 白名单来自设置键 `skillInjectPresets`（出厂 `DEFAULT_PRESETS` ＝ 只勾 adg-ptc）；
+ *     用户可在设置页勾任意 preset，含以后新装的 —— 所以判据不再是硬编码的那一个 id；
+ *   - 身份拿不到（非字符串 / 空串）或白名单为空时**不注入**：宁可漏，不可把框架塞给错误会话（fail-closed）。
  *   - 子代理排除已按用户要求移到**内容层**闸门（设置键 `skillInjectSkillsSubagent` / `skillInjectTextSubagent`，默认都关）。
  *
  * @param {{origin?: string, agentPreset?: string} | undefined} header 会话头（durable meta）
  * @param {string | undefined} composedPresetId 该 agent 的 standing mount preset id
- * @returns {boolean} 是否该给这个 agent 注入
+ * @param {readonly string[]} [presets] 用户白名单（缺省出厂白名单）
+ * @returns {boolean} preset 身份落在白名单里才为 true
  */
-export function shouldInjectFor(header, composedPresetId) {
+export function shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRESETS) {
   const presetId = composedPresetId ?? header?.agentPreset;
-  return presetId === TARGET_PRESET;
+  if (typeof presetId !== 'string' || presetId === '') return false;
+  return Array.isArray(presets) && presets.includes(presetId);
 }

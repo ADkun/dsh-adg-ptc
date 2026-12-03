@@ -11,22 +11,33 @@
 //      核对读的键都还在这张表里、默认值与界也一致。
 //   I2 每个字段的 `default` 都必须能通过自己的 `validValue` —— 页面「恢复默认」与宿主的
 //      最后一层回退都指它，一个不合法或不合界的 default 会让设置页一开就是红的。
-//   I3 kind 只有这六种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList`）。新增一种要同时改宿主的
+//   I3 kind 只有这七种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList` / `presetList`）。新增一种要同时改宿主的
 //      `validValue` / `refuseMessage` 与客户端的控件选择，属于「改框架」，不属于「加一项」。
 //      `skill` 是「从当前 DSH 技能列表里选一个」的专用 kind：宿主按技能名语法校验，客户端画下拉，
 //      选项由宿主 GET 时实时枚举技能根（`lib/skills.mjs`）算好塞进该字段的 `options`。
 //      `skillList` 是「从技能列表里选多个（有序、可空）」的专用 kind：值是技能名数组，每项按技能名
 //      语法校验、不许重复；`maxItems` 是条目上限，`maxLength` 是每个技能名的长度上限；下拉候选项同样
 //      由宿主 GET 时实时枚举、塞进 `options`，客户端画成「可增删、可上下移」的列表编辑器。
+//      `presetList` 是「从当前已装的 agent preset 里选多个（有序、可空）」的专用 kind：值是 preset 的
+//      config.id 数组，每项按 preset id 语法校验、不许重复；界与校验分支同 `skillList`，但候选项不是
+//      技能根，而是宿主 GET 时向 agentPresets 服务问出来的全部 preset（`lib/presets.mjs` 的
+//      `listPresetOptions()`）—— 新装一个 preset 就自动出现在候选里，不用改本仓库。
 //
 // 为什么登记表住宿主侧：页面能写哪些键、什么值算合法，必须由宿主说了算（客户端只是画
 // 控件）。一个手改过的设置文件、或一个越界的 POST，都不会把值带进系统。
 
 /** 支持的控件 / 校验类别。 */
-export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList']);
+export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList']);
 
 /** 技能目录名的合法语法（与 subplugins/skill-inject/lib/section.mjs 的 SKILL_NAME 同一条正则；防路径穿越）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * agent preset id 的合法语法（与 subplugins/harness-identity/lib/section.mjs 的 PRESET_ID 同一条正则）。
+ * 比技能名宽：允许大写、下划线、点与冒号，好容纳第三方 preset 的 id；但只收「一段标识符」——
+ * 不许空白、不许斜杠、不许点开头（防的是把设置文件里的值当路径用）。
+ */
+const PRESET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 /**
  * 字段登记表。数组顺序 = 页面顺序；`group` 相同的一组进同一张卡片。
@@ -49,6 +60,17 @@ const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * `normalizeSettings` 读文件用）宽容：逐项丢弃坏项、保留好项（去重、保序、超 `maxItems` 截断）。
  */
 export const FIELDS = Object.freeze([
+  Object.freeze({
+    key: 'skillInjectPresets',
+    kind: 'presetList',
+    group: 'skillInject',
+    default: Object.freeze(['adg-ptc']),
+    maxLength: 100,
+    maxItems: 50,
+    consumer: 'adg-skill-inject',
+    labelKey: 'field.skillInjectPresets.label',
+    hintKey: 'field.skillInjectPresets.hint',
+  }),
   Object.freeze({
     key: 'skillInjectEnabled',
     kind: 'boolean',
@@ -138,6 +160,17 @@ export const FIELDS = Object.freeze([
     labelKey: 'field.runCodeTimeoutSeconds.label',
     hintKey: 'field.runCodeTimeoutSeconds.hint',
   }),
+  Object.freeze({
+    key: 'harnessIdentityPresets',
+    kind: 'presetList',
+    group: 'harnessIdentity',
+    default: Object.freeze(['adg-ptc']),
+    maxLength: 100,
+    maxItems: 50,
+    consumer: 'adg-harness-identity',
+    labelKey: 'field.harnessIdentityPresets.label',
+    hintKey: 'field.harnessIdentityPresets.hint',
+  }),
 ]);
 
 /** 内置默认值（I2：每一条都必须能通过 `validValue`）。 */
@@ -159,6 +192,9 @@ export function refuseMessage(field) {
   }
   if (field.kind === 'skillList') {
     return `${field.key} must be a list of at most ${field.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${field.maxLength} characters`;
+  }
+  if (field.kind === 'presetList') {
+    return `${field.key} must be a list of at most ${field.maxItems} unique agent preset ids, each at most ${field.maxLength} characters`;
   }
   if (field.kind === 'integer') {
     return `${field.key} must be an integer between ${field.min} and ${field.max}`;
@@ -218,6 +254,22 @@ export function validValue(field, raw) {
     }
     return out;
   }
+  if (field.kind === 'presetList') {
+    // 有序 preset id 数组：可空、每项合法、不许重复、不超条目上限。返回规范化后的新数组。
+    if (!Array.isArray(raw)) return undefined;
+    if (raw.length > field.maxItems) return undefined;
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') return undefined;
+      if (item.length === 0 || item.length > field.maxLength) return undefined;
+      if (!PRESET_ID.test(item)) return undefined;
+      if (seen.has(item)) return undefined;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
+  }
   if (field.kind === 'integer') {
     const value = integerValue(raw);
     if (value === undefined) return undefined;
@@ -236,6 +288,22 @@ export function validValue(field, raw) {
  * 重复项），保留好项（保序、去重、最多 `maxItems` 条）。非数组返回 `undefined`（调用方按 dropped 处理）。
  * 与 `validValue` 的严格面相对：写半边（POST）整表拒，读半边（normalizeSettings）逐项容错。
  */
+export function sanitizePresetList(field, raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    if (item.length === 0 || item.length > field.maxLength) continue;
+    if (!PRESET_ID.test(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= field.maxItems) break;
+  }
+  return out;
+}
+
 export function sanitizeSkillList(field, raw) {
   if (!Array.isArray(raw)) return undefined;
   const seen = new Set();
@@ -275,7 +343,9 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       continue;
     }
     const accepted =
-      field.kind === 'skillList' ? sanitizeSkillList(field, value) : validValue(field, value);
+      field.kind === 'skillList' ? sanitizeSkillList(field, value)
+      : field.kind === 'presetList' ? sanitizePresetList(field, value)
+      : validValue(field, value);
     if (accepted === undefined) {
       dropped.push(key);
       logger?.warn?.(
@@ -283,9 +353,9 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       );
       continue;
     }
-    if (field.kind === 'skillList' && Array.isArray(value) && accepted.length < value.length) {
+    if ((field.kind === 'skillList' || field.kind === 'presetList') && Array.isArray(value) && accepted.length < value.length) {
       logger?.warn?.(
-        `adg-settings: trimming ${key} in ${where} to ${accepted.length}/${value.length} valid unique skill names`,
+        `adg-settings: trimming ${key} in ${where} to ${accepted.length}/${value.length} valid unique entries`,
       );
     }
     settings[key] = accepted;
@@ -319,14 +389,20 @@ export function buildEffective({ stored = {}, configured = {}, defaults = DEFAUL
 
 /**
  * 交给客户端 half 的登记表：只有数据、没有函数，可以原样 JSON 化。
- * `kind: 'skill'` 的字段附带 `options: [{value, label}]`（由宿主实时枚举技能根得到），
- * 客户端照它画下拉；其余字段原样。
+ * `kind: 'skill'` / `'skillList'` 的字段附带 `options: [{value, label}]`（由宿主实时枚举技能根得到）；
+ * `kind: 'presetList'` 的字段同样附 `options`（由宿主实时向 agentPresets 服务问出来）。
+ * 客户端照 `options` 画控件；其余字段原样。
  * @param {string[]} [skillNames] 当前可用技能名（缺省空数组）
+ * @param {{value: string, label: string}[]} [presetOptions] 当前可选的 preset（缺省空数组）
  */
-export function describeFields(skillNames = []) {
-  return FIELDS.map((field) =>
-    field.kind === 'skill' || field.kind === 'skillList'
-      ? { ...field, options: skillNames.map((value) => ({ value, label: value })) }
-      : { ...field },
-  );
+export function describeFields(skillNames = [], presetOptions = []) {
+  return FIELDS.map((field) => {
+    if (field.kind === 'skill' || field.kind === 'skillList') {
+      return { ...field, options: skillNames.map((value) => ({ value, label: value })) };
+    }
+    if (field.kind === 'presetList') {
+      return { ...field, options: presetOptions.map((option) => ({ ...option })) };
+    }
+    return { ...field };
+  });
 }

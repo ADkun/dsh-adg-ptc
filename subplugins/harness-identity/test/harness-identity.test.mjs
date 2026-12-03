@@ -7,8 +7,12 @@ import { dirname, join } from 'node:path';
 import { name, inject, apply } from '../index.mjs';
 import {
   SECTION_TARGETS,
-  TARGET_PRESET,
+  DEFAULT_PRESETS,
+  MAX_PRESET_ID_LENGTH,
+  MAX_PRESETS,
   SHADOW_TEXT,
+  isPresetId,
+  sanitizePresets,
   shouldInjectFor,
   shadowSections,
 } from '../lib/section.mjs';
@@ -16,14 +20,12 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const modRoot = join(here, '..');
 
-/** 三个平台的固定 section：name 必须逐字与平台一致，order 与平台对齐。 */
 const EXPECTED = [
   { name: 'harness:identity', order: -1000 },
   { name: 'harness:source', order: 10000 },
   { name: 'app:web-surface', order: 10100 },
 ];
 
-/** 造一个 agent：pushes 收集它自己 scope 上收到的 section。 */
 function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
   const pushes = [];
   const agentCtx = hasCtx
@@ -32,7 +34,6 @@ function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
   return { agent: { ctx: agentCtx, session: { header: { agentPreset: preset } } }, pushes };
 }
 
-/** 假 ctx：只实现 apply() 用到的 effect / on / get，不 import cordis。 */
 function makeCtx({ agentPresets = undefined } = {}) {
   const listeners = [];
   const labels = [];
@@ -63,29 +64,95 @@ function makeCtx({ agentPresets = undefined } = {}) {
   };
 }
 
-// ===== G：判定 =====
-test('G1 shouldInjectFor: header.agentPreset=adg-ptc → true', () => {
+test('G1 header.agentPreset=adg-ptc -> true default whitelist', () => {
   assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, undefined), true);
 });
 
-test('G2 shouldInjectFor: 其它 preset → false', () => {
+test('G2 preset not in whitelist -> false', () => {
   assert.equal(shouldInjectFor({ agentPreset: 'native-x' }, undefined), false);
 });
 
-test('G3 shouldInjectFor: composedPresetId 优先于 header → true', () => {
+test('G3 composedPresetId wins over header -> true', () => {
   assert.equal(shouldInjectFor({ agentPreset: 'native-x' }, 'adg-ptc'), true);
 });
 
-test('G4 shouldInjectFor: header 缺失 → false（fail-closed）', () => {
+test('G4 header missing -> false (fail-closed)', () => {
   assert.equal(shouldInjectFor(undefined, undefined), false);
 });
 
-test('G5 shouldInjectFor: 空 header → false', () => {
+test('G5 empty header -> false', () => {
   assert.equal(shouldInjectFor({}, undefined), false);
 });
 
-// ===== S：覆盖常量 =====
-test('S1 shadowSections 返回三段固定 section（各自的 name/order/空文本）', () => {
+test('G6 whitelist configurable', () => {
+  const presets = Object.freeze(['adg-ptc', 'ptc', 'my-third-party-preset']);
+  assert.equal(shouldInjectFor({ agentPreset: 'ptc' }, undefined, presets), true);
+  assert.equal(shouldInjectFor({ agentPreset: 'my-third-party-preset' }, undefined, presets), true);
+  assert.equal(shouldInjectFor({ agentPreset: 'standard' }, undefined, presets), false);
+});
+
+test('G7 empty whitelist -> never', () => {
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, undefined, []), false);
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, 'adg-ptc', []), false);
+});
+
+test('G8 whitelist not an array -> false, no throw', () => {
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, undefined, null), false);
+  assert.equal(shouldInjectFor({ agentPreset: 'adg-ptc' }, undefined, 'adg-ptc'), false);
+});
+
+test('G9 empty or non-string identity -> false', () => {
+  assert.equal(shouldInjectFor({ agentPreset: '' }, undefined, ['adg-ptc']), false);
+  assert.equal(shouldInjectFor({ agentPreset: 42 }, undefined, ['adg-ptc']), false);
+  assert.equal(shouldInjectFor(undefined, '', ['adg-ptc']), false);
+});
+
+test('P1 sanitizePresets keeps valid list', () => {
+  assert.deepEqual(sanitizePresets(['adg-ptc', 'ptc']), ['adg-ptc', 'ptc']);
+  assert.deepEqual(sanitizePresets(['ptc', 'ptc', 'adg-ptc']), ['ptc', 'adg-ptc']);
+  assert.deepEqual(sanitizePresets(['Third.Party_Preset:v2']), ['Third.Party_Preset:v2']);
+});
+
+test('P2 sanitizePresets non-array -> undefined', () => {
+  assert.equal(sanitizePresets(undefined), undefined);
+  assert.equal(sanitizePresets(null), undefined);
+  assert.equal(sanitizePresets('adg-ptc'), undefined);
+  assert.equal(sanitizePresets({ 0: 'adg-ptc' }), undefined);
+});
+
+test('P3 sanitizePresets drops bad items', () => {
+  assert.deepEqual(sanitizePresets(['../etc', 'adg-ptc', '', '   ', 42, null, 'ptc']), ['adg-ptc', 'ptc']);
+  assert.deepEqual(sanitizePresets(['/abs/path', 'a b', '-leading-dash']), []);
+});
+
+test('P4 sanitizePresets all bad -> empty array', () => {
+  const out = sanitizePresets([null, 1, '']);
+  assert.deepEqual(out, []);
+  assert.notEqual(out, undefined);
+});
+
+test('P5 sanitizePresets length caps', () => {
+  const long = 'a'.repeat(MAX_PRESET_ID_LENGTH + 1);
+  assert.deepEqual(sanitizePresets([long, 'adg-ptc']), ['adg-ptc']);
+  const many = Array.from({ length: MAX_PRESETS + 10 }, (_, i) => 'p' + i);
+  assert.equal(sanitizePresets(many).length, MAX_PRESETS);
+});
+
+test('P6 isPresetId rejects path shapes', () => {
+  assert.equal(isPresetId('adg-ptc'), true);
+  assert.equal(isPresetId('standard'), true);
+  assert.equal(isPresetId('.adg-ptc'), false);
+  assert.equal(isPresetId('a/b'), false);
+  assert.equal(isPresetId(''), false);
+  assert.equal(isPresetId(undefined), false);
+});
+
+test('P7 DEFAULT_PRESETS frozen with adg-ptc', () => {
+  assert.ok(Object.isFrozen(DEFAULT_PRESETS));
+  assert.deepEqual([...DEFAULT_PRESETS], ['adg-ptc']);
+});
+
+test('S1 shadowSections returns three sections', () => {
   assert.deepEqual(shadowSections(), [
     { name: 'harness:identity', order: -1000, text: '' },
     { name: 'harness:source', order: 10000, text: '' },
@@ -93,34 +160,33 @@ test('S1 shadowSections 返回三段固定 section（各自的 name/order/空文
   ]);
 });
 
-test('S2 SECTION_TARGETS 三段名字逐字与平台一致、TARGET_PRESET=adg-ptc', () => {
+test('S2 section names verbatim and default whitelist', () => {
   assert.deepEqual(SECTION_TARGETS.map((t) => t.name), [
     'harness:identity',
     'harness:source',
     'app:web-surface',
   ]);
-  assert.equal(TARGET_PRESET, 'adg-ptc');
+  assert.deepEqual([...DEFAULT_PRESETS], ['adg-ptc']);
 });
 
-test('S3 SECTION_TARGETS 的 order 与平台对齐且均为有限数', () => {
+test('S3 orders align with platform', () => {
   assert.deepEqual(SECTION_TARGETS, EXPECTED);
   for (const { order } of SECTION_TARGETS) assert.equal(Number.isFinite(order), true);
 });
 
-test('S4 SHADOW_TEXT 为空串，且每一段的 text 都是空串（覆盖不留输出、不留空行）', () => {
+test('S4 SHADOW_TEXT empty', () => {
   assert.equal(SHADOW_TEXT, '');
   for (const s of shadowSections()) assert.equal(s.text, '');
 });
 
-// ===== W：接线 =====
-test('W0 恰好注册一个 agent/created 监听器，effect 标签在位', () => {
+test('W0 one agent/created listener and effect label', () => {
   const ctx = makeCtx();
   apply(ctx);
   assert.deepEqual(ctx._labels, ['adg-harness-identity.section()']);
   assert.equal(ctx._listeners.length, 1);
 });
 
-test('W1 adg-ptc agent 在它自己的 scope 注册三覆盖 section', () => {
+test('W1 adg-ptc agent registers three sections', () => {
   const ctx = makeCtx();
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
@@ -133,7 +199,7 @@ test('W1 adg-ptc agent 在它自己的 scope 注册三覆盖 section', () => {
   ]);
 });
 
-test('W2 非 adg-ptc agent 一个 section 都不注册', () => {
+test('W2 non adg-ptc agent registers nothing', () => {
   const ctx = makeCtx();
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'native-x' });
@@ -141,7 +207,7 @@ test('W2 非 adg-ptc agent 一个 section 都不注册', () => {
   assert.equal(pushes.length, 0);
 });
 
-test('W3 composedPreset=adg-ptc 时即使 header 是别的也注册', () => {
+test('W3 composedPreset adg-ptc overrides header', () => {
   const ctx = makeCtx({ agentPresets: { composedPreset: () => 'adg-ptc' } });
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'native-x' });
@@ -149,7 +215,7 @@ test('W3 composedPreset=adg-ptc 时即使 header 是别的也注册', () => {
   assert.equal(pushes.length, 3);
 });
 
-test('W4 composedPreset=别的 时即使 header 是 adg-ptc 也不注册（composed 优先）', () => {
+test('W4 composedPreset other wins', () => {
   const ctx = makeCtx({ agentPresets: { composedPreset: () => 'native-x' } });
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
@@ -157,14 +223,14 @@ test('W4 composedPreset=别的 时即使 header 是 adg-ptc 也不注册（compo
   assert.equal(pushes.length, 0);
 });
 
-test('W5 payload 里没有 agent 时不注册、也不抛错', () => {
+test('W5 payload without agent does not throw', () => {
   const ctx = makeCtx();
   apply(ctx);
   assert.doesNotThrow(() => ctx._emit({}));
   assert.doesNotThrow(() => ctx._emit(undefined));
 });
 
-test('W6 agent.ctx 缺失时不注册、也不抛错', () => {
+test('W6 missing agent.ctx does not throw', () => {
   const ctx = makeCtx();
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc', hasCtx: false });
@@ -172,7 +238,7 @@ test('W6 agent.ctx 缺失时不注册、也不抛错', () => {
   assert.equal(pushes.length, 0);
 });
 
-test('W7 section() 抛错时不外抛（单个 agent 失败不拖垮其它 agent）', () => {
+test('W7 section() throwing does not escape', () => {
   const ctx = makeCtx();
   apply(ctx);
   const agent = {
@@ -182,7 +248,7 @@ test('W7 section() 抛错时不外抛（单个 agent 失败不拖垮其它 agent
   assert.doesNotThrow(() => ctx._emit({ agent }));
 });
 
-test('W8 disposer 移除监听器', () => {
+test('W8 disposer removes listener', () => {
   const ctx = makeCtx();
   apply(ctx);
   assert.equal(ctx._listeners.length, 1);
@@ -190,7 +256,7 @@ test('W8 disposer 移除监听器', () => {
   assert.equal(ctx._listeners.length, 0);
 });
 
-test('W9 agentPresets 服务缺失时按 header 判定仍工作', () => {
+test('W9 without agentPresets service still works', () => {
   const ctx = makeCtx({ agentPresets: undefined });
   apply(ctx);
   const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
@@ -198,19 +264,18 @@ test('W9 agentPresets 服务缺失时按 header 判定仍工作', () => {
   assert.equal(pushes.length, 3);
 });
 
-// ===== C：契约 / 防漂移 =====
-test('C1 export name === insert id === adg-harness-identity', () => {
+test('C1 export name equals insert id', () => {
   const yml = readFileSync(join(modRoot, 'cordis.patch.yml'), 'utf8');
   const m = yml.match(/- id:\s*(\S+)/);
   assert.equal(name, 'adg-harness-identity');
   assert.equal(m && m[1], name);
 });
 
-test('C2 inject 恰好 systemPrompt', () => {
+test('C2 inject is systemPrompt only', () => {
   assert.deepEqual(inject, ['systemPrompt']);
 });
 
-test('C3 package.json 的 name / main / dsh.bundle.patch 与实现一致', () => {
+test('C3 package.json fields', () => {
   const pkg = JSON.parse(readFileSync(join(modRoot, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'adg-harness-identity');
   assert.equal(pkg.main, './index.mjs');
@@ -218,14 +283,14 @@ test('C3 package.json 的 name / main / dsh.bundle.patch 与实现一致', () =>
   assert.equal(pkg.engines.node, '>=22');
 });
 
-test('C4 零第三方依赖：index.mjs 与 lib/section.mjs 不含 @deepseek-ai', () => {
-  for (const rel of ['index.mjs', 'lib/section.mjs']) {
+test('C4 no @deepseek-ai imports', () => {
+  for (const rel of ['index.mjs', 'lib/section.mjs', 'lib/user-settings.mjs']) {
     const src = readFileSync(join(modRoot, rel), 'utf8');
-    assert.equal(/@deepseek-ai/.test(src), false, rel + ' 引用了 @deepseek-ai');
+    assert.equal(/@deepseek-ai/.test(src), false, rel);
   }
 });
 
-test('C5 源码里出现三个 section 名与各自 order（常量单点钉住）', () => {
+test('C5 section names and orders present', () => {
   const src = readFileSync(join(modRoot, 'index.mjs'), 'utf8') + readFileSync(join(modRoot, 'lib/section.mjs'), 'utf8');
   assert.match(src, /harness:identity/);
   assert.match(src, /harness:source/);

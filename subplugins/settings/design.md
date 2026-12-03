@@ -36,7 +36,7 @@ last_reviewed: 2026-11-29
 | `allowEmpty`（string，可选） | `true` ＝ 空串 / 全空白算合法值（语义由消费方定义，如「留空＝跟随默认」） | 宿主校验、客户端 |
 | `multiline`（string，可选） | `true` ＝ 客户端画多行文本框（仍是 `kind: 'string'`，**不是**新 kind） | 客户端 |
 
-`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存九条、三个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」，再「通知」，最后「工具超时」）**：`skillInject` 组的 `skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkills`（skillList，默认 `['thinking-framework']` ＝ 按顺序注入这些技能文件；可空、可多个，顺序即注入顺序；下拉/列表候选由宿主实时枚举技能根）、`skillInjectSkillsSubagent`（boolean，默认 `false` ＝ 子代理不注入技能正文）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 不追加自定义正文）、`skillInjectTextSubagent`（boolean，默认 `false` ＝ 子代理不注入自定义正文），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`；`toolTimeout` 组的 `runCodeTimeoutSeconds`（integer，`min: 1`、`max: 3600`，默认 `300` ＝ run_code 省略 timeoutMs 时的默认执行预算秒数），`consumer` 是 `adg-tool-timeout-mgm`。
+`FIELDS` 是这几条登记的冻结数组；`DEFAULTS` 由它派生。**现存十一条、四个分组，页面自上而下按这个数组顺序铺卡（先「框架注入」，再「通知」，再「工具超时」，最后「去除固定段」）**：`skillInject` 组的 `skillInjectPresets`（presetList，默认 `Object.freeze(['adg-ptc'])` ＝ 框架正文注入到哪些预设的 agent；`maxLength: 100`、`maxItems: 50`；可空＝哪个预设都不注入；候选由宿主实时问 `agentPresets` 服务，见 `lib/presets.mjs` 的 `listPresetOptions(ctx)`）、`skillInjectEnabled`（boolean，默认 `true`）、`skillInjectSkills`（skillList，默认 `['thinking-framework']` ＝ 按顺序注入这些技能文件；可空、可多个，顺序即注入顺序；下拉/列表候选由宿主实时枚举技能根）、`skillInjectSkillsSubagent`（boolean，默认 `false` ＝ 子代理不注入技能正文）、`skillInjectText`（string，`maxLength: 20000`、`allowEmpty: true`、`multiline: true`，默认 `''` ＝ 不追加自定义正文）、`skillInjectTextSubagent`（boolean，默认 `false` ＝ 子代理不注入自定义正文），`consumer` 都是 `adg-skill-inject`；`notify` 组的 `notifyTitle`（string，`maxLength: 80`，默认 `DSH 通知`）、`notifySound`（boolean，默认 `true`）、`notifyPersist`（boolean，默认 `true`），`consumer` 都是 `adg-notify`；`toolTimeout` 组的 `runCodeTimeoutSeconds`（integer，`min: 1`、`max: 3600`，默认 `300` ＝ run_code 省略 timeoutMs 时的默认执行预算秒数），`consumer` 是 `adg-tool-timeout-mgm`；`harnessIdentity` 组的 `harnessIdentityPresets`（presetList，默认 `Object.freeze(['adg-ptc'])` ＝ 那三段固定系统提示词对哪些预设去掉；`maxLength: 100`、`maxItems: 50`），`consumer` 是 `adg-harness-identity`。
 
 `allowEmpty` 与 `multiline` 是**修饰**，不是新的 `kind`：它们只影响「这个字符串允许什么值」与「客户端画成什么控件」，宿主的 `validValue` / `refuseMessage` 与客户端的控件选择都读同一条登记项 —— 所以加一个多行可空文本项仍然只是「加一条登记 + 两条文案」。
 
@@ -47,6 +47,8 @@ last_reviewed: 2026-11-29
 `kind: 'skill'`：值是**单个技能目录名**（`<DSH_HOME>/skills/<名字>/SKILL.md`）。宿主按 DSH 技能名语法（`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`）+ `maxLength` 校验，含路径分隔符（`/`、`..`）即拒（防穿越）；**不强制**成员必须在当前列表里（技能被移除时容忍，注入时降级）。**当前 `FIELDS` 里没有 `skill` 项**（原先的 `skillInjectSkill` 已改成下面的 `skillList`）—— 与 `enum` 一样是框架备好、由自测用合成字段覆盖的分支。
 
 `kind: 'skillList'`（`KINDS` 的第六种，当前唯一使用者是 `skillInjectSkills`）：值是一串**有序**技能目录名（数组，可空、可多个，顺序即注入顺序）。宿主逐项按技能名语法 + `maxLength` 校验、整表长度 ≤ `maxItems`（50）、不许重复。**写半边（POST，走 `validValue`）严格：任一项非法即整表拒（400）**；**读半边（`normalizeSettings` 与消费方 `readUserDefaults`）宽容：逐项丢弃坏项、保留好项**（去重保序、超 `maxItems` 截断；非数组才整项回落出厂默认，全坏项则得空列表＝不注入）。候选同样**不写进 `FIELDS`**：宿主 `GET` 时用 `lib/skills.mjs` 实时枚举技能根，把 `options: [{value, label}]` 塞进 `describeFields(skillNames)` 的该字段，客户端画成「已选项列表 + 上移/下移/删除 + 下拉添加」的控件（选项标签直接用 `option.label`，不进 DICT）。
+
+`kind: 'presetList'`（`KINDS` 的第七种，当前使用者两个：`skillInjectPresets` 与 `harnessIdentityPresets`，两者形状完全一样）：值是一串**有序** preset id（`config.id`，如 `adg-ptc` / `standard`，数组，可空、可多个）。**判据与 `skillList` 逐条同形**：写半边严格（非数组 / 含非字符串 / 空串 / 以 `-` 或 `.` 开头 / 带 `/`、`\`、空白 / 超 `maxLength` / 重复 / 超 `maxItems` → 400），读半边宽容（逐项丢坏项、去重保序、截断；非数组才整项回落出厂默认，全坏项得空列表＝那个消费者对谁都不生效）。preset id 的语法比技能名**松**（`/^[A-Za-z0-9][A-Za-z0-9._:-]*$/`，允许大小写与 `.` `:` `-`），因为 preset id 是用户/插件作者自起的（如 `adg-ptc`、`A_b.c:d`），只需挡住能拼路径或带空白的形状。候选同样不写进 `FIELDS`：宿主 `GET` 时用 `lib/presets.mjs` 的 `listPresetOptions(ctx)` **现问**宿主的 `agentPresets` 服务（它列出当前已装的全部 preset，含 `broken`），把 `presetOptions: [{value: id, label: '名字 (id)' 或 id}]` 塞进 `describeFields(skillNames, presetOptions)` 的该字段；服务不在或抛错就给空数组（页面画成「没有可选项」，不崩）。客户端复用与 `skillList` 同一个列表控件（`OrderedListControl`），只是换一套文案（`presetAdd` / `presetPick` / `presetRemove` / `presetUp` / `presetDown` / `presetEmpty`），并且**显示候选里的 label**（`名字 (id)`，方便分辨 `adg-ptc` 与它的中文名），候选里找不到时回退裸 id。
 
 ### 2.2 三层优先级
 
@@ -81,15 +83,16 @@ subplugins/notify/lib/user-settings.mjs:
 
 subplugins/skill-inject/lib/user-settings.mjs:
   readUserDefaults()            # 同一个文件、同一种宽容读法，只读自己那五键（skillInjectEnabled / skillInjectSkills / skillInjectSkillsSubagent / skillInjectText / skillInjectTextSubagent）
+  readPresetWhitelist()         # 同一个文件，另读第六键 skillInjectPresets（缺键/读不出/非数组→出厂 ['adg-ptc']；全坏→空数组；合法→如实）
 ```
 
 生产接线：`subplugins/notify/index.mjs` 的 `apply()` 里 `defaults: () => readUserDefaults()` —— 每次调用重读一次文件；`subplugins/skill-inject/index.mjs` 的 `sectionTextNow()` 在**每次组装系统提示词**时重读一次文件（总开关关、或这是子代理而两个子代理开关都关，都返回空串，空 section 渲染时被丢弃）。**这是"保存后立即生效"的全部实现**：文件是契约，不是热重载通道。两个消费方都**不 import `adg-settings` 包**（I1）。
 
 ## 3. 不变量
 
-- **I1 键名 / 默认值 / 界的真相只在 `lib/schema.mjs`。** 消费方按**文件契约**读，不许 `import` 本包（两者在 profile 里可能各装一半；import 解析不到会在挂载期炸掉整个插件）。守卫：`subplugins/settings/test/settings.test.mjs` 的漂移用例（通知三项 + 注入五项各自的键集合、默认值与界逐项相等）；patch config 的出厂值与登记表 default 的一致性由 `subplugins/settings/test` 的漂移守卫用例钉住。
+- **I1 键名 / 默认值 / 界的真相只在 `lib/schema.mjs`。** 消费方按**文件契约**读，不许 `import` 本包（两者在 profile 里可能各装一半；import 解析不到会在挂载期炸掉整个插件）。守卫：`subplugins/settings/test/settings.test.mjs` 的漂移用例（通知三项 + 注入六项 + 去除固定段预设一项各自的键集合、默认值与界逐项相等，其中白名单还核 `skillInjectPresets` 的键名与三层读法）；patch config 的出厂值与登记表 default 的一致性由 `subplugins/settings/test` 的漂移守卫用例钉住。
 - **I2 每条 `default` 必须能过自己的 `validValue`。** 否则页面一开就是红的。守卫：「I2」用例。
-- **I3 `kind` 只有六种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList`）；新增一种 kind = 改框架。** 要同时改三处：`validValue` / `refuseMessage` / 客户端的控件选择；**另外** `describeFields()` 必须把这一 kind 需要的界一并 JSON 出去（enum 的 `allowValues`、skill / skillList 的 `options` 与 skillList 的 `maxItems`/`maxLength`），否则客户端只能自己定义界，撞上 I4。守卫：「I1」用例断言 `KINDS`。
+- **I3 `kind` 只有七种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList` / `presetList`）；新增一种 kind = 改框架。** 要同时改三处：`validValue` / `refuseMessage` / 客户端的控件选择；**另外** `describeFields()` 必须把这一 kind 需要的界一并 JSON 出去（enum 的 `allowValues`、skill / skillList 的 `options` 与 `maxItems`/`maxLength`、presetList 的 `presetOptions` 与 `maxItems`/`maxLength`），否则客户端只能自己定义界，撞上 I4。`presetOptions` 由宿主 `GET` 时现问 `lib/presets.mjs` 的 `listPresetOptions(ctx)`（agentPresets 服务），问不到给空数组；客户端不自己枚举 preset。守卫：「I1」用例断言 `KINDS` + 白名单候选用例断言 `options` 来自 `describeFields` 参数且是拷贝。
 - **I4 `describeFields()` 只吐数据**（可 JSON 化），客户端不吃函数。守卫：「I3」用例。
 - **I5 认不得的键与非法值一律 400，且都不落盘、都不动已保存的值。** 静默吞掉会让「设置怎么没生效」变成谜。守卫：两条 400 用例。
 - **I6 POST 是逐键合并**（读旧文件 → 覆盖/加入本次键 → 写回），不是整份替换。守卫：「逐键合并」用例。

@@ -24,7 +24,7 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 
 | # | 用例 | 钉住 | 判据要点 |
 |---|---|---|---|
-| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**九项（注入五项 + 通知三项 + run_code 超时一项，顺序即页面顺序；技术类键不许混进来） |
+| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList 与 presetList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**十一项（注入六项 + 通知三项 + run_code 超时一项 + 去除固定段预设一项，顺序即页面顺序；技术类键不许混进来） |
 | 2 | I2: default 必过自己的 validValue | I2 | 逐条 `validValue(field, field.default) === field.default`；`DEFAULTS` 与 `FIELDS` 一致 |
 | 3 | I3: `describeFields()` 只有数据 | I4 | `JSON.parse(JSON.stringify(x))` 深等于原值 |
 | 4 | validValue: 布尔 | I2 | `true/false/'true'/'false'` 收；`'yes'/1/0/null/undefined/{}/[]` 拒 |
@@ -32,15 +32,17 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 6 | validValue: 整数 | I3 | 合成字段（真实 integer 项 `runCodeTimeoutSeconds` 另有漂移用例覆盖）：`0`/`8000`/`'8000'`/上界收；`''`/`' 8000 '`/`'8000.0'`/`1.5`/越界/`null`/`true`/`'abc'` 拒 |
 | 6b | validValue: skill | I3 | 合成字段（`FIELDS` 里当前无 `skill` 项）：`thinking-framework`/`my-skill`/`a1` 收；大写 / 带空白 / `''` / `a/b` / `../etc` / `a b` / `-x` / `x-` / `x_y` / 超长 / 非字符串 拒 |
 | 6d | validValue: skillList | I3 | 真实字段 `skillInjectSkills`：`['thinking-framework']`/`['a','b']`/空数组 收；非数组 / 含非串 / 空串项 / 超长项 / 非法名 / 重复项 / 超 `maxItems` 拒 |
+| 6e | validValue: presetList | I3 | 真实字段有两个（`skillInjectPresets` / `harnessIdentityPresets`）：`['adg-ptc']`/`['A_b.c:d']`/`['standard','x']`/空数组 收；非数组 / 含非串 / 空串项 / 以 `-` 或 `.` 开头 / 带 `/`、`\`、空白 / 超 `maxLength` / 重复项 / 超 `maxItems` 拒 |
 | 6c | validValue: enum | I3 | 合成字段（`FIELDS` 里当前无 enum 项）：成员严格相等收；大小写/空白/非成员/非字符串 拒 |
-| 7 | refuseMessage | — | 六种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
+| 7 | refuseMessage | — | 七种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
 | 8 | normalizeSettings: unknown / dropped | I5 / I8 | 认不得的键进 `unknown`、非法值进 `dropped` 并**逐条** `logger.warn`（含键名、原值、拒绝理由、来源描述） |
 | 9 | normalizeSettings: 非对象输入 | I8 | `null`/数字/字符串/数组 → `{settings:{}, unknown:[], dropped:[]}`，不抛错 |
 | 10 | buildEffective: 三层优先级 | §2.2 | `stored > configured > default`，逐格 `origin` |
 | 11 | `settingsFile()` 的 env 口径 | R10 | `DSH_PROFILE_DIR` > `DSH_HOME` > `~/.dsh`，都拼 `${STORE_NAME}` |
 | 12 | 插件名与路由前缀是契约 | I12 | `name === 'adg-settings'`、`STORE_NAME === 'adg-settings.json'` |
 | 13 | 漂移: notify 三项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-notify'` 的键逐项等于 `USER_DEFAULTS` 的键且默认值相等；`maxLength` 等于消费方的 `MAX_TITLE_LENGTH`；两边 `STORE_NAME` 同名 |
-| 13b | 漂移: 注入五项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['thinking-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；四份 `STORE_NAME` 同名 |
+| 13b | 漂移: 注入六项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['thinking-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；四份 `STORE_NAME` 同名 |
+| 13c | 漂移: 注入目标预设白名单 | I1 / R1 | 登记表里第六项 `skillInjectPresets` 的 `kind === 'presetList'`、`key === PRESETS_KEY`、`default` 与 `DEFAULT_PRESETS` / `LIMITS.default` 是同一份 `['adg-ptc']`、`maxLength === MAX_PRESET_ID_LENGTH`（100）、`maxItems === MAX_PRESETS`（50）；`validValue` 的 preset id 正则与消费方 `isPresetId()` 行为一致；消费方 `readPresetWhitelist()` 的三层语义（缺键 / 读不出 / 非数组→出厂；全坏→空数组；合法→如实，含空数组）与「读侧回落、判据层不猜」的 R1 口径一致 |
 | 13b2 | 漂移: run_code 超时一项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-tool-timeout-mgm'` 的键逐项等于 `subplugins/tool-timeout-mgm/lib/user-settings.mjs` 的 `USER_DEFAULTS`（仅 `runCodeTimeoutSeconds`）；默认值（300）、`min`（1）、`max`（3600）两边相等；两处 `STORE_NAME` 同名 |
 | 13c | 漂移: 注入插件读得懂设置页写的文件 | I1 / I14 | 写一份文件 → `skill-inject` 的 `readUserDefaults()` 读出总开关、技能列表、两个子代理开关与自定义正文；空正文仍是空串（＝不追加自定义正文，技能照常注入） |
 | 13d | 漂移: 两个子代理开关的路径 | I1 / I14 | 写一份文件且 `skillInjectSkillsSubagent: false` / `skillInjectTextSubagent: false` → `readUserDefaults()` 各读出 `false`；改成 `true` → 各读出 `true`；键缺失 → 各自回落出厂默认 `false`（＝ 与这两条键引入前一致：只注入调度者） |
@@ -86,13 +88,13 @@ pwsh -File install.ps1            # 或 bash install.sh
 
 三层判据，缺一层就不算生效（与 [AGENTS.md](AGENTS.md) 的「生效方式」同一口径）：
 
-1. **包在不在**：`<DSH_HOME>/plugins/adg-settings/`（稳定副本，9 个文件）与 `<profile>/node_modules/adg-settings/package.json`（真目录）。
+1. **包在不在**：`<DSH_HOME>/plugins/adg-settings/`（稳定副本，11 个文件）与 `<profile>/node_modules/adg-settings/package.json`（真目录）。
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-settings`。
-3. **运行期**：重启 dsh → 左侧边栏「扩展」区出现「Adg 设置」入口 → 点开这一页能读出「当前生效」九项、能保存、能恢复默认，且设置弹窗里不再有这一页。
+3. **运行期**：重启 dsh → 左侧边栏「扩展」区出现「Adg 设置」入口 → 点开这一页能读出「当前生效」十一项、能保存、能恢复默认，且设置弹窗里不再有这一页。
 
 页面上的手动验证步骤（每次改完都值得走一遍）：
 
-1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、最后「工具超时」，九项显示**出厂默认**（注入开、**技能列表默认只有 thinking-framework**、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；最后 run_code 超时＝300 秒），「当前生效」的每格写「来自内置默认」。
+1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、再「工具超时」、最后「去除固定段」，十一项显示**出厂默认**（注入开、**目标预设只勾 adg-ptc**、技能列表默认只有 thinking-framework、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；再 run_code 超时＝300 秒；最后「对哪些预设生效」只勾 adg-ptc），「当前生效」的每格写「来自内置默认」。
 2. 改标题 → 保存 → 提示「已保存」→ 刷新页面 → 值还在，来源变「设置文件」。
 3. 打开设置文件 → 只有你保存过的键。落点按 `settingsFile()` 的优先序：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json` —— 本机 `DSH_PROFILE_DIR` 是当前 profile 目录，所以文件**不在用户根**、在 `<profile>` 下。
 4. 让一个子代理弹一条**不带标题**的通知 → 标题就是你在页面上写的那句；关掉「响提示音」再弹一条 → 静音。

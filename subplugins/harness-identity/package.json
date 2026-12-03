@@ -9,11 +9,13 @@
   "exports": {
     ".": "./index.mjs",
     "./lib/section.mjs": "./lib/section.mjs",
+    "./lib/user-settings.mjs": "./lib/user-settings.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "index.mjs",
     "lib/section.mjs",
+    "lib/user-settings.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

@@ -21,7 +21,7 @@ last_reviewed: 2026-11-15
 | G4 | header 缺失 ⇒ 不覆盖（fail-closed） | `shouldInjectFor(undefined, undefined) === false` | I4 | [机检] |
 | G5 | 空 header ⇒ 不覆盖 | `shouldInjectFor({}, undefined) === false` | I4 | [机检] |
 | S1 | `shadowSections()` 返回三段固定 section（name/order/空文本） | `deepEqual(shadowSections(), [{harness:identity,-1000,''},{harness:source,10000,''},{app:web-surface,10100,''}]` | I1 / I2 / I3 | [机检] |
-| S2 | 三段 name 逐字正确、`TARGET_PRESET='adg-ptc'` | 断言 `SECTION_TARGETS.map(t=>t.name)` 与 `TARGET_PRESET` | I1 / I3 | [机检] |
+| S2 | 三段 name 逐字正确、`DEFAULT_PRESETS` 深等于 `['adg-ptc']` | 断言 `SECTION_TARGETS.map(t=>t.name)` 与 `DEFAULT_PRESETS` | I1 / I3 | [机检] |
 | S3 | 三段 order 与平台对齐且均为有限数 | `deepEqual(SECTION_TARGETS, 期望)` + `Number.isFinite` | I3 | [机检] |
 | S4 | `SHADOW_TEXT` 及每段 `text` 均为空串（覆盖不留输出、不留空行） | `=== ''` 逐段 | I2 | [机检] |
 | W0 | 恰好注册一个 `agent/created` 监听器，effect 标签在位 | `ctx._labels === ['adg-harness-identity.section()']`、`_listeners.length === 1` | I8 | [机检] |

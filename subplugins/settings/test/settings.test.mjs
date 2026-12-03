@@ -35,14 +35,17 @@ import {
   resolveRequest,
 } from '../../notify/lib/user-settings.mjs';
 import {
+  LIMITS as INJECT_LIMITS,
   MAX_SKILLS,
   MAX_SKILL_LENGTH,
   MAX_TEXT_LENGTH,
+  PRESETS_KEY as INJECT_PRESETS_KEY,
   STORE_NAME as INJECT_STORE_NAME,
   USER_DEFAULTS as INJECT_DEFAULTS,
+  readPresetWhitelist as readInjectPresets,
   readUserDefaults as readInjectDefaults,
 } from '../../skill-inject/lib/user-settings.mjs';
-import { listSkills as injectListSkills } from '../../skill-inject/lib/section.mjs';
+import { DEFAULT_PRESETS as INJECT_DEFAULT_PRESETS, listSkills as injectListSkills } from '../../skill-inject/lib/section.mjs';
 import {
   DEFAULT_TIMEOUT_SECONDS as TTM_DEFAULT,
   MAX_TIMEOUT_SECONDS as TTM_MAX,
@@ -165,11 +168,13 @@ function request(route, method, body, headers = {}, path_ = '/settings') {
 // ── 框架不变量 ────────────────────────────────────────────────────────────────
 
 test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、界与 kind 配套', () => {
-  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList']);
+  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那九项（注入五项 + 通知三项 + run_code 超时一项），顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏）。
+  // 键集合就是那十一项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去固定段白名单一项），
+  // 顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏 → 去除固定段栏）。
   assert.deepEqual(keys, [
+    'skillInjectPresets',
     'skillInjectEnabled',
     'skillInjectSkills',
     'skillInjectSkillsSubagent',
@@ -179,6 +184,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'notifySound',
     'notifyPersist',
     'runCodeTimeoutSeconds',
+    'harnessIdentityPresets',
   ]);
   for (const field of FIELDS) {
     assert.ok(KINDS.includes(field.kind), `${field.key}: kind 必须是 ${KINDS.join('/')}`);
@@ -221,6 +227,16 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
         assert.match(skill, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${field.key}: default 每项要是合法技能名`);
       }
     }
+    if (field.kind === 'presetList') {
+      // 'presetList' 与 skillList 同形的界，只是项是 preset 的 config.id（候选由宿主向 agentPresets 服务问）。
+      assert.ok(Number.isInteger(field.maxLength) && field.maxLength > 0, `${field.key}: 要给出 maxLength`);
+      assert.ok(Number.isInteger(field.maxItems) && field.maxItems > 0, `${field.key}: 要给出 maxItems`);
+      assert.ok(Array.isArray(field.default) && Object.isFrozen(field.default), `${field.key}: default 要是冻结数组`);
+      assert.ok(field.default.length <= field.maxItems, `${field.key}: default 条目数不该超上限`);
+      for (const preset of field.default) {
+        assert.match(preset, /^[A-Za-z0-9][A-Za-z0-9._:-]*$/, `${field.key}: default 每项要是合法 preset id`);
+      }
+    }
   }
 });
 
@@ -235,7 +251,14 @@ test('I3: describeFields() 只有数据（客户端拿到的是 JSON 化的登�
   const fields = describeFields();
   assert.deepEqual(JSON.parse(JSON.stringify(fields)), fields);
   assert.equal(fields.length, FIELDS.length);
-  assert.deepEqual(fields[0], { ...FIELDS[0] });
+  // 挑一条不带候选集的字段逐字段比对（skill / skillList / presetList 会多带一个 options，见下两条）。
+  const flag = fields.find((field) => field.key === 'notifySound');
+  assert.deepEqual(flag, { ...fieldFor('notifySound') });
+  for (const field of fields) {
+    if (field.kind !== 'skill' && field.kind !== 'skillList' && field.kind !== 'presetList') {
+      assert.equal('options' in field, false, `${field.key}: 非候选型字段不该带 options`);
+    }
+  }
 });
 
 test('I3: describeFields(skillNames) 给 kind=skillList 的字段附上 options（value/label 都是技能名）', () => {
@@ -252,6 +275,27 @@ test('I3: describeFields(skillNames) 给 kind=skillList 的字段附上 options�
   // 别的字段不带 options。
   const flag = fields.find((field) => field.key === 'skillInjectEnabled');
   assert.equal('options' in flag, false);
+});
+
+test('I3: describeFields(skillNames, presetOptions) 给 kind=presetList 的字段附上 options（value=id、label=显示名）', () => {
+  const presetOptions = [
+    { value: 'adg-ptc', label: 'Adg PTC 模式 (adg-ptc)' },
+    { value: 'standard', label: 'standard' },
+  ];
+  const fields = describeFields(['thinking-framework'], presetOptions);
+  const lists = fields.filter((field) => field.kind === 'presetList');
+  assert.ok(lists.length >= 1, '至少要有一个 presetList 字段');
+  for (const list of lists) {
+    assert.deepEqual(list.options, presetOptions);
+    // 宿主拷一份出去：调用方之后改自己的数组或元素，不该影响页面看到的东西。
+    assert.notEqual(list.options, presetOptions);
+    assert.notEqual(list.options[0], presetOptions[0]);
+  }
+  // 不传候选时给空数组（没有 agentPresets 服务的 composition 只少一列候选，页面照样能读能写）。
+  for (const list of describeFields().filter((field) => field.kind === 'presetList')) {
+    assert.deepEqual(list.options, []);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(fields)), fields, '带 options 也要能 JSON 化');
 });
 
 // ── 校验面 ────────────────────────────────────────────────────────────────────
@@ -457,10 +501,13 @@ test('漂移: 设置页登记的 notify 三项与 adg-notify 真正读的键/默
   assert.equal(NOTIFY_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
 });
 
-test('漂移: 设置页登记的注入五项与 adg-skill-inject 真正读的键/默认值/界一致', () => {
-  const consumed = FIELDS.filter((field) => field.consumer === 'adg-skill-inject').map((field) => field.key);
+test('漂移: 设置页登记的注入五项（内容层）与 adg-skill-inject 真正读的键/默认值/界一致', () => {
+  // 白名单那一项由下面单独核对：它不是 readUserDefaults() 的五个内容键之一（注册层单独读）。
+  const consumed = FIELDS.filter(
+    (field) => field.consumer === 'adg-skill-inject' && field.kind !== 'presetList',
+  ).map((field) => field.key);
   assert.deepEqual(consumed, Object.keys(INJECT_DEFAULTS), 'adg-skill-inject 读的键必须与登记表逐项对上');
-  for (const field of FIELDS.filter((item) => item.consumer === 'adg-skill-inject')) {
+  for (const field of FIELDS.filter((item) => item.consumer === 'adg-skill-inject' && item.kind !== 'presetList')) {
     assert.deepEqual(INJECT_DEFAULTS[field.key], field.default, `${field.key} 的默认值两边不一致`);
   }
   assert.equal(fieldFor('skillInjectText').maxLength, MAX_TEXT_LENGTH);
@@ -480,6 +527,36 @@ test('漂移: 设置页登记的注入五项与 adg-skill-inject 真正读的键
     fs.rmSync(skillsRootDir, { recursive: true, force: true });
   }
   assert.equal(INJECT_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+});
+
+test('漂移: 设置页登记的注入目标白名单与 adg-skill-inject 的键/默认值/界一致（三层语义）', async () => {
+  const field = fieldFor('skillInjectPresets');
+  assert.equal(field.consumer, 'adg-skill-inject');
+  assert.equal(field.kind, 'presetList');
+  assert.equal(INJECT_PRESETS_KEY, field.key, '白名单键名两边要一致');
+  assert.deepEqual(field.default, [...INJECT_DEFAULT_PRESETS], '出厂白名单两边要一致');
+  assert.deepEqual(INJECT_LIMITS.default, INJECT_DEFAULT_PRESETS, '消费方露出的出厂值与 lib 里的同一份');
+  assert.equal(field.maxLength, INJECT_LIMITS.maxLength, '单个 preset id 的长度上限两边要一致');
+  assert.equal(field.maxItems, INJECT_LIMITS.maxItems, '白名单条目上限两边要一致');
+  // 读写两侧同一条 preset id 正则（schema 的 PRESET_ID 不导出，用行为核对）。
+  for (const preset of ['adg-ptc', 'A_b.c:d', 'standard']) {
+    assert.notEqual(validValue(field, [preset]), undefined, `${preset} 应是合法 preset id`);
+  }
+  for (const preset of ['-bad', 'a/b', '', 'has space']) {
+    assert.equal(validValue(field, [preset]), undefined, `${JSON.stringify(preset)} 应被拒`);
+  }
+  // 消费方读法：缺键→出厂 / 非数组→出厂 / 数组全坏→空数组（＝哪个 preset 都不注入）。
+  await withTempDir((dir) => {
+    const file = path.join(dir, STORE_NAME);
+    fs.writeFileSync(file, '{}');
+    assert.deepEqual(readInjectPresets(file), [...INJECT_DEFAULT_PRESETS]);
+    fs.writeFileSync(file, JSON.stringify({ [INJECT_PRESETS_KEY]: 'adg-ptc' }));
+    assert.deepEqual(readInjectPresets(file), [...INJECT_DEFAULT_PRESETS]);
+    fs.writeFileSync(file, JSON.stringify({ [INJECT_PRESETS_KEY]: ['-bad', 'a/b'] }));
+    assert.deepEqual(readInjectPresets(file), []);
+    fs.writeFileSync(file, JSON.stringify({ [INJECT_PRESETS_KEY]: ['standard', 'adg-ptc', 'standard'] }));
+    assert.deepEqual(readInjectPresets(file), ['standard', 'adg-ptc']);
+  });
 });
 
 test('漂移: 设置页登记的 run_code 超时一项与 adg-tool-timeout-mgm 真正读的键/默认值/界一致', () => {

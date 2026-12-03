@@ -6,7 +6,7 @@
 //   - 它读写的就是本文件的 `/api/adg-settings/settings`；
 //   - 值落在 `${DSH_PROFILE_DIR|DSH_HOME|~/.dsh}/adg-settings.json`（0600、原子替换）。
 //
-// 消费方**不 import 本包**，只按文件契约读自己那几项（adg-notify 读通知三项、adg-skill-inject 读注入五键）——
+// 消费方**不 import 本包**，只按文件契约读自己那几项（adg-notify 读通知三项、adg-skill-inject 读注入六键、adg-harness-identity 读预设白名单一项）——
 // 所以「保存后立即生效、不需要重启」来自「消费方每次调用都重读一次文件」，不是热重载。
 // 键名与界的真相仍在 lib/schema.mjs；本文件不写死任何一个键。
 
@@ -24,6 +24,7 @@ import {
   validValue,
 } from './lib/schema.mjs';
 import { listSkillNames } from './lib/skills.mjs';
+import { listPresetOptions } from './lib/presets.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-settings';
@@ -175,8 +176,14 @@ export function apply(ctx, config = {}) {
 
   const file = settingsFile();
 
-  /** 页面一次请求之后看到的东西：生效值 + 每一格的来源 + 登记表 + 落点。 */
-  const describe = () => {
+  /**
+   * 页面一次请求之后看到的东西：生效值 + 每一格的来源 + 登记表 + 落点。
+   *
+   * 是 async 的，因为 `presetList` 的候选项要向 `agentPresets` 服务现问（`lib/presets.mjs`）：
+   * 那个服务是异步的，而「当前装了哪些 preset」随时可能变（新装一个就多一个候选）。
+   * 问不到（没有该服务 / 它抛错）时候选项为空数组，页面照样能读能写 —— 只少一个下拉候选。
+   */
+  const describe = async () => {
     const { settings: stored, unknown, dropped } = readStored(file, ctx.logger);
     const { value, origin } = buildEffective({ stored, configured, defaults: DEFAULTS });
     return {
@@ -188,7 +195,7 @@ export function apply(ctx, config = {}) {
       defaults: { ...DEFAULTS },
       unknown,
       dropped,
-      fields: describeFields(listSkillNames()),
+      fields: describeFields(listSkillNames(), await listPresetOptions(ctx)),
       file,
     };
   };
@@ -224,7 +231,7 @@ export function apply(ctx, config = {}) {
             if (route !== '/settings') return send(404, { error: 'not found' });
 
             const method = String(req.method ?? 'GET').toUpperCase();
-            if (method === 'GET') return send(200, describe());
+            if (method === 'GET') return send(200, await describe());
 
             if (method === 'DELETE') {
               try {
@@ -236,7 +243,7 @@ export function apply(ctx, config = {}) {
               ctx.logger?.info?.(
                 'adg-settings: settings cleared, back to the plugin Config and the built-in defaults',
               );
-              return send(200, describe());
+              return send(200, await describe());
             }
 
             if (method !== 'POST') return send(405, { error: 'method not allowed' });
@@ -271,7 +278,7 @@ export function apply(ctx, config = {}) {
               return send(500, { error: `could not save: ${failure?.message ?? failure}` });
             }
             ctx.logger?.info?.(`adg-settings: saved ${keys.join(', ')} to the settings file`);
-            return send(200, describe());
+            return send(200, await describe());
           },
         }),
       'adg-settings: settings api',

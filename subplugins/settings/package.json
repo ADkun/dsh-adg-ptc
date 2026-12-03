@@ -18,6 +18,7 @@
     "client.js",
     "lib/schema.mjs",
     "lib/skills.mjs",
+    "lib/presets.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

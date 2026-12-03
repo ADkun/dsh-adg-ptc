@@ -10,8 +10,9 @@
 //   2. section 的 text 是**每次组装都求值的 provider**：设置页的开关、技能列表与自定义正文
 //      在下一次请求就生效，不需要重启 dsh；系统提示词每次请求原样重发、不参与折叠；
 //   3. 注入目标：监听 `agent/created`（serial，全局层监听者收到所有 agent），
-//      按 `shouldInjectFor()` 逐 agent 判定 —— 只看 **preset 身份**（非 Adg preset 的会话
-//      一律不注入）。子代理**也注册**这一段，但**技能正文 / 自定义正文**在内容层各自再判一次：
+//      按 `shouldInjectFor()` 逐 agent 判定 —— 只看 **preset 身份是否落在白名单里**（白名单来自
+//      设置键 `skillInjectPresets`，出厂只勾 adg-ptc；用户在设置页可勾任意 preset，含以后新装的）。
+//      子代理**也注册**这一段，但**技能正文 / 自定义正文**在内容层各自再判一次：
 //      `skillInjectSkillsSubagent` / `skillInjectTextSubagent` 分别控制（默认都关 ⇒ 子代理
 //      两者都拿不到）。闸门放在内容层 ⇒ 设置保存后下一次组装系统提示词就生效，不用重启 dsh。
 //
@@ -22,29 +23,41 @@
 // 契约与红线见 AGENTS.md / design.md；生效口径见根 AGENTS.md 的「生效方式」。
 
 import {
+  DEFAULT_PRESETS,
   DEFAULT_SKILL,
   DEFAULT_SKILL_PATH,
+  MAX_PRESET_ID_LENGTH,
+  MAX_PRESETS,
   SECTION_NAME,
   SECTION_ORDER,
   fallbackText,
+  isPresetId,
   isSubagentHeader,
   listSkills,
   resolveSectionText,
+  sanitizePresets,
   shouldInjectFor,
   skillPathFor,
   sectionTextFor,
 } from './lib/section.mjs';
-import { readUserDefaults } from './lib/user-settings.mjs';
+import { PRESETS_KEY, readPresetWhitelist, readUserDefaults } from './lib/user-settings.mjs';
 
 export {
+  DEFAULT_PRESETS,
   DEFAULT_SKILL,
   DEFAULT_SKILL_PATH,
+  MAX_PRESET_ID_LENGTH,
+  MAX_PRESETS,
+  PRESETS_KEY,
   SECTION_NAME,
   SECTION_ORDER,
   fallbackText,
+  isPresetId,
   isSubagentHeader,
   listSkills,
+  readPresetWhitelist,
   resolveSectionText,
+  sanitizePresets,
   shouldInjectFor,
   skillPathFor,
   sectionTextFor,
@@ -78,8 +91,11 @@ export function sectionTextNow(options = {}) {
 }
 
 /**
- * 插件入口：监听 agent/created，给每个 Adg preset 的 agent（含子代理）在它自己的 agent.ctx 上
+ * 插件入口：监听 agent/created，给**白名单里那些 preset** 的 agent（含子代理）在它自己的 agent.ctx 上
  * 注册框架 section —— 子代理拿不拿得到正文由内容层闸门（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）决定。
+ *
+ * 白名单**每个 agent 创建时现读**一次（`readPresetWhitelist()`）：设置页保存后新建的会话立即按新名单走，
+ * 不需要重启 dsh；已经在跑的旧 agent 不补挂也不摘（section 在 agent 创建那一刻注册）。
  *
  * 注册挂在 agent.ctx 上 —— agent 注销时随 scope 自动拆除（practices.md 的既定模式），
  * 插件自己的清理只负责"拆监听器"这一件事，不追着 agent 收尸。
@@ -95,7 +111,8 @@ export function apply(ctx) {
         const header = agent.session?.header;
         // composedPreset 读 standing mount（scope 链）；判据细节见 lib/section.mjs。
         const composed = ctx.get('agentPresets')?.composedPreset?.(agent.ctx);
-        if (!shouldInjectFor(header, composed)) return;
+        const presets = readPresetWhitelist();
+        if (!shouldInjectFor(header, composed, presets)) return;
         const subagent = isSubagentHeader(header);
         const agentCtx = agent.ctx;
         if (agentCtx === void 0) return;

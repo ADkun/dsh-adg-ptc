@@ -41,17 +41,19 @@ last_reviewed: 2026-11-29
 ```
 
 - 开关只有设置页一个入口；本包无浏览器半边，不往聊天输入框注册任何 chip。
-- 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **五条**：`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
+- 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **六条**：`skillInjectPresets` / `skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `PRESETS_KEY` / `LIMITS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
 
 ### 注入判据（两层闸门）
 
 `agent/created`（serial 事件，全局层监听者收到**所有** agent）对每个 agent 判定一次。判定分两层：**注册层**决定这一段挂不挂，**内容层**决定给不给正文。
 
-**注册层 —— `shouldInjectFor(header, composedPresetId)`**：
+**注册层 —— `shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRESETS)`**：
 
-1. **preset 判定**：`ctx.get('agentPresets')?.composedPreset(agent.ctx)`（standing mount，读 scope 链）优先；durable 会话头 `agentPreset` 字段作后备（resume 场景两者都应命中，双写是防单边缺失）。必须**恒等于 `'adg-ptc'`**。
-2. **判据缺失不注入**（fail-closed）：`composedPreset` 与 `agentPreset` 都拿不到时按非目标处理 —— 宁可漏掉一个调度者，不可把框架塞进错误会话。**这一层只管 preset，不看是不是子代理** —— 「子代理一律排除」这条已移除。
-3. **子代理同样注册**：子代理的 durable 会话头带 `origin: 'subagent'`（dsh-subagent 的 `childSessionMeta()`；resume 唤回的子代理走同一条），它由 `isSubagentHeader(header)` 读出，但**不参与注册层的否决** —— 子代理与调度者一样挂上这一段 section，正文层再决定给不给它。
+1. **身份取值**：`ctx.get('agentPresets')?.composedPreset(agent.ctx)`（standing mount，读 scope 链）优先；durable 会话头 `agentPreset` 字段作后备（resume 场景两者都应命中，双写是防单边缺失）。
+2. **白名单判定**：`presets` 来自设置文件的 `skillInjectPresets`（`readPresetWhitelist()` **每次现读、不缓存**），出厂 `DEFAULT_PRESETS = Object.freeze(['adg-ptc'])`；只当身份是**非空字符串**且 `presets.includes(身份)` 时注入。
+3. **判据缺失不注入**（fail-closed）：身份拿不到 / 不是字符串 / 空串 → `false` —— 宁可漏掉一个会话，不可把框架塞进错误会话。**白名单是空数组时同样谁都不注入**：那是用户「哪个预设都不要」的明确选择，本插件不许把它回落成出厂名单（回落只发生在「键缺失 / 读不出 / 非数组」，由 `readPresetWhitelist()` 负责）。
+4. **这一层只管 preset，不看是不是子代理** —— 「子代理一律排除」这条已移除。
+5. **子代理同样注册**：子代理的 durable 会话头带 `origin: 'subagent'`（dsh-subagent 的 `childSessionMeta()`；resume 唤回的子代理走同一条），它由 `isSubagentHeader(header)` 读出，但**不参与注册层的否决** —— 子代理与调度者一样挂上这一段 section，正文层再决定给不给它。
 
 **内容层 —— `sectionTextNow({ subagent })`**：
 
@@ -59,7 +61,7 @@ last_reviewed: 2026-11-29
 2. `subagent === true`（由 `isSubagentHeader(header)` 判定）时，技能正文只在 `skillInjectSkillsSubagent === true` 时注入、自定义正文只在 `skillInjectTextSubagent === true` 时注入；两者都关（出厂）→ 返回空串。**默认两键都关 ＝ 与这两个键引入前完全一致：只注入调度者**。
 3. 否则按上面的正文优先级出正文。
 
-**为什么子代理那一层放在内容层、preset 那一层留在注册层**：注册层是 agent 创建那一刻定下的，改它要新 agent；内容层的 `text` 是**每次组装系统提示词都求值**的 provider，所以翻这两个子代理开关 **下一轮就生效**（不需重启 dsh、不需新建 agent）。preset 闸门留在注册层，因为它判的是「这个会话该不该挂框架段」（防塞进错误会话），与用户偏好无关，不能为开关而松动。
+**为什么白名单判在注册层、两个子代理开关判在内容层**：白名单与 harness-identity 的 `harnessIdentityPresets` 是同一件事的两份（「对哪些预设生效」），那边已经判在注册层，这里保持同形；它决定的是「这一段要不要挂在 agent scope 上」，判在注册层最省（不挂就不渲染、也没有空段）。代价是**改名单只影响之后新建的会话**（已在跑的 agent 早就在创建那一刻被判过了），这点写进了 AGENTS.md 的「生效方式」。两个子代理开关只决定「正文给不给」，判在 `text` provider 里，所以翻一下 **下一轮就生效**（不需重启 dsh、不需新建 agent）。注册层**不缓存**名单读取（每次 `agent/created` 都 `readPresetWhitelist()`），所以保存设置后新建的会话立即按新名单走，不用重启 dsh。
 
 **为什么不写在 preset composition 里（R2 的机理）**：`agent-preset-registry` 的 `composeFrom()` 把子代理的 scope **直接** `bindScopeParent(key, generation.key)` 绑到 preset generation scope —— 子代理与调度者离组合层都是 1 步，scope 链深度区分不了二者；`ScopedLayers.chainLayers(scope)` 沿链合并，composition 里注册的任何 scoped section 对调度者与子代理同时生效。所以"注入给谁"只能在**全局层**挂监听、逐 agent 判定后挂到 `agent.ctx`。
 
