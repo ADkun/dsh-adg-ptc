@@ -1033,6 +1033,8 @@ window.__ModuleLoader__.load({
         // 只有 openSession 真发起后才登记；失败/不支持时绝不留下 10 秒的悬挂 pending。
         if (!opened) return;
         notePendingJump(sessionId, turn);
+        // 设置页入口带着 DSH 给的 close：不关弹层就在后面打开会话，定位等于没做。
+        if (typeof props.close === 'function') props.close();
         schedulePaint();
       }
 
@@ -1294,7 +1296,7 @@ window.__ModuleLoader__.load({
         ),
       );
 
-      // 书签管理从官方设置移到左侧边栏：一个 sidebar.panellist 入口 + 同名 main 面板，
+      // 两个入口、一个页面：侧边栏点它 → 同名 main 面板；「更多 → 设置」点它 → settings.section。
       // 图标就是这里注册的组件 —— DSH 的 sidebar.panel.icon 工厂会按 id 回头渲染它。
       // main 面板没有内边距/滚动，所以用 BookmarkManagerPanel 这层壳补上，和 Adg 设置的 as_page 同口径。
       const managerFace = () => ({
@@ -1323,6 +1325,19 @@ window.__ModuleLoader__.load({
         ),
       );
 
+      ctx.slots.inject('settings.section', () =>
+        ctx.slots.register(
+          { name: 'settings.section', id: SECTION_ID, order: 5, label: () => t('nav') },
+          props => h(BookmarkManagerPanel, Object.assign(managerFace(), props)),
+        ),
+      );
+
+      ctx.slots.inject('settings.section.icon', () =>
+        ctx.slots.register(
+          { name: 'settings.section.icon', id: SECTION_ID },
+          BookmarkGlyph,
+        ),
+      );
 
       ctx.effect(() => startPainter(), 'adg-turn-bookmarks: rail painter');
     }

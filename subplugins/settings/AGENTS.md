@@ -1,6 +1,6 @@
 # AGENTS.md — settings（Adg 设置页框架）
 
-本模块 = 一个 dsh 插件包 **`adg-settings`**：在左侧边栏「扩展」区注册一个入口 **Adg 设置**（点开是同名的 main 面板；浏览器半边 `client.js`），并提供宿主半边的同源读写路由 **`/api/adg-settings/settings`** 与一个设置文件 **`<DSH_PROFILE_DIR|DSH_HOME|~/.dsh>/adg-settings.json`**（**优先 profile 目录**：本机宿主进程里 `DSH_PROFILE_DIR` 就是当前 profile 目录 ⇒ 真实落点是 `<profile>\adg-settings.json`，**不是**用户根那份）。它是**一套框架**：加一项配置 = 在 `lib/schema.mjs` 的 `FIELDS` 加一条登记 + 在 `client.js` 的 DICT 里加两条文案（`label` / `hint`），宿主与客户端的逻辑都不用改 —— **例外**是新增一种 `kind`：那属于改框架，宿主的校验与客户端的控件选择都要同步（见 [design.md](design.md) 的 I3）。现有**四个**占用者、共**十一条**登记：通知三项（`notifyTitle` / `notifySound` / `notifyPersist`，由 `adg-notify` 消费）、框架注入六项（`skillInjectPresets` / `skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`，由 `adg-skill-inject` 消费；**`skillInjectPresets` 是 `presetList` kind，值＝当前已装 preset 的 `config.id` 组成的有序数组，默认 `['adg-ptc']`，可空＝哪个预设都不注入**，候选由宿主实时问 `agentPresets` 服务，见 `lib/presets.mjs` 的 `listPresetOptions(ctx)`；`skillInjectSkills` 是 `skillList` kind，值＝**有序技能目录名数组**，**默认 `['thinking-framework']`** ＝ 按顺序注入这些技能文件，可空/可多个，列表从当前 DSH 可用技能里实时枚举、可增删排序；`skillInjectText` 是追加在技能正文之后的自定义正文；两个子代理开关 `skillInjectSkillsSubagent` / `skillInjectTextSubagent` ＝ 子代理是否注入技能正文 / 自定义正文，**默认都关** ⇒ 只注入调度者 ＝ 与改动前行为一致）、run_code 超时一项（`runCodeTimeoutSeconds`，**唯一一个 `integer` 项**，默认 300、范围 1–3600，由 `adg-tool-timeout-mgm` 消费；经用户明确授权入页，见 R1 的例外）与去除固定段预设一项（`harnessIdentityPresets`，`presetList` kind，默认 `['adg-ptc']`，由 `adg-harness-identity` 消费，与 `skillInjectPresets` 同形状同候选）。设计与不变量见 [design.md](design.md) 的 I1..I14。
+本模块 = 一个 dsh 插件包 **`adg-settings`**：在左侧边栏「扩展」区与「更多 → 设置」各注册一个入口 **Adg 设置**（两处共用同一个页面；浏览器半边 `client.js`），并提供宿主半边的同源读写路由 **`/api/adg-settings/settings`** 与一个设置文件 **`<DSH_PROFILE_DIR|DSH_HOME|~/.dsh>/adg-settings.json`**（**优先 profile 目录**：本机宿主进程里 `DSH_PROFILE_DIR` 就是当前 profile 目录 ⇒ 真实落点是 `<profile>\adg-settings.json`，**不是**用户根那份）。它是**一套框架**：加一项配置 = 在 `lib/schema.mjs` 的 `FIELDS` 加一条登记 + 在 `client.js` 的 DICT 里加两条文案（`label` / `hint`），宿主与客户端的逻辑都不用改 —— **例外**是新增一种 `kind`：那属于改框架，宿主的校验与客户端的控件选择都要同步（见 [design.md](design.md) 的 I3）。现有**四个**占用者、共**十一条**登记：通知三项（`notifyTitle` / `notifySound` / `notifyPersist`，由 `adg-notify` 消费）、框架注入六项（`skillInjectPresets` / `skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`，由 `adg-skill-inject` 消费；**`skillInjectPresets` 是 `presetList` kind，值＝当前已装 preset 的 `config.id` 组成的有序数组，默认 `['adg-ptc']`，可空＝哪个预设都不注入**，候选由宿主实时问 `agentPresets` 服务，见 `lib/presets.mjs` 的 `listPresetOptions(ctx)`；`skillInjectSkills` 是 `skillList` kind，值＝**有序技能目录名数组**，**默认 `['thinking-framework']`** ＝ 按顺序注入这些技能文件，可空/可多个，列表从当前 DSH 可用技能里实时枚举、可增删排序；`skillInjectText` 是追加在技能正文之后的自定义正文；两个子代理开关 `skillInjectSkillsSubagent` / `skillInjectTextSubagent` ＝ 子代理是否注入技能正文 / 自定义正文，**默认都关** ⇒ 只注入调度者 ＝ 与改动前行为一致）、run_code 超时一项（`runCodeTimeoutSeconds`，**唯一一个 `integer` 项**，默认 300、范围 1–3600，由 `adg-tool-timeout-mgm` 消费；经用户明确授权入页，见 R1 的例外）与去除固定段预设一项（`harnessIdentityPresets`，`presetList` kind，默认 `['adg-ptc']`，由 `adg-harness-identity` 消费，与 `skillInjectPresets` 同形状同候选）。设计与不变量见 [design.md](design.md) 的 I1..I14。
 
 **为什么本模块有独立文档**（三样信号都在）：有独立于仓库根的命令（`node --test test`）；有模块特有红线（只放用户要的项、技术类键不许进页面、键名真相只在 `lib/schema.mjs`、消费方不许 import 本包、未知键与非法值必须拒且不落盘）；有跨模块路由（`install.ps1` / `install.sh` 部署它；`adg-notify` 按**文件契约**读它写的设置文件）。
 
@@ -13,14 +13,14 @@
 | 路由前缀 | `/api/adg-settings` | 宿主半边 `index.js` 的 `ROUTE_PATH`（**未导出**，是 HTTP 契约，不是模块契约） |
 | 设置页路由 | `/api/adg-settings/settings` | `client.js` 的 `ROUTE`；GET 读 / POST 写 / DELETE 恢复默认 |
 | 设置文件 | `adg-settings.json` | `subplugins/settings/index.js`、`subplugins/notify/lib/user-settings.mjs`、`subplugins/skill-inject/lib/user-settings.mjs` 与 `subplugins/tool-timeout-mgm/lib/user-settings.mjs` 各有一份同名常量（文件契约，四方同名靠漂移用例钉住） |
-| 侧边栏入口 id / main key | `adg-settings` | `client.js` 的 `PANEL_ID`：同时用作 `sidebar.panellist` 的 `id` 与 `main` 面板的 `key`（点入口经 `layout.selectPanel` 切同名 main 面板）；`sidebar.panellist` 的 `order: 20` |
+| 侧边栏入口 id / main key / 设置页 section id | `adg-settings` | `client.js` 的 `PANEL_ID`：同时用作 `sidebar.panellist` 的 `id`、`main` 面板的 `key` 与 `settings.section` 的 `id`（两处入口渲染同一个 `AdgSettingsPage`）；两处 `order` 都是 20 |
 
 ## 命令
 
 cwd 都是仓库的 `subplugins/settings/` 目录：
 
 ```sh
-node --test test                        # 37 个用例：不碰真机 profile（全部走 mkdtemp），可安全跑
+node --test test                        # 本模块全部用例：不碰真机 profile（全部走 mkdtemp），可安全跑
 node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必须加这个 flag
 ```
 
@@ -42,6 +42,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 - **R10 不许写死本机绝对路径。** 理由：仓库红线；落点一律由 `settingsFile()` 从 `DSH_PROFILE_DIR` / `DSH_HOME` / `homedir()` 推出。载体：[评] 读 `index.js` / `client.js`；[机检] 仓库根的 `node tools/check-preset.mjs`。
 - **R11 不许把设置文件当"运行期热重载"通道，也不许要求用户重启才能让设置生效。** 理由：`adg-notify` 每次调用重读一次文件、`adg-skill-inject` 每次组装系统提示词重读一次文件（这就是"保存后立即生效"的全部实现）；本插件写盘后下一次 GET 就反映真相。载体：[评] 读 `subplugins/notify/index.mjs` 的 `defaults: () => readUserDefaults()` 与 `subplugins/skill-inject/index.mjs` 的 `sectionTextNow()`。
 - **R12 浏览器半边的 DICT 必须给每条 `labelKey` / `hintKey` 各一份 zh 与 en 文案。** 理由：登记表里写的是键名，页面按 `t(field.labelKey)` 取字；少一份就会出现"页面上显示 `field.x.label`"这种裸键。enum 还要给每个取值一份 `option.<键>.<值>` —— 少一份下拉里就是一串裸键。载体：[机检] 「客户端 DICT 覆盖了登记表里的每一条文案键」用例（对 `client.js` 做文本级计数，含 enum 的选项键）。
+- **R13 侧边栏与「更多 → 设置」是同一页的两个入口：`settings.section` 的 `id` 必须复用 `PANEL_ID`，组件必须复用 `AdgSettingsPage`；不许复制第二套页面或另起一个 id。** 理由：用户要两处都能找到；两套实现会在字段与文案上漂移，换 id 会让设置页导航和侧边栏指向不同的页。载体：[机检] `test/settings.test.mjs` 的「R13: 设置页入口与侧边栏入口同 id、同一个页面组件」。
 
 ## 文档（真相与判据）
 
@@ -53,8 +54,8 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 
 1. **包在不在**：`<DSH_HOME>/plugins/adg-settings/`（稳定副本）与 `<profile>/node_modules/adg-settings/package.json`（真目录）。
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-settings` —— **装了 ≠ 被选中**。
-3. **运行期注册没注册**：重启 dsh 之后，左侧边栏「扩展」区出现「Adg 设置」入口，点开能读能写 —— 只有这一步能证明宿主半边的路由与浏览器半边的 `sidebar.panellist` + `main` 都注册上了。
+3. **运行期注册没注册**：重启 dsh 之后，左侧边栏「扩展」区与「更多 → 设置」两处都出现「Adg 设置」入口，点开都能读能写 —— 只有这一步能证明宿主半边的路由与浏览器半边的 `sidebar.panellist` + `main` + `settings.section` 都注册上了。
 
 部署由 `install.ps1` / `install.sh` 的第 2b-3 步（把 `subplugins/settings/` 拷到用户根的稳定副本）与第 4c-6 / 4c-7 步（逐 profile `dsh plugin add file:<稳定副本>` + 读回断言三格）完成。仓库源与稳定副本在不同盘，不可能硬链接 ⇒ 改了仓库里 `subplugins/settings/` 的源码**必须重跑一次 `install.*`**。
 
-**未观测**：重启 dsh 后这一页在真浏览器里的观感（开关的命中区域、窄窗口下的换行、暗色主题的对比度、侧边栏入口 `order: 20` 是否与别的插件撞车、main 面板在无内边距/无滚动的 `.mainPanel` 里的排版）；量法：重启 dsh → 看左侧边栏「扩展」区是否出现入口、点开排版是否正常 → 用 `node -e` 列出各插件注册的 `order` 比对。
+**未观测**：重启 dsh 后这一页在真浏览器里的观感（开关的命中区域、窄窗口下的换行、暗色主题的对比度、侧边栏入口 `order: 20` 是否与别的插件撞车、main 面板在无内边距/无滚动的 `.mainPanel` 里的排版）；量法：重启 dsh → 看左侧边栏「扩展」区与「更多 → 设置」是否都出现入口、点开排版是否正常 → 用 `node -e` 列出各插件注册的 `order` 比对。

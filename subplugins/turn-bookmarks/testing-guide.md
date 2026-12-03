@@ -42,8 +42,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | DELETE 清空 sidecar；再 GET 回空列表 | 删文件后 GET 仍是空 |
 | GET 聚合：列出有书签的会话，跳过空书签与无 sidecar | 前缀根空路径 GET 返回 `{ok,sessions,counts}`；只列有 sidecar 且 turns 非空的会话，字段 sessionId/project/updatedAt/turns/status 齐全，counts 三态合计正确 |
 | GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态 | R15：造 sidecar+写 `session.v4.jsonl.zstd`=active；无日志=deleted；`ctx.get('workspaceRegistry')` 返回 `archivedSessionIds:['session-archived']`→archived；断言 `status` 与 `counts {active:1,archived:1,deleted:1}` |
-| 从官方设置移到左侧边栏，注册 main + sidebar.panellist，不劫持图标工厂 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `main`（`key: SECTION_ID`）+ `sidebar.panellist`（`order: 5`，排在插件市场 0 与自动化任务 10 之间）、页面壳 `.atb_mgr_page`，且不含 `name: 'settings.section'` 与 `name: 'sidebar.panel.icon'`（图标由 panellist 组件提供） |
-| 点标题定位到书签 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；标题 `onClick` 传 `record.turns[0]`、源码无 `props.close`；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 侧边栏与设置页双入口共用同一页面，不劫持图标工厂 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `main`（`key: SECTION_ID`）+ `sidebar.panellist`（`order: 5`）+ `settings.section`（同 id，组件 `BookmarkManagerPanel`）与 `settings.section.icon`，页面壳 `.atb_mgr_page`，且不含 `name: 'sidebar.panel.icon'`；设置页跳转成功后调 DSH 给的 `props.close()` |
+| 点标题定位到书签 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；标题 `onClick` 传 `record.turns[0]`；`props.close` 只在 `typeof` 检查后由设置页入口调用（main 面板没有 close）；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
 | 点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click | R14/I17：源码有 `notePendingJump` / `consumePendingJump` / `performJumpStep` / `probeScrollTops` / `jumpMatchesSession(view.sessionId, pendingJump)` / `PENDING_JUMP_MS = 10000` / `button.click()` / `scrollIntoView({ block: 'center' })`，确认 `openSession` 真发起后才登记（返回 false 立即 return），且无 `addEventListener('click'`；源码无 aria-label 语言过滤，`buttonTurn` 按 `aria-label` 第一个数字优先、读不到按 `data-index` + `railTurns` 回退；刻度只从 `railNav(document)` 认出的轨道 nav 里取，nav 外 `data-index` 按钮不碰；150ms 节流早退用 `wakePendingJump` 的 `setTimeout` 自唤醒，waiting/scrolled 都排下一次唤醒，唤醒延迟由 `nextWakeDelay` 纯函数给出，清理时 `cancelPendingWake()`；`waitingForRail(document)` 在轨道未渲染时拦住正文行回退，不许提前清空 pending |
 | 书签管理页：按稳定键分组、折叠/展开、一键不跨页 | R16：源码有 `workspaceKey` / `groupByWorkspace(records, infoOf)` / `setStateCollapsed` / `toggleGroup(key)` / `aria-controls` / `hidden: isCollapsed` / `allCollapsed`，折叠键带 `tab:` 前缀、toggleGroup 函数体内无 fetch、折叠偏好模块级回写；DICT `collapseAll:` / `expandAll:` / `sessions:` / `ungrouped:` zh+en 各≥2 |
 | 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
@@ -82,6 +82,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 **边界**：这只证明「选择器、染色 CSS 与右键 `preventDefault` 在真机上成立」（探针用的是注入的等价逻辑，插件本身还没装），**不**证明「槽注册、书签读写、随滚动重染、右键真的切换收藏」——那几项仍要装插件后看。
 
 ## 未观测项
+
+- **未观测**：重启后「更多 → 设置」导航行是否出现「书签管理」、点开是否与侧边栏入口是同一页，以及从设置页点会话标题能否关掉弹层并定位到该轮；量法：重启 → 打开「更多 → 设置」→ 点「书签管理」→ 点一条活跃书签的标题，看设置弹层关闭且视口定位到该轮。
 
 - **未观测**：装插件后，paint 是否把属性打到该打的刻度上（染色 CSS 本身已在上表验证）；量法：重启 dsh → 新建会话 → 聊到 3 轮以上（目录栏出现）→ 点第 2 轮末尾星标 → 看右侧第 2 条刻度是否变粉（`#ff5c9d`），再点一次看是否恢复。
 - **未观测**：右键刻度是否切换收藏、且不弹浏览器右键菜单；量法：重启 → 聊到 3 轮以上 → 右键第 2 条刻度，看它立刻变粉（再右键变回灰）且没有系统菜单弹出；随后**左键**点同一刻度，确认仍照常跳转。

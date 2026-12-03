@@ -274,7 +274,7 @@ test('GET 聚合：按磁盘真值标注 active / archived / deleted 三种状�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('书签管理页：从官方设置移到左侧边栏，注册 main + sidebar.panellist，不劫持图标工厂', () => {
+test('书签管理页：侧边栏与设置页双入口共用同一页面实现，不劫持图标工厂', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, '面板 id 固定为 turn-bookmarks');
   assert.equal(source.includes("name: 'main'"), true, '书签页挂到 main 面板');
@@ -284,7 +284,8 @@ test('书签管理页：从官方设置移到左侧边栏，注册 main + sideba
   assert.equal(/name: 'sidebar\.panellist'[\s\S]{0,260}BookmarkGlyph/.test(source), true, '图标由 sidebar.panellist 注册的组件提供');
   assert.equal(source.includes("name: 'sidebar.panel.icon'"), false, '不劫持 DSH 的 sidebar.panel.icon 工厂');
   assert.equal(source.includes('.atb_mgr_page{'), true, 'main 面板壳提供滚动与内边距');
-  assert.equal(source.includes("name: 'settings.section'"), false, '官方设置弹窗里不再有旧入口');
+  assert.equal(/name: 'settings\.section', id: SECTION_ID[\s\S]{0,240}BookmarkManagerPanel/.test(source), true, '设置页入口与侧边栏同 id，渲染同一个 BookmarkManagerPage');
+  assert.equal(/name: 'settings\.section\.icon', id: SECTION_ID/.test(source), true, '设置页导航图标复用书签图标');
 });
 
 test('书签管理页：标题取会话标题、点标题定位到书签、全局单一编辑态、按工作区分组', () => {
@@ -295,7 +296,9 @@ test('书签管理页：标题取会话标题、点标题定位到书签、全�
   assert.equal(source.includes("'uiWorkspace'"), true, 'inject 要带上 uiWorkspace 以跳转');
   assert.equal(source.includes('displayTitle'), true, '标题取 SessionSummary.displayTitle');
   assert.equal(source.includes('openSession'), true, '跳转走 ctx.uiWorkspace.openSession');
-  assert.equal(source.includes('props.close'), false, 'main 面板被 openSession 替换，不再调 props.close');
+  const jumpToBody = source.slice(source.indexOf('function jumpTo('), source.indexOf('function titleOf('));
+  assert.equal(jumpToBody.includes('notePendingJump(sessionId, turn);'), true, '先登记 pendingJump 再关弹层');
+  assert.equal(/typeof props\.close === 'function'/.test(jumpToBody) && /props\.close\(\)/.test(jumpToBody), true, 'close 只在存在时调用，main 面板没有 close 就不调');
   assert.equal(source.includes('record.turns[0]'), true, '点标题跳到该会话最早的一条书签');
   assert.equal(source.includes('onClick: () => jumpTo(record, summary, turnNo)'), true, '点某一轮书签跳到那一轮');
   // 全局单一「编辑」按钮：不再有逐卡的 editingId，编辑态是一个布尔 editing

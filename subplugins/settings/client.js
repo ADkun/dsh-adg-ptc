@@ -732,8 +732,8 @@ window.__ModuleLoader__.load({
       const t = ctx.locale.bind(NS);
       ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-settings: dictionaries');
 
-      // Adg 设置只从左侧边栏「扩展」区进入：侧边栏点它 → layout.selectPanel('adg-settings')
-      // → 渲染同 key 的 main 面板。设置弹窗里不再保留这一页。
+      // 两个入口、一个页面：侧边栏点它 → layout.selectPanel('adg-settings') → 同名 main 面板；
+      // 「更多 → 设置」点它 → settings.section → 同一个 AdgSettingsPage。
       const tFace = () => Object.assign(text => t(text), { locale: localeTag(ctx) });
 
       ctx.slots.inject('main', () => ctx.slots.register({
@@ -749,6 +749,18 @@ window.__ModuleLoader__.load({
         order: 20,
         label: () => t('nav'),
         locale: NS,
+      }, AdgSettingsIcon));
+
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: PANEL_ID,
+        order: 20,
+        label: () => t('nav'),
+      }, props => h(AdgSettingsPage, Object.assign({ t: tFace() }, props))));
+
+      ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon',
+        id: PANEL_ID,
       }, AdgSettingsIcon));
     }
 

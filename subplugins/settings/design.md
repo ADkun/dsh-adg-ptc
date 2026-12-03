@@ -69,10 +69,11 @@ stored（<DSH_PROFILE_DIR | DSH_HOME | ~/.dsh>/adg-settings.json，见 2.3）  >
 ### 2.4 路由与页面
 
 - 宿主半边：`ctx.inject(['webServer'], …)` 注册 `{ kind: 'prefix', path: '/api/adg-settings', handler }`；只有 `/settings` 这条子路由。
-- 浏览器半边：`window.__ModuleLoader__.load({ id: 'adg-settings', factory })`，只 `require('react')`；把同一个 `AdgSettingsSection` 挂到两处插槽：
-  - `sidebar.panellist` 的一个入口（`id: PANEL_ID`、`order: 20`、`label: () => t('nav')`、`locale: NS`，图标是内联 SVG 齿轮 —— 注册进 `sidebar.panellist` 的新 entry 会自动落进第三方 `dsh-sidebar-manager` 折出的「扩展」组、位于「工作区」之上）；
-  - 同名的 `main` 面板（`key: PANEL_ID`，`inject: () => ({ t })`）。点侧边栏入口 → `layout.selectPanel(PANEL_ID)` → 渲染该 main 面板。设置弹窗（`settings.section`）里不再保留这一页。
-  `PANEL_ID = 'adg-settings'`。
+- 浏览器半边：`window.__ModuleLoader__.load({ id: 'adg-settings', factory })`，只 `require('react')`；同一个 `AdgSettingsSection` 经 `AdgSettingsPage` 挂到三处注册：
+  - `sidebar.panellist` 入口（`id: PANEL_ID`、`order: 20`、`label: () => t('nav')`、`locale: NS`，图标是内联 SVG 齿轮 —— 自动落进第三方 `dsh-sidebar-manager` 折出的「扩展」组、位于「工作区」之上）；
+  - `main` 面板（`key: PANEL_ID`，`inject: () => ({ t })`）。点侧边栏入口 → `layout.selectPanel(PANEL_ID)` → 渲染该 main 面板；
+  - `settings.section` 与 `settings.section.icon`（`id` 都复用 `PANEL_ID`、`order: 20`、`label: () => t('nav')`），DSH 在「更多 → 设置」里据此生成导航行并渲染同一个 `AdgSettingsPage`。
+  `PANEL_ID = 'adg-settings'`，两处入口共用它，没有第二套页面。
 
 ### 2.5 消费方（`adg-notify` 与 `adg-skill-inject`）
 
@@ -159,7 +160,7 @@ subplugins/skill-inject/lib/user-settings.mjs:
 - **为什么 `skillInjectText` 是「追加」而不是「替换」**：`skillInjectSkills` 已经表达"注入哪些技能"，自定义正文回答的是另一个诉求——"在这些技能之外，我还想补一段自己的话"。所以正文**永远追加在技能正文之后**（空串＝不追加，仍是合法值 `allowEmpty`）；要"完全不注入"用总开关 `skillInjectEnabled`，"注入哪些技能"用列表，三者语义不重叠。
 - **为什么「子代理是否也注入」拆成两条登记（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）而不是一条、也不绑进 `skillInjectEnabled`**：三个诉求正交（要不要注入 / 注入给谁 / 技能与自定义正文分别给不给）。技能与正文来源不同，用户可能只想让子代理看到技能正文、不想让它背自定义补充，所以两个开关各管一半；出厂都 `false` ＝ 与这两条键引入前完全一致（只注入调度者）。开关的语义与生效时机在消费方那侧（`adg-skill-inject` 的内容层闸门），本模块只负责把两个布尔暴露出来。
 - **为什么 `notifyPersist` 用布尔而不是毫秒数**：用户要的是"常驻 / 不常驻"这一个决定；毫秒数属于技术细节。关掉常驻时用的是**改成常驻之前的原有默认值** `8000ms`（`AUTO_DISMISS_MS`），不引入新的旋钮。
-- **为什么是侧边栏入口 + main 面板，而不是设置弹窗里的一页**：用户要把它放到左侧边栏「扩展」区（「工作区」之上）。再注册一个 `sidebar.panellist` entry 即可自动进那个折叠组（组的折叠/排序由第三方 `dsh-sidebar-manager` 负责，本模块不碰它）；`order: 20` 让它在官方面板（插件 `0` / 自动化任务 `10`）之后。点入口经 `layout.selectPanel` 切到同名 `main` 面板 —— 侧边栏 entry 的 `id` 与 main 面板的 `key` 都必须是 `'adg-settings'`（`selectPanel` 找不到已注册的同名 main key 会抛错）。
+- **为什么两处入口共用一页**：用户要先在左侧边栏「扩展」区找到它，也要能在「更多 → 设置」里找到它。`sidebar.panellist` entry 自动进第三方 `dsh-sidebar-manager` 的「扩展」组；`settings.section` entry 由 DSH 官方设置页按 `id` 收进导航行。两者 `id` 都复用 `PANEL_ID`，组件都复用 `AdgSettingsPage` —— 页面只有一份，改字段与文案不会两处漂移。点侧边栏入口经 `layout.selectPanel` 切到同名 `main` 面板（找不到同名 key 会抛错）。
 - **为什么只有一条 `/settings` 子路由**：设置页只需要读/写/清三种动作，方法已经能表达，不需要更多路径。
 
 ## 7. 非功能红线

@@ -959,6 +959,15 @@ test('R12/I13: 客户端 DICT 覆盖了每条登记项与分组的文案键（zh
   }
 });
 
+test('R13: 设置页入口与侧边栏入口同 id、同一个页面组件', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes("const PANEL_ID = 'adg-settings'"), true, '面板 id 固定为 adg-settings');
+  assert.equal(source.includes("name: 'sidebar.panellist'"), true, '侧边栏入口仍在');
+  assert.equal(/name: 'settings\.section',\s*id: PANEL_ID,/.test(source), true, '设置页 section id 与侧边栏 id 同值');
+  assert.equal(/name: 'settings\.section'[\s\S]{0,200}AdgSettingsPage/.test(source), true, '设置页入口渲染同一个 AdgSettingsPage');
+  assert.equal(/name: 'settings\.section\.icon',\s*id: PANEL_ID,/.test(source), true, '设置页导航图标复用齿轮图标');
+});
+
 test('请求体有上限：超过 64KB 直接掐掉，答 400 且不写盘', () => {
   withTempDir((dir) => {
     const { route } = harness();

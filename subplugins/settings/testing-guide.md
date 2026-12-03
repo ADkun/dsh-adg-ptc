@@ -63,6 +63,7 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 26 | `connection` 优先 | I9 | `admit` 拒绝 → `401 unauthorized`；放行 → 不看结构栅栏 |
 | 27 | 路由表 | I11 | `HEAD` → `405 method not allowed`；别的路径 → `404 not found` |
 | 28 | 请求体上限 | I10 | 70KB body → `400`、`req.destroyed === true`、不落盘 |
+| 29 | R13: 双入口同页 | R13 | `client.js` 里 `settings.section` 的 id 复用 `PANEL_ID`、组件复用 `AdgSettingsPage`，`settings.section.icon` 同 id，侧边栏入口仍在 |
 
 ## 3. 消费方契约（`subplugins/notify/test/user-settings.test.mjs`）
 
@@ -90,7 +91,7 @@ pwsh -File install.ps1            # 或 bash install.sh
 
 1. **包在不在**：`<DSH_HOME>/plugins/adg-settings/`（稳定副本，11 个文件）与 `<profile>/node_modules/adg-settings/package.json`（真目录）。
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-settings`。
-3. **运行期**：重启 dsh → 左侧边栏「扩展」区出现「Adg 设置」入口 → 点开这一页能读出「当前生效」十一项、能保存、能恢复默认，且设置弹窗里不再有这一页。
+3. **运行期**：重启 dsh → 左侧边栏「扩展」区与「更多 → 设置」两处都出现「Adg 设置」入口 → 点开任一处能读出「当前生效」十一项、能保存、能恢复默认。
 
 页面上的手动验证步骤（每次改完都值得走一遍）：
 
@@ -108,6 +109,7 @@ pwsh -File install.ps1            # 或 bash install.sh
 
 - **已知限制（Windows）**：`0600` 的权限断言只在非 Windows 上生效（Windows 的 `fs.statSync().mode` 不表达 ACL），这条在 Windows 上靠代码评审而非用例。
 - **已知限制**：`install.sh` 的语法在本机**未观测**（无 `sh`）—— 与 `browser/` / `desktop/` 的既有口径一致；改动它之后只能靠逐行比对 `install.ps1` 的对应段落。
+- **未观测**：重启 dsh 后「更多 → 设置」导航行是否出现「Adg 设置」、点开是否与侧边栏入口是同一页；量法：重启 → 打开「更多 → 设置」→ 点该行改一项并保存 → 回侧边栏入口看值一致。
 - **未观测**：真浏览器里的观感（开关命中区域、窄窗口换行、暗色主题对比度、侧边栏入口 `order: 20` 是否与别的插件撞车、main 面板在无内边距/无滚动的 `.mainPanel` 里的排版）；量法：重启 dsh → 看左侧边栏「扩展」区是否出现入口、点开排版是否正常 → `node -e` 列出各插件的 `order` 比对。
 - **未观测**：`dsh.client` 的 `immediately: true` / `inject: []` 在 web 半边打包时的实际语义；量法：重启 dsh 后页面出现证明载入路径可用，**不**证明这两个键的语义。
 - **未观测**：Composition 没有 HTTP 载体（没有 `webServer` 服务）时本插件的装载行为；量法：在没有 webServer 的宿主上装一次，看是否只缺一页设置而不报错。
