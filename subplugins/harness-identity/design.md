@@ -58,7 +58,7 @@ return presetId === 'adg-ptc';
 | `'harness:source'` | `10000` | 平台 `SECTION_ORDERS.HARNESS_SOURCE === 1e4` |
 | `'app:web-surface'` | `10100` | 平台 `SECTION_ORDERS.WEB_SURFACE === 10100` |
 
-`shadowSections()` 把每个目标展开成 `{name, order, text: SHADOW_TEXT('')}`，每次返回一份全新数组与对象。`index.mjs` 在 `agent/created` 里对判为 `adg-ptc` 的 agent 逐个 `agentCtx.systemPrompt.section(section)`：
+`shadowSections(exempt)` 把每个目标（跳过 `exempt` 名单与 `COMPLETE_PROTECTED` 名单里的段）展开成 `{name, order, text: SHADOW_TEXT('')}`，每次返回一份全新数组与对象。`index.mjs` 在 `agent/created` 里对判为 `adg-ptc` 的 agent 先 `const exempt = readSectionExempt()` 现读豁免名单，再逐个 `agentCtx.systemPrompt.section(section)`：
 
 - `name` 必须**逐字等于平台全局那一段的名字**才能覆盖；每个 agent 的 scope 内唯一。
 - `order` 与平台对齐（段最终被丢弃，order 只要求有限数）。
@@ -84,13 +84,19 @@ return presetId === 'adg-ptc';
 
 `dsh-harness-dev-context` 除 section 外，还以同名（`harness:source` / `app:web-surface`）注册了 **`systemPrompt.context()`**，渲染成 `Current … implementation checkout: "<路径>"` 与 `Current … Web GUI URL: "<url>"` 两行，进的是每步的"Current runtime context"快照、**不是 system prompt**。它们走 `assemble` 的 `contexts` 分支（`renderContextSnapshot`），与本插件的 section 覆盖互不影响。本插件不覆盖它们（见 1「不做」）。
 
+### 3.5 段级豁免与 complete 保护（设置键 `harnessIdentitySectionExempt`）
+
+- **段级豁免**：`user-settings.mjs` 的 `readSectionExempt()` 每次 `agent/created` 现读设置文件的 `harnessIdentitySectionExempt`（与白名单同一份文件、同一种宽容读法）。值是「不过滤（豁免）」的段名数组；缺键 / 读不出 / 非数组 => `[]` ＝全部过滤（保持现状）。`shadowSections(exempt)` 跳过名单里的段 ⇒ 那些段保留（fail-open，不遮蔽）。插件升级后新增的段若不在名单里，默认仍被过滤。
+- **complete 保护（安全红线）**：`complete:true` 的段一旦被同名空段遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts:208-216`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts:688` 不再走「只呈现该 complete 段」的分支（`:693` 的 `sections: [completeSection]`），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。
+- 生效方式不变：豁免名单在 `agent/created` 判定一次，**只对新建会话生效**，已在跑的旧会话不补挂。
+
 ## 4. 不变量
 
 | # | 不变量 | 载体 |
 |---|---|---|
 | I1 | 覆盖 section 的 `name` 逐字为 `harness:identity` / `harness:source` / `app:web-surface`（等于平台全局三段的名字） | S2 / C5 |
 | I2 | 每段覆盖 section 的 `text` 都是空串；本插件不往这些 section 写任何非空文本 | S1 / S4 |
-| I3 | `SECTION_TARGETS`（name/order 三元组）/ `DEFAULT_PRESETS`（出厂白名单，被设置键 `harnessIdentityPresets` 覆盖）只在 `lib/section.mjs` 一处 | C5 + [评] 读 `index.mjs` |
+| I3 | `SECTION_TARGETS`（name/order 三元组）/ `DEFAULT_PRESETS`（出厂白名单，被设置键 `harnessIdentityPresets` 覆盖）/ `COMPLETE_PROTECTED` / `MAX_SEGMENT_*` / `SEGMENT_NAME` 只在 `lib/section.mjs` 一处 | C5 + [评] 读 `index.mjs` |
 | I4 | 判定只对 `adg-ptc`，且 fail-closed（拿不到身份不覆盖） | G1–G5 |
 | I5 | 覆盖 section 注册在 **agent 自己的 scope**（`agent.ctx`），绝不在全局层注册同名 | W1 / W3 + [评] 读 `index.mjs` |
 | I6 | 非 `adg-ptc` 的 agent 一个 section 都不注册 | G2 / W2 / W4 |
@@ -99,6 +105,7 @@ return presetId === 'adg-ptc';
 | I9 | 零第三方依赖；Node `>= 22`；不 import 任何 `@deepseek-ai/*` | C4；`package.json` 无 `dependencies` |
 | I10 | 运行中的旧 agent 不补挂 —— section 只在 agent 创建那一刻注册一次 | [AGENTS.md](AGENTS.md) 的「生效方式」 |
 | I11 | 插件名 / 行 id / 包名三者一致（`adg-harness-identity`） | C1 / C3 |
+| I12 | `complete` 段绝不被遮蔽：`shadowSections` 跳过 `COMPLETE_PROTECTED`（静态名单，当前为空）；段级豁免只能减少遮蔽、不能增加 | S6 / W10 + [评] 读 `shadowSections` |
 
 ## 5. 平台契约速查（升级 dsh 后重核这几条）
 

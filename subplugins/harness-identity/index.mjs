@@ -1,5 +1,5 @@
 import { shadowSections, shouldInjectFor } from './lib/section.mjs';
-import { readPresetWhitelist } from './lib/user-settings.mjs';
+import { readPresetWhitelist, readSectionExempt } from './lib/user-settings.mjs';
 
 /** 插件模块名：必须与 cordis.patch.yml 的 insert id 逐字一致。 */
 export const name = 'adg-harness-identity';
@@ -28,7 +28,8 @@ export function apply(ctx) {
         if (!shouldInjectFor(header, composed, presets)) return;
         const agentCtx = agent.ctx;
         if (agentCtx === void 0) return;
-        for (const section of shadowSections()) agentCtx.systemPrompt.section(section);
+        const exempt = readSectionExempt();
+        for (const section of shadowSections(exempt)) agentCtx.systemPrompt.section(section);
       } catch {
         // 判据、读设置或注册抛错都安全跳过：拿不到就不覆盖，绝不拖垮其它 agent 的创建。
       }

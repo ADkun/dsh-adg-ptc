@@ -13,13 +13,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { DEFAULT_PRESETS, MAX_PRESET_ID_LENGTH, MAX_PRESETS, sanitizePresets } from './section.mjs';
+import {
+  DEFAULT_PRESETS,
+  MAX_PRESET_ID_LENGTH,
+  MAX_PRESETS,
+  MAX_SEGMENT_EXEMPT,
+  MAX_SEGMENT_NAME_LENGTH,
+  sanitizePresets,
+  sanitizeSegmentExempt,
+} from './section.mjs';
 
 /** 与 adg-settings 的 STORE_NAME 同名（文件契约，两个模块各核一次）。 */
 export const STORE_NAME = 'adg-settings.json';
 
 /** 白名单字段的键名（与登记表上那条 presetList 的 key 一致）。 */
 export const PRESETS_KEY = 'harnessIdentityPresets';
+
+/** 段豁免字段的键名（与登记表上那条 sectionList 的 key 一致）。 */
+export const SECTION_EXEMPT_KEY = 'harnessIdentitySectionExempt';
 
 /** 出厂白名单的一份浅拷贝（供读取失败 / 缺项时回落，避免调用方改到冻结的常量）。 */
 function factoryDefaults() {
@@ -58,9 +69,34 @@ export function readPresetWhitelist(file = settingsFile()) {
   return sanitizePresets(raw[PRESETS_KEY]) ?? factoryDefaults();
 }
 
+/**
+ * 一份设置文件里读得出的「段豁免名单」（= 不遮蔽哪些固定段）。
+ * 与 readPresetWhitelist 同一种宽容读法，但缺省语义不同：缺键 / 读不出 / 非数组 => []
+ * （＝全部照旧过滤，保持现状）；数组坏项逐项丢弃。返回值永远是全新数组。
+ * @param {string} [file]
+ * @returns {string[]}
+ */
+export function readSectionExempt(file = settingsFile()) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return [];
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  return sanitizeSegmentExempt(raw[SECTION_EXEMPT_KEY]) ?? [];
+}
+
 /** 界与出厂值（供设置页的漂移检查核对；本文件不定义它们，只是把它们露出来）。 */
 export const LIMITS = Object.freeze({
   maxLength: MAX_PRESET_ID_LENGTH,
   maxItems: MAX_PRESETS,
   default: DEFAULT_PRESETS,
+});
+
+/** 段豁免名单的界与出厂值（供设置页的漂移检查核对；本文件不定义它们，只是露出来）。 */
+export const SECTION_LIMITS = Object.freeze({
+  maxLength: MAX_SEGMENT_NAME_LENGTH,
+  maxItems: MAX_SEGMENT_EXEMPT,
+  default: Object.freeze([]),
 });

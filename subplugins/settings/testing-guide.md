@@ -24,7 +24,7 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 
 | # | 用例 | 钉住 | 判据要点 |
 |---|---|---|---|
-| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList 与 presetList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**十一项（注入六项 + 通知三项 + run_code 超时一项 + 去除固定段预设一项，顺序即页面顺序；技术类键不许混进来） |
+| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList / presetList / sectionList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**十二项（注入六项 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免，顺序即页面顺序；技术类键不许混进来） |
 | 2 | I2: default 必过自己的 validValue | I2 | 逐条 `validValue(field, field.default) === field.default`；`DEFAULTS` 与 `FIELDS` 一致 |
 | 3 | I3: `describeFields()` 只有数据 | I4 | `JSON.parse(JSON.stringify(x))` 深等于原值 |
 | 4 | validValue: 布尔 | I2 | `true/false/'true'/'false'` 收；`'yes'/1/0/null/undefined/{}/[]` 拒 |
@@ -34,7 +34,7 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 6d | validValue: skillList | I3 | 真实字段 `skillInjectSkills`：`['thinking-framework']`/`['a','b']`/空数组 收；非数组 / 含非串 / 空串项 / 超长项 / 非法名 / 重复项 / 超 `maxItems` 拒 |
 | 6e | validValue: presetList | I3 | 真实字段有两个（`skillInjectPresets` / `harnessIdentityPresets`）：`['adg-ptc']`/`['A_b.c:d']`/`['standard','x']`/空数组 收；非数组 / 含非串 / 空串项 / 以 `-` 或 `.` 开头 / 带 `/`、`\`、空白 / 超 `maxLength` / 重复项 / 超 `maxItems` 拒 |
 | 6c | validValue: enum | I3 | 合成字段（`FIELDS` 里当前无 enum 项）：成员严格相等收；大小写/空白/非成员/非字符串 拒 |
-| 7 | refuseMessage | — | 七种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
+| 7 | refuseMessage | — | 八种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
 | 8 | normalizeSettings: unknown / dropped | I5 / I8 | 认不得的键进 `unknown`、非法值进 `dropped` 并**逐条** `logger.warn`（含键名、原值、拒绝理由、来源描述） |
 | 9 | normalizeSettings: 非对象输入 | I8 | `null`/数字/字符串/数组 → `{settings:{}, unknown:[], dropped:[]}`，不抛错 |
 | 10 | buildEffective: 三层优先级 | §2.2 | `stored > configured > default`，逐格 `origin` |

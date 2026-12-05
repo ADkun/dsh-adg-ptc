@@ -17,11 +17,15 @@
  * 要覆盖掉的平台固定 section 名单。
  * name 必须逐字等于全局那一段的名字；order 与平台 SECTION_ORDERS / 注册处对齐
  * （段最终被丢弃，order 只要求有限数，此处仅为与平台保持一致）。
+ *
+ * complete：该段在平台上是否为 complete:true 的**快照**（当前三段均 false）。平台升级后必须复核（见
+ * design.md 第 5 节）：一旦平台把某段改成 complete:true，这里同步改 true，并把该段名加进下面的
+ * COMPLETE_PROTECTED —— S6 用例强制二者一致，漏加即测试失败。
  */
 export const SECTION_TARGETS = [
-  { name: 'harness:identity', order: -1000 }, // 平台 SystemPrompt 构造时注册（SECTION_ORDERS.HARNESS_IDENTITY === -1e3）
-  { name: 'harness:source', order: 10000 }, // dsh-harness-dev-context（SECTION_ORDERS.HARNESS_SOURCE === 1e4）
-  { name: 'app:web-surface', order: 10100 }, // dsh-harness-dev-context（SECTION_ORDERS.WEB_SURFACE === 10100）
+  { name: 'harness:identity', order: -1000, complete: false }, // 平台 SystemPrompt 构造时注册（SECTION_ORDERS.HARNESS_IDENTITY === -1e3）
+  { name: 'harness:source', order: 10000, complete: false }, // dsh-harness-dev-context（SECTION_ORDERS.HARNESS_SOURCE === 1e4）
+  { name: 'app:web-surface', order: 10100, complete: false }, // dsh-harness-dev-context（SECTION_ORDERS.WEB_SURFACE === 10100）
 ];
 
 /**
@@ -52,6 +56,34 @@ export const MAX_PRESETS = 50;
 
 /** 覆盖用的空正文：renderPrompt 会把它丢弃，从而不产生任何输出、也不留空行。 */
 export const SHADOW_TEXT = '';
+
+/**
+ * 段名（section name）的合法语法（与 subplugins/settings/lib/schema.mjs 的 SEGMENT_NAME 同一条正则）：
+ * 小写字母/数字分段，段间用 `.` / `:` / `-` 连接，如 `harness:identity` / `app:web-surface`。
+ * 挡住空白、斜杠与路径形状（防把设置文件里的值当路径用）。
+ */
+const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
+
+/** 单个段名的长度上限（与设置页该字段的 maxLength 一致）。 */
+export const MAX_SEGMENT_NAME_LENGTH = 100;
+
+/** 段豁免名单的条目上限（与设置页该字段的 maxItems 一致）。 */
+export const MAX_SEGMENT_EXEMPT = 20;
+
+/**
+ * 绝不允许被过滤（遮蔽）的段名 —— 安全红线。
+ * complete:true 的段一旦被同名空段遮蔽，scoped 同名整条替换（dsh-scope/src/store.ts:208-216）会把
+ * 那条 section 连同它的 complete 标志一并丢掉，于是 dsh-system-prompt 在 src/index.ts:688 不再走
+ * 「只呈现该 complete 段」的分支，而是早返回 {...transformed}＝其余所有非空段；系统提示词因此变成
+ * 其余段拼起来，**并非空串**（空串只在 complete 段自身 text 本为空时出现，如 persona prefix=''）。
+ * 而 assemble() 的输出（AssembledSection）不带 complete 标志，运行时仍无法判定，所以只能在此静态登记。
+ *
+ * 判据（平台升级后逐条复核，见 design.md 第 5 节）：SECTION_TARGETS 里每个 complete:true 的段，其
+ * name 必须出现在本名单内 —— 即「平台标为 complete 的段必须被保护」；名单里的每一项也必须是
+ * SECTION_TARGETS 里真实存在的段名（禁止登记死项/拼写错的段名，避免假保护）。S6 用例把这两条钉住：
+ * 当前三段都不是 complete、本名单为空；一旦某段 complete 变 true 却漏加进来，S6 立刻失败。
+ */
+export const COMPLETE_PROTECTED = Object.freeze([]);
 
 /**
  * 一个 preset id 是否合法（供设置页读侧容错用；写侧由宿主按同一条正则校验）。
@@ -89,6 +121,40 @@ export function sanitizePresets(raw) {
 }
 
 /**
+ * 一个段名是否合法（写侧由宿主按同一正则校验；读侧容错用这个）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isSegmentName(value) {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_SEGMENT_NAME_LENGTH &&
+    SEGMENT_NAME.test(value)
+  );
+}
+
+/**
+ * 宽容读法：逐项丢掉坏项、保留好项（保序、去重、最多 MAX_SEGMENT_EXEMPT 条）。
+ * 非数组返回 undefined（调用方回落「全部过滤」）；全被丢掉返回 []（同样＝全部过滤）。
+ * @param {unknown} raw
+ * @returns {string[] | undefined}
+ */
+export function sanitizeSegmentExempt(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!isSegmentName(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_SEGMENT_EXEMPT) break;
+  }
+  return out;
+}
+
+/**
  * 该 agent 是否要覆盖这些固定 section。
  * @param {{agentPreset?: string}} [header] agent.session.header
  * @param {string} [composedPresetId] agentPresets.composedPreset(agent.ctx) 的返回值（优先）
@@ -103,8 +169,12 @@ export function shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRES
 
 /**
  * 组装要注册到 agent scope 上的覆盖 section 列表（每项一份全新的 {name, order, text}）。
+ * @param {readonly string[]} [exempt] 用户勾选「不过滤」的段名（= 不遮蔽它们，fail-open）
  * @returns {{name: string, order: number, text: string}[]}
  */
-export function shadowSections() {
-  return SECTION_TARGETS.map(({ name, order }) => ({ name, order, text: SHADOW_TEXT }));
+export function shadowSections(exempt = []) {
+  const skip = new Set(Array.isArray(exempt) ? exempt : []);
+  return SECTION_TARGETS
+    .filter(({ name }) => !skip.has(name) && !COMPLETE_PROTECTED.includes(name))
+    .map(({ name, order }) => ({ name, order, text: SHADOW_TEXT }));
 }

@@ -11,7 +11,7 @@
 - **`subplugins/skill-inject/`** —— 仓库内部第一方子插件 `adg-skill-inject`：把一组技能正文 + 追加的自定义正文注入 **Adg 会话（调度智能体，以及按各自开关开启后的子代理）**的系统提示词 —— 不依赖模型自觉去 read（persona 级的"先读技能"指令已被证过不可靠），系统提示词不参与折叠，"不许压缩"由机制天然满足。技能正文默认取思考框架 `skills/thinking-framework/SKILL.md`（可在「左侧边栏 → 扩展 → Adg 设置」或「更多 → 设置 → Adg 设置」里从当前可用技能里增删、排序多份），还能在那一页追加一段自定义正文（永远排在技能正文之后）。**只在 Adg PTC 模式注入**：按 preset 身份（`adg-ptc`）逐 agent 判定，其他 preset 的会话一律不注入；子代理要不要也带技能正文 / 自定义正文，由设置页两个独立开关「**子代理也注入技能正文**」「**子代理也注入正文**」分别决定（默认都关 —— 关着时只有调度者有）。不注册任何工具；
 - **`subplugins/turn-bookmarks/`** —— 仓库内部第一方子插件 `adg-turn-bookmarks`：**不注册任何工具**，在每一轮回答末尾放一颗星标 —— 点一下把这一轮收藏，已收藏的轮次在**右侧目录栏的轨道条**上染成粉色、正文里该轮提问行左侧加一道粉线；再点一下取消（也可以直接在**轨道条上右键**切换收藏/取消，左键仍是 dsh 原生跳转，插件不拦）。最终仍借 dsh 原生轨道按钮跳转；目标刻度被虚拟化时按公开 DOM 契约探测 `scrollTop` 让它进窗口后补一次 `click`（不改目录栏组件、不接管 `click`）。书签存在**每个会话自己目录**下的 sidecar `adg-turn-bookmarks.json`（宿主半边一条同源栅栏路由读写它），所以删会话时书签跟着一起删；另在**左侧边栏「扩展」区**与**「更多 → 设置」**各有一个**「书签管理」**入口（共用同一个页面），按会话汇总所有已收藏的轮次：书签**按工作区分组**（组名可折叠/展开，工具栏一键折叠全部）、卡上只留会话标题、按**「活跃 / 已归档」分页**、用**一个「编辑」按钮**统一切换全页可删（防误触）、点会话标题或轮次 chip 可**跳到该会话并自动定位到该书签轮次**（借 dsh 原生轨道按钮；目标刻度被虚拟化时探测 `scrollTop` 让它进窗口后补一次 `click`，不另造跳转、不接管 `click`），并可用**「维护」**一键清掉已删除会话的书签（跨会话总览）；细节与边界见 `subplugins/turn-bookmarks/design.md`；
 - **`subplugins/tool-parallel/`** —— 仓库内部第一方子插件 `adg-tool-parallel`：**不注册任何工具**，给**每个** agent（调度者与子代理都算，不按 preset、不按呈现模式设门槛）注入一段「并行执行（一次输出里多做）」的系统提示词 —— 讲清无依赖的调用该在**一次输出里一次全发**、有依赖的串行接、平台按每个工具自己的并发安全声明调度（声明了并发的并行跑，没声明的一律独占形成 barrier）；**PTC 呈现只是特例**：那种会话里正文多一句「所谓一次输出里多发，就是在同一次 `run_code` 程序里并发 `await tools.x()`」；末尾那份**可并发 / 独占清单每次组装提示词时现算**（按该 agent 当前可见的工具），不写死工具名；
-- **`subplugins/harness-identity/`** —— 仓库内部第一方子插件 `adg-harness-identity`：**不注册任何工具**，在**每个 `adg-ptc` 的 agent（调度者与子代理都算）自己的 scope** 上注册**三段**与平台固定段**同名（`harness:identity` / `harness:source` / `app:web-surface`）、正文为空**的系统提示词 section —— scoped 同名 section 覆盖 global 同名那条、空文本在渲染时被丢弃，于是系统提示词里**开头那一行** `You are an AI agent, powered by DeepSeek Harness.` 与 checkout 说明段、Web GUI 说明段这三段平台默认话术被**完全去掉**（不替换成别的话、不留空行；含子代理；那两段同名的 runtime-context“当前值行”是另一套机制，不删）；
+- **`subplugins/harness-identity/`** —— 仓库内部第一方子插件 `adg-harness-identity`：**不注册任何工具**，在**每个 `adg-ptc` 的 agent（调度者与子代理都算）自己的 scope** 上注册**三段**与平台固定段**同名（`harness:identity` / `harness:source` / `app:web-surface`）、正文为空**的系统提示词 section —— scoped 同名 section 覆盖 global 同名那条、空文本在渲染时被丢弃，于是系统提示词里**开头那一行** `You are an AI agent, powered by DeepSeek Harness.` 与 checkout 说明段、Web GUI 说明段这三段平台默认话术被**完全去掉**（不替换成别的话、不留空行；含子代理；那两段同名的 runtime-context“当前值行”是另一套机制，不删）；设置页「去除固定段」可把生效范围限定到某些 preset，并可**逐段豁免**（只保留某几段）；`complete` 段受静态名单保护、永不被过滤（平台 `assemble()` 丢弃 complete 标志，页面无法运行时判定，故其余段请谨慎）。
 - **`subplugins/sandbox-notice/`** —— 仓库内部第一方子插件 `adg-sandbox-notice`：**不注册任何工具**，在全局层监听 `tools/post-execute`，把 `run_code` 结果末尾由 PTC 渲染层追加的 `File sandbox enforcement is partial on this host.` 一行剥掉（只剥末尾整行；denied 拒绝句与其它内容都不动）；
 - **`subplugins/tool-timeout-mgm/`** —— 仓库内部第一方子插件 `adg-tool-timeout-mgm`：**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、范围 1–3600）同步进 PTC 运行时的 `config.timeoutMs`（并保证 `maxTimeoutMs` 不小于它），使「省略 `timeoutMs` 的 `run_code`」以该值为默认执行预算；改完设置页即时生效、不用重启，但装插件本身仍要重启 dsh；
 - **`skills/`** —— 七份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）：
@@ -246,7 +246,7 @@ node tools/check-preset.mjs
 
 ## 设置页（Adg 设置）
 
-装好 `subplugins/settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区与「更多 → 设置」都会出现 **Adg 设置** 入口，点开是同一个页面（它只承载本仓库第一方子插件的行为开关）。当前它承载三组配置：
+装好 `subplugins/settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区与「更多 → 设置」都会出现 **Adg 设置** 入口，点开是同一个页面（它只承载本仓库第一方子插件的行为开关）。当前它承载四组配置：
 
 **框架注入（`adg-skill-inject`，五项）**
 
@@ -271,6 +271,13 @@ node tools/check-preset.mjs
 | 配置项 | 默认 | 改掉之后 |
 |---|---|---|
 | run_code 超时 | 300 秒 | 决定「省略 `timeoutMs` 的 `run_code`」的默认执行预算（范围 1–3600 秒）；保存即生效、不用重启（每次 `run_code` 出队前重读该值并同步进 PTC 运行时） |
+
+**去除固定段（`adg-harness-identity`，两项）**
+
+| 配置项 | 默认 | 改掉之后 |
+|---|---|---|
+| 对哪些预设生效 | 只勾 `adg-ptc` | 只对勾选的 preset 会话去掉系统提示词里那三段固定话术；全部取消＝哪个预设都不动。保存后新建会话按新名单走（旧会话不补挂） |
+| 段过滤管理 | 全部过滤（＝现状） | 逐段列出会被过滤的三段（段名 / 原文预览 / 当前状态）；勾某段「不过滤」即豁免它（fail-open，不遮蔽）。受保护段（complete）永不被过滤——遮蔽它会让那条 section 连同 complete 标志随同名整条替换一并丢失、提示词回落成其余非空段（不是空串）；页面在运行时无法判定 complete，其余段请谨慎。改动只对新建会话生效 |
 
 **存在哪**：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（**优先 profile 目录**；本机实际就是 `<profile>\adg-settings.json`，不是用户根那份。原子写；删掉它就回到出厂默认）。页面「当前生效」区逐项标出**这个值从哪来** —— 设置文件 / 插件 Config（行 `config:` 兜底）/ 内置默认，三层优先。**保存即生效、不用重启**：消费方每次调用都重新读那份文件（注入插件在每次组装系统提示词时重读，所以下一轮就换）。
 

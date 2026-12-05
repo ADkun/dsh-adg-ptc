@@ -1,29 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { name, inject, apply } from '../index.mjs';
 import {
   SECTION_TARGETS,
+  COMPLETE_PROTECTED,
   DEFAULT_PRESETS,
   MAX_PRESET_ID_LENGTH,
   MAX_PRESETS,
+  MAX_SEGMENT_EXEMPT,
+  MAX_SEGMENT_NAME_LENGTH,
   SHADOW_TEXT,
   isPresetId,
+  isSegmentName,
   sanitizePresets,
+  sanitizeSegmentExempt,
   shouldInjectFor,
   shadowSections,
 } from '../lib/section.mjs';
+import { SECTION_EXEMPT_KEY, readSectionExempt } from '../lib/user-settings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const modRoot = join(here, '..');
 
 const EXPECTED = [
-  { name: 'harness:identity', order: -1000 },
-  { name: 'harness:source', order: 10000 },
-  { name: 'app:web-surface', order: 10100 },
+  { name: 'harness:identity', order: -1000, complete: false },
+  { name: 'harness:source', order: 10000, complete: false },
+  { name: 'app:web-surface', order: 10100, complete: false },
 ];
 
 function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
@@ -299,3 +306,79 @@ test('C5 section names and orders present', () => {
   assert.match(src, /10000/);
   assert.match(src, /10100/);
 });
+
+test('S5 shadowSections(exempt) skips exempt names, keeps order', () => {
+  assert.deepEqual(shadowSections(['harness:identity']).map((s) => s.name), ['harness:source', 'app:web-surface']);
+  assert.deepEqual(shadowSections(['harness:identity', 'app:web-surface']).map((s) => s.name), ['harness:source']);
+  assert.deepEqual(shadowSections(['harness:identity', 'harness:source', 'app:web-surface']), []);
+});
+
+test('S6 shadowSections never shadows a COMPLETE_PROTECTED name', () => {
+  for (const { name } of shadowSections([])) assert.equal(COMPLETE_PROTECTED.includes(name), false);
+  // 平台标为 complete:true 的段必须都在 COMPLETE_PROTECTED 内（complete 即保护，漏加即失败）。
+  for (const t of SECTION_TARGETS) {
+    if (t.complete === true) {
+      assert.ok(COMPLETE_PROTECTED.includes(t.name), `complete 段 ${t.name} 必须列入 COMPLETE_PROTECTED`);
+    }
+  }
+  // COMPLETE_PROTECTED 不得登记不存在的段名（禁止死项 / 拼写错造成的假保护）。
+  for (const n of COMPLETE_PROTECTED) {
+    assert.ok(SECTION_TARGETS.some((t) => t.name === n), `${n} 不在 SECTION_TARGETS 中`);
+  }
+  // 即便豁免名单塞满所有目标段，COMPLETE_PROTECTED 里的段也永不被遮蔽。
+  const allNames = SECTION_TARGETS.map((t) => t.name);
+  for (const s of shadowSections(allNames)) assert.equal(COMPLETE_PROTECTED.includes(s.name), false);
+});
+
+test('P8 sanitizeSegmentExempt tolerant + cap', () => {
+  assert.deepEqual(sanitizeSegmentExempt(['harness:identity', 'app:web-surface']), ['harness:identity', 'app:web-surface']);
+  assert.deepEqual(sanitizeSegmentExempt(['harness:identity', 'harness:identity', 'a/b', '', 'Bad', 'app:web-surface']), ['harness:identity', 'app:web-surface']);
+  assert.equal(sanitizeSegmentExempt('harness:identity'), undefined);
+  assert.equal(sanitizeSegmentExempt(null), undefined);
+  assert.deepEqual(sanitizeSegmentExempt([null, 1, '']), []);
+  const many = Array.from({ length: MAX_SEGMENT_EXEMPT + 5 }, (_, i) => 's:' + i);
+  assert.equal(sanitizeSegmentExempt(many).length, MAX_SEGMENT_EXEMPT);
+});
+
+test('P9 isSegmentName accepts dotted/colon/dash names, rejects path shapes', () => {
+  for (const good of ['harness:identity', 'app:web-surface', 'a.b', 'x-1:y.2']) assert.equal(isSegmentName(good), true, good);
+  for (const bad of ['', 'Harness:identity', 'a/b', '../etc', 'a b', 'x'.repeat(MAX_SEGMENT_NAME_LENGTH + 1), 1, null, undefined]) assert.equal(isSegmentName(bad), false, JSON.stringify(bad));
+});
+
+test('U1 readSectionExempt: missing/bad -> [] ; array tolerant', () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-'));
+  try {
+    const file = join(dir, 'adg-settings.json');
+    assert.deepEqual(readSectionExempt(file), [], 'missing file -> []');
+    writeFileSync(file, 'not json');
+    assert.deepEqual(readSectionExempt(file), [], 'bad json -> []');
+    writeFileSync(file, JSON.stringify({ other: 1 }));
+    assert.deepEqual(readSectionExempt(file), [], 'key missing -> []');
+    writeFileSync(file, JSON.stringify({ [SECTION_EXEMPT_KEY]: 'harness:identity' }));
+    assert.deepEqual(readSectionExempt(file), [], 'non-array -> []');
+    writeFileSync(file, JSON.stringify({ [SECTION_EXEMPT_KEY]: ['harness:identity', 'a/b', 'harness:identity'] }));
+    assert.deepEqual(readSectionExempt(file), ['harness:identity'], 'good kept, bad/new dup dropped');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('W10 exempt from settings file reduces pushed sections (wiring)', () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-w-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(join(dir, 'adg-settings.json'), JSON.stringify({ harnessIdentityPresets: ['adg-ptc'], harnessIdentitySectionExempt: ['harness:identity'] }));
+    const ctx = makeCtx();
+    apply(ctx);
+    const { agent, pushes } = makeAgent({ preset: 'adg-ptc' });
+    ctx._emit({ agent });
+    assert.deepEqual(pushes.map((s) => s.name), ['harness:source', 'app:web-surface']);
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

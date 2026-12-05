@@ -27,7 +27,7 @@
 // 控件）。一个手改过的设置文件、或一个越界的 POST，都不会把值带进系统。
 
 /** 支持的控件 / 校验类别。 */
-export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList']);
+export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList']);
 
 /** 技能目录名的合法语法（与 subplugins/skill-inject/lib/section.mjs 的 SKILL_NAME 同一条正则；防路径穿越）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -38,6 +38,13 @@ const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * 不许空白、不许斜杠、不许点开头（防的是把设置文件里的值当路径用）。
  */
 const PRESET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+/**
+ * 系统提示词段名（section name）的合法语法（与 subplugins/harness-identity/lib/section.mjs 的
+ * SEGMENT_NAME 同一条正则）：小写字母/数字分段，段间用 `.` / `:` / `-` 连接，如
+ * `harness:identity` / `app:web-surface`。挡住空白、斜杠、路径形状（防把值当路径用）。
+ */
+const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
 
 /**
  * 字段登记表。数组顺序 = 页面顺序；`group` 相同的一组进同一张卡片。
@@ -171,6 +178,17 @@ export const FIELDS = Object.freeze([
     labelKey: 'field.harnessIdentityPresets.label',
     hintKey: 'field.harnessIdentityPresets.hint',
   }),
+  Object.freeze({
+    key: 'harnessIdentitySectionExempt',
+    kind: 'sectionList',
+    group: 'harnessIdentity',
+    default: Object.freeze([]),
+    maxLength: 100,
+    maxItems: 20,
+    consumer: 'adg-harness-identity',
+    labelKey: 'field.harnessIdentitySectionExempt.label',
+    hintKey: 'field.harnessIdentitySectionExempt.hint',
+  }),
 ]);
 
 /** 内置默认值（I2：每一条都必须能通过 `validValue`）。 */
@@ -195,6 +213,9 @@ export function refuseMessage(field) {
   }
   if (field.kind === 'presetList') {
     return `${field.key} must be a list of at most ${field.maxItems} unique agent preset ids, each at most ${field.maxLength} characters`;
+  }
+  if (field.kind === 'sectionList') {
+    return `${field.key} must be a list of at most ${field.maxItems} unique section names (lowercase letters, digits and . : -), each at most ${field.maxLength} characters`;
   }
   if (field.kind === 'integer') {
     return `${field.key} must be an integer between ${field.min} and ${field.max}`;
@@ -270,6 +291,22 @@ export function validValue(field, raw) {
     }
     return out;
   }
+  if (field.kind === 'sectionList') {
+    // 有序段名数组（存「不过滤」的段）：可空、每项合法段名、不许重复、不超条目上限。
+    if (!Array.isArray(raw)) return undefined;
+    if (raw.length > field.maxItems) return undefined;
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') return undefined;
+      if (item.length === 0 || item.length > field.maxLength) return undefined;
+      if (!SEGMENT_NAME.test(item)) return undefined;
+      if (seen.has(item)) return undefined;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
+  }
   if (field.kind === 'integer') {
     const value = integerValue(raw);
     if (value === undefined) return undefined;
@@ -320,6 +357,22 @@ export function sanitizeSkillList(field, raw) {
   return out;
 }
 
+export function sanitizeSectionList(field, raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    if (item.length === 0 || item.length > field.maxLength) continue;
+    if (!SEGMENT_NAME.test(item)) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= field.maxItems) break;
+  }
+  return out;
+}
+
 /**
  * 一份（可能被手改过的）设置：只留认得的键、只留合法的值。`skillList` 读侧逐项容错（见 sanitizeSkillList）。
  *
@@ -345,6 +398,7 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
     const accepted =
       field.kind === 'skillList' ? sanitizeSkillList(field, value)
       : field.kind === 'presetList' ? sanitizePresetList(field, value)
+      : field.kind === 'sectionList' ? sanitizeSectionList(field, value)
       : validValue(field, value);
     if (accepted === undefined) {
       dropped.push(key);
@@ -353,7 +407,7 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       );
       continue;
     }
-    if ((field.kind === 'skillList' || field.kind === 'presetList') && Array.isArray(value) && accepted.length < value.length) {
+    if ((field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') && Array.isArray(value) && accepted.length < value.length) {
       logger?.warn?.(
         `adg-settings: trimming ${key} in ${where} to ${accepted.length}/${value.length} valid unique entries`,
       );
@@ -395,13 +449,16 @@ export function buildEffective({ stored = {}, configured = {}, defaults = DEFAUL
  * @param {string[]} [skillNames] 当前可用技能名（缺省空数组）
  * @param {{value: string, label: string}[]} [presetOptions] 当前可选的 preset（缺省空数组）
  */
-export function describeFields(skillNames = [], presetOptions = []) {
+export function describeFields(skillNames = [], presetOptions = [], sectionOptions = []) {
   return FIELDS.map((field) => {
     if (field.kind === 'skill' || field.kind === 'skillList') {
       return { ...field, options: skillNames.map((value) => ({ value, label: value })) };
     }
     if (field.kind === 'presetList') {
       return { ...field, options: presetOptions.map((option) => ({ ...option })) };
+    }
+    if (field.kind === 'sectionList') {
+      return { ...field, options: sectionOptions.map((option) => ({ ...option })) };
     }
     return { ...field };
   });

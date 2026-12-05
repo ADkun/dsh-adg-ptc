@@ -433,7 +433,7 @@ if ($SkipPackages) {
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。目录结构是 index.js + client.js +
   # lib/schema.mjs（有子目录，所以要先建出 lib\）。
   New-Item -ItemType Directory -Force -Path (Join-Path $settingsDest 'lib') | Out-Null
-  $settingsFiles = @('index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'lib\presets.mjs', 'cordis.patch.yml',
+  $settingsFiles = @('index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'lib\presets.mjs', 'lib\sections.mjs', 'cordis.patch.yml',
     'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $settingsCopied = 0
   $settingsMissing = @()

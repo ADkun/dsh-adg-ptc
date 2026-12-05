@@ -25,6 +25,7 @@ import {
 } from './lib/schema.mjs';
 import { listSkillNames } from './lib/skills.mjs';
 import { listPresetOptions } from './lib/presets.mjs';
+import { collectSectionOptions } from './lib/sections.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-settings';
@@ -195,7 +196,7 @@ export function apply(ctx, config = {}) {
       defaults: { ...DEFAULTS },
       unknown,
       dropped,
-      fields: describeFields(listSkillNames(), await listPresetOptions(ctx)),
+      fields: describeFields(listSkillNames(), await listPresetOptions(ctx), await collectSectionOptions(ctx)),
       file,
     };
   };

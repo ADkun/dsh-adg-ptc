@@ -24,3 +24,4 @@
         skillInjectTextSubagent: false
         runCodeTimeoutSeconds: 300
         harnessIdentityPresets: [adg-ptc]
+        harnessIdentitySectionExempt: []

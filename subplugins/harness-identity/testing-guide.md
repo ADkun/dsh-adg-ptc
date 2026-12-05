@@ -11,7 +11,7 @@ last_reviewed: 2026-11-15
 
 ## 用例总表
 
-用例 ID 前缀含义：**G** = 判定（`shouldInjectFor`）· **S** = 覆盖常量（三段 section 的 name / order / 空文本）· **W** = 假 ctx 接线（`apply` 行为）· **C** = 文件契约 / 防漂移 · **M** = 真实挂载（手工，未自动化）。全部 `node --test test` 现为 24 条（G1–G5 / S1–S4 / W0–W9 / C1–C5），全绿；M 系列见「覆盖边界」。
+用例 ID 前缀含义：**G** = 判定（`shouldInjectFor`）· **P** = 名单清洗（`sanitizePresets` / `sanitizeSegmentExempt` / `isSegmentName`）· **S** = 覆盖常量（三段 section 的 name / order / 空文本 / 豁免过滤 / complete 保护）· **U** = 设置文件读取（`readSectionExempt` 的三层回落）· **W** = 假 ctx 接线（`apply` 行为）· **C** = 文件契约 / 防漂移 · **M** = 真实挂载（手工，未自动化）。全部 `node --test test` 现为 41 条（G1–G5 / P1–P9 / S1–S6 / U1 / W0–W10 / C1–C5），全绿；M 系列见「覆盖边界」。
 
 | ID | 测什么 | 怎么测 | 对应不变量 | 类型 |
 |---|---|---|---|---|
@@ -24,6 +24,8 @@ last_reviewed: 2026-11-15
 | S2 | 三段 name 逐字正确、`DEFAULT_PRESETS` 深等于 `['adg-ptc']` | 断言 `SECTION_TARGETS.map(t=>t.name)` 与 `DEFAULT_PRESETS` | I1 / I3 | [机检] |
 | S3 | 三段 order 与平台对齐且均为有限数 | `deepEqual(SECTION_TARGETS, 期望)` + `Number.isFinite` | I3 | [机检] |
 | S4 | `SHADOW_TEXT` 及每段 `text` 均为空串（覆盖不留输出、不留空行） | `=== ''` 逐段 | I2 | [机检] |
+| S5 | `shadowSections(exempt)` 跳过豁免名单里的段、其余照旧 | `shadowSections(['harness:source'])` 只剩两段且不含该名 | I12 | [机检] |
+| S6 | `COMPLETE_PROTECTED` 里的段永不被遮蔽（即使同时写进豁免外的一切名单） | 名单含某段时 `shadowSections()` 不含该段；`COMPLETE_PROTECTED` 为空时三段全在 | I12 | [机检] |
 | W0 | 恰好注册一个 `agent/created` 监听器，effect 标签在位 | `ctx._labels === ['adg-harness-identity.section()']`、`_listeners.length === 1` | I8 | [机检] |
 | W1 | adg-ptc agent 在它自己的 scope 注册三段覆盖 section | 假 agent 的 `pushes` 收到三条 `{name,order,text:''}` | I5 | [机检] |
 | W2 | 非 adg-ptc agent 一个 section 都不注册 | 假 agent `pushes.length === 0` | I6 | [机检] |
@@ -34,6 +36,8 @@ last_reviewed: 2026-11-15
 | W7 | section() 抛错时不外抛（单 agent 失败不拖垮其它 agent） | 注入抛错型 `systemPrompt.section` ⇒ `doesNotThrow` | I7 | [机检] |
 | W8 | disposer 移除监听器 | `ctx._dispose()` 后 `_listeners.length === 0` | I8 | [机检] |
 | W9 | agentPresets 服务缺失时按 header 判定仍工作 | `agentPresets=undefined`，header=adg-ptc ⇒ 注册三条 | I4 / I5 | [机检] |
+| W10 | 设置文件里的段豁免名单真的减少注册条数 | 临时 profile 写 `harnessIdentitySectionExempt:['harness:source']`，header=adg-ptc ⇒ `pushes.length === 2` 且不含该段 | I5 / I12 | [机检] |
+| U1 | `readSectionExempt` 三层回落：缺键 / 坏 JSON / 非数组 ⇒ `[]`，数组逐项宽容清洗 | 临时目录写三种坏文件 + 一种混合数组，断言结果 | I3 / I12 | [机检] |
 | C1 | `export const name` === `cordis.patch.yml` 的 insert id === `adg-harness-identity` | 读 yml 正则取 id 后相等 | I11 | [机检] |
 | C2 | `inject` 恰好 `['systemPrompt']` | `deepEqual(inject, ['systemPrompt'])` | I8 | [机检] |
 | C3 | `package.json` 的 name / main / dsh.bundle.patch / engines 与实现一致 | 读 pkg 断言四字段 | I11 | [机检] |
@@ -41,6 +45,7 @@ last_reviewed: 2026-11-15
 | C5 | 源码里出现三个 section 名与各自 order（常量单点钉住） | 两文件拼接后 `match` 六正则 | I1 / I3 | [机检] |
 | M1 | 新 Adg 调度者会话的系统提示词既无 `You are an AI agent…` 一行，也无 checkout 段与 Web GUI 段 | 重启 dsh → 新建「Adg PTC 模式」对话 → 读系统提示词，肉眼确认三段都不在、且无多余空行 | I1 / I2 / I10 | [人] |
 | M2 | 子代理的系统提示词里那三段同样消失 | 同一会话里派一个子代理，读它自己的系统提示词 | I5 / I6 / I10 | [人] |
+| M3 | 设置页把某段勾成「不过滤」后，仅新建会话保留该段 | 设置页保存 ⇒ 新建「Adg PTC 模式」会话 ⇒ 该段在、另两段不在；旧会话不变（section 只在 agent/created 注册一次） | I12 | [人] |
 
 ## 沙箱注意
 
@@ -58,6 +63,7 @@ last_reviewed: 2026-11-15
 - **判定口径**（G1–G5）：与 `subplugins/skill-inject/lib/section.mjs` 的 `shouldInjectFor` 同口径（composed 优先、fail-closed）；改一处要同步改另一处。
 - **常量单点**（I3 / C5）：三段 name/order 与目标 preset 只在 `lib/section.mjs` 定义；`index.mjs` 只引用不重抄。
 - **覆盖 section 必须是空文本**（S1 / S4）：若有人把 `SHADOW_TEXT` 改成非空，S4 立刻红 —— 那意味着本插件从"删除"变成了"替换"。
+- **段豁免与 complete 保护**（P8 / P9 / S5 / S6 / U1 / W10）：豁免名单只能**减少**被遮蔽的段（fail-open）；`COMPLETE_PROTECTED` 当前为空、是未来防御名单 —— 一旦平台/内置插件新增 `complete:true` 的段，必须先把它登记进 `lib/section.mjs` 的 `COMPLETE_PROTECTED` 再上线。遮蔽 complete 段会让 scoped 同名整条替换把那条 section 连同 complete 标志一并丢掉，系统提示词回落成其余所有非空段（**不是**空串；空串只在 complete 段自身 `text` 本为空时出现），故仍须静态登记、绝不遮蔽。
 - **（未观测）稳定副本↔profile 对齐**：`install.ps1` 在部署后逐文件比对稳定副本与 `node_modules` 副本；单测管不到这一步，改文件清单（`$harnessFiles`）时要同步本模块的 `package.json` 的 `files`。
 
 ## 覆盖边界（不许越界宣称）
@@ -67,3 +73,5 @@ last_reviewed: 2026-11-15
 - **只删固定段正文，不删同名 runtime-context 值行**：`dsh-harness-dev-context` 的 `Current … checkout` / `Current … Web GUI URL` 两行是 `systemPrompt.context()`，本插件不覆盖（[design.md](design.md) 3.4）。M1 只判 system prompt 里那三段不在，不判 runtime context 值行。
 - **安装三格只证明"包在位 + 被选中"**：`install.ps1` 第 4c-17 步的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）不证明运行期真的注册了覆盖 section —— 那要重启后由 M1 观测。
 - **系统提示词不是机制闸门**：删掉这几段只是"少几句平台默认话术"，它们**不是**权限 / 沙箱 / 工具能力的边界。不要把"没有这些话"当成任何安全或行为保证。
+- **complete 无法运行时判定**：平台 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，本模块与设置页都判不出某段是否 complete，只能靠静态名单 + 页面警告；拿不准的段请保持过滤或先查平台源码。
+- **豁免只对新会话生效**：`agent/created` 只触发一次，改设置不会改动已在跑的会话（M3 的第二半就是量这个）。

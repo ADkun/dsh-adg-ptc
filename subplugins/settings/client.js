@@ -73,6 +73,23 @@ window.__ModuleLoader__.load({
         'field.harnessIdentityPresets.label': '对哪些预设生效',
         'field.harnessIdentityPresets.hint':
           '只对勾选的这些预设会话去掉系统提示词开头那三段平台固定话术（You are an AI agent… 一行、checkout 段、Web GUI 段）；出厂只勾 adg-ptc，全部取消＝哪个预设都不动。这个插件在每个会话创建那一刻判定一次，所以保存后新建的会话按新名单走，已经在跑的旧会话不受影响、也不补摘。',
+        'field.harnessIdentitySectionExempt.label': '段过滤管理',
+        'field.harnessIdentitySectionExempt.hint':
+          '逐段决定「哪几段保留」：默认全部过滤（＝现状），勾选某段的「不过滤」即豁免它（fail-open，不遮蔽）。下面每段的原文预览来自当前全局段；受保护段（complete）永不被过滤。改动只对新建会话生效，已在跑的旧会话不受影响。',
+        sectionFilterWarn: 'complete 段受静态名单保护、永不被过滤；平台 assemble() 会丢弃 complete 标志，本页无法在运行时判定某段是否 complete，故对其余段请谨慎。',
+        sectionFilterProtected: '受保护·不可过滤',
+        sectionFilterExempt: '豁免·不过滤',
+        sectionFilterFiltered: '过滤中',
+        sectionFilterKeep: '不过滤',
+        sectionFilterPreview: '原文预览',
+        sectionFilterNoPreview: '（未能读取原文；以会话内实际提示词为准）',
+        sectionFilterEmpty: '（没有可管理的固定段）',
+        sectionFilterAllFiltered: '（全部过滤）',
+        sectionFilterDescIdentity: '系统提示词开头那行「You are an AI agent…」',
+        sectionFilterDescSource: 'checkout / 实现目录 说明段',
+        sectionFilterDescWebSurface: 'Web GUI 说明段',
+        errSectionList: '「{label}」最多 {max} 个段，每项最多 {maxLength} 个字符，且不能重复',
+        errSectionName: '「{label}」里的段名「{item}」不合法：只能用小写字母、数字，段间用 . : - 连接',
         save: '保存',
         saving: '保存中…',
         saved: '已保存，立即生效（通知在下一次 notify_user、框架在下一次请求）',
@@ -162,6 +179,23 @@ window.__ModuleLoader__.load({
         'field.harnessIdentityPresets.label': 'Applies to which presets',
         'field.harnessIdentityPresets.hint':
           'Only conversations of the checked presets lose the three fixed lines the platform puts at the top of the system prompt (the “You are an AI agent…” line, the checkout section, the Web GUI section); ships with adg-ptc checked, uncheck everything = leave every preset alone. The plugin decides once when a conversation is created, so after saving, new conversations follow the new list while ones already running are left as they are.',
+        'field.harnessIdentitySectionExempt.label': 'Per-section filtering',
+        'field.harnessIdentitySectionExempt.hint':
+          'Decide section by section which of the fixed sections to keep: all are filtered by default (= current behaviour); ticking “Keep” exempts one (fail-open, not shadowed). The preview below is the current global text; protected (complete) sections are never filtered. Changes apply to new conversations only.',
+        sectionFilterWarn: 'Protected (complete) sections are never filtered. Because the platform’s assemble() drops the complete flag, this page cannot tell at runtime whether a section is complete — so be careful with the others.',
+        sectionFilterProtected: 'Protected · cannot be filtered',
+        sectionFilterExempt: 'Exempt · kept',
+        sectionFilterFiltered: 'Filtered',
+        sectionFilterKeep: 'Keep',
+        sectionFilterPreview: 'Original text',
+        sectionFilterNoPreview: '(original text unavailable here; see the live prompt)',
+        sectionFilterEmpty: '(no fixed sections to manage)',
+        sectionFilterAllFiltered: '(all filtered)',
+        sectionFilterDescIdentity: 'The opening “You are an AI agent…” line',
+        sectionFilterDescSource: 'The checkout / implementation-checkout paragraph',
+        sectionFilterDescWebSurface: 'The Web GUI paragraph',
+        errSectionList: '“{label}” allows at most {max} sections, each up to {maxLength} characters, with no duplicates',
+        errSectionName: '“{label}” has an invalid section name “{item}”: use lowercase letters and digits, joined by . : -',
         save: 'Save',
         saving: 'Saving…',
         saved: 'Saved; live immediately (notifications on the next notify_user, the framework on the next request)',
@@ -275,9 +309,12 @@ window.__ModuleLoader__.load({
     /** 生效值 → 控件里的草稿：布尔是布尔，技能/预设列表是数组拷贝，其余（含 enum）一律先当字符串。 */
     function draftValue(field, value) {
       if (field.kind === 'boolean') return value === true;
-      if (field.kind === 'skillList' || field.kind === 'presetList') return Array.isArray(value) ? value.slice() : [];
+      if (field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') return Array.isArray(value) ? value.slice() : [];
       return value === undefined || value === null ? '' : String(value);
     }
+
+    /** 段名合法语法（与宿主 lib/schema.mjs 的 SEGMENT_NAME 同一条；宿主仍权威校验，这里只为就地报错）。 */
+    const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
 
     /**
      * 本地校验：界来自宿主回报的 `fields[]`（这里不写第二份界）。
@@ -285,6 +322,23 @@ window.__ModuleLoader__.load({
      */
     function checkField(t, field, draft) {
       if (field.kind === 'boolean') return '';
+      if (field.kind === 'sectionList') {
+        // 段名数组：条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义数值界）。
+        const list = Array.isArray(draft) ? draft : null;
+        const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
+        const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
+        const badShape =
+          list === null ||
+          list.length > maxItems ||
+          list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
+          new Set(list).size !== list.length;
+        if (badShape) return fill(t('errSectionList'), { label: t(field.labelKey), max: maxItems, maxLength });
+        // 段名语法就地校验（与宿主 schema.mjs 的 SEGMENT_NAME 同规则：小写字母/数字，段间用 . : - 连接）；
+        // 非法字符 / 大写 / 空白在这里直接报错，省一次往返。宿主侧校验仍保留、仍是权威。
+        const illegal = list.find(item => !SEGMENT_NAME.test(item));
+        if (illegal !== undefined) return fill(t('errSectionName'), { label: t(field.labelKey), item: illegal });
+        return '';
+      }
       if (field.kind === 'skillList' || field.kind === 'presetList') {
         // 列表就是数组；条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义界）。
         // presetList 与 skillList 的界同形、只是报错文案不同（列表里装的是 preset id）。
@@ -327,7 +381,7 @@ window.__ModuleLoader__.load({
       const body = {};
       for (const field of fields) {
         if (field.kind === 'boolean') body[field.key] = draft[field.key] === true;
-        else if (field.kind === 'skillList' || field.kind === 'presetList') {
+        else if (field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') {
           body[field.key] = Array.isArray(draft[field.key]) ? draft[field.key].slice() : [];
         }
         else if (field.kind === 'integer') body[field.key] = Number(draft[field.key]);
@@ -340,6 +394,10 @@ window.__ModuleLoader__.load({
     /** 「当前生效」里的一个值：开关说开/关，enum 说选项文案，别的原样。 */
     function displayValue(t, field, value) {
       if (field.kind === 'boolean') return value === true ? t('on') : t('off');
+      if (field.kind === 'sectionList') {
+        const list = Array.isArray(value) ? value : [];
+        return list.length === 0 ? t('sectionFilterAllFiltered') : list.join(', ');
+      }
       if (field.kind === 'skillList' || field.kind === 'presetList') {
         const list = Array.isArray(value) ? value : [];
         const emptyKey = field.kind === 'presetList' ? 'presetEmpty' : 'skillEmpty';
@@ -419,6 +477,67 @@ window.__ModuleLoader__.load({
             h('option', { value: '' }, t(keys.pick)),
             available.map(option => h('option', { key: option.value, value: option.value }, option.label))),
           h('button', { className: 'as_btn', type: 'button', disabled: locked || pick === '', onClick: add }, t(keys.add))),
+        error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
+        h('span', { className: 'as_hint' }, t(field.hintKey)));
+    }
+
+    /** 已知三段的短描述（候选恒为这三段；将来新增段没有描述时只显示原文预览）。 */
+    const SECTION_DESC = {
+      'harness:identity': 'sectionFilterDescIdentity',
+      'harness:source': 'sectionFilterDescSource',
+      'app:web-surface': 'sectionFilterDescWebSurface',
+    };
+
+    /**
+     * 段过滤控件（`sectionList`）：逐段列出会被过滤的固定段 —— 段名 + 原文预览 + 当前状态，
+     * 每段一个「不过滤」复选框（勾上＝加入豁免名单；默认全部过滤＝保持现状）。
+     * 受保护段（complete）显示「受保护·不可过滤」且复选框禁用。候选与预览来自宿主回报的
+     * field.options（宿主 GET 时用 systemPrompt.assemble() 现枚举 global 段得到）。
+     * 值 = 豁免段名数组（不在数组里的段＝过滤）。
+     */
+    function SectionFilterControl({ t, field, value, locked, error, onChange }) {
+      const exempt = Array.isArray(value) ? value : [];
+      const options = Array.isArray(field.options) ? field.options : [];
+      const toggle = (name, keep) => {
+        const set = new Set(exempt);
+        if (keep) set.add(name);
+        else set.delete(name);
+        onChange(Array.from(set));
+      };
+      return h('div', { className: 'as_field' },
+        h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
+        h('span', { className: 'as_hint' }, t('sectionFilterWarn')),
+        options.length === 0
+          ? h('span', { className: 'as_hint' }, t('sectionFilterEmpty'))
+          : h('div', { className: 'as_skillList' },
+              options.map(option => {
+                const name = option.value;
+                const isProtected = option.protected === true;
+                const isExempt = exempt.includes(name);
+                const status = isProtected
+                  ? t('sectionFilterProtected')
+                  : isExempt ? t('sectionFilterExempt') : t('sectionFilterFiltered');
+                const descKey = SECTION_DESC[name];
+                const preview = typeof option.preview === 'string' && option.preview !== ''
+                  ? option.preview
+                  : t('sectionFilterNoPreview');
+                return h('div', { className: 'as_skillItem', key: name, style: { flexDirection: 'column', alignItems: 'stretch', gap: '4px' } },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+                    h('label', { className: 'as_switch', title: t('sectionFilterKeep') },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: isProtected ? true : isExempt,
+                        disabled: locked || isProtected,
+                        'aria-label': name + ' — ' + t('sectionFilterKeep'),
+                        onChange: event => toggle(name, event.target.checked),
+                      }),
+                      h('span', { className: 'as_track', 'aria-hidden': 'true' }, h('span', { className: 'as_knob' }))),
+                    h('span', { className: 'as_skillName' }, h('code', null, name)),
+                    h('span', { className: 'as_note' }, status)),
+                  descKey ? h('span', { className: 'as_hint' }, t(descKey)) : null,
+                  h('span', { className: 'as_note', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: '.85' } },
+                    t('sectionFilterPreview') + t('sep') + preview));
+              })),
         error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
         h('span', { className: 'as_hint' }, t(field.hintKey)));
     }
@@ -594,6 +713,17 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'as_optLabel' }, t(field.labelKey)),
                 h('span', { className: 'as_hint' }, t(field.hintKey)),
                 error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
+          }
+          if (field.kind === 'sectionList') {
+            return h(SectionFilterControl, {
+              key: field.key,
+              t,
+              field,
+              value: draft[field.key],
+              locked,
+              error,
+              onChange: next => patch(field.key, next),
+            });
           }
           if (field.kind === 'skillList' || field.kind === 'presetList') {
             return h(OrderedListControl, {

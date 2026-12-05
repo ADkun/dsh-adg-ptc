@@ -22,6 +22,7 @@ import {
   fieldFor,
   normalizeSettings,
   refuseMessage,
+  sanitizeSectionList,
   sanitizeSkillList,
   validValue,
 } from '../lib/schema.mjs';
@@ -53,6 +54,22 @@ import {
   STORE_NAME as TTM_STORE_NAME,
   USER_DEFAULTS as TTM_DEFAULTS,
 } from '../../tool-timeout-mgm/lib/user-settings.mjs';
+import {
+  SECTION_CATALOG,
+  COMPLETE_PROTECTED as CATALOG_COMPLETE_PROTECTED,
+  collectSectionOptions,
+} from '../lib/sections.mjs';
+import {
+  SECTION_TARGETS as HI_SECTION_TARGETS,
+  COMPLETE_PROTECTED as HI_COMPLETE_PROTECTED,
+  MAX_SEGMENT_EXEMPT as HI_MAX_SEGMENT_EXEMPT,
+  MAX_SEGMENT_NAME_LENGTH as HI_MAX_SEGMENT_NAME_LENGTH,
+} from '../../harness-identity/lib/section.mjs';
+import {
+  SECTION_EXEMPT_KEY,
+  SECTION_LIMITS,
+  readSectionExempt,
+} from '../../harness-identity/lib/user-settings.mjs';
 
 /** 客户端 half 写死在 client.js 里的那两条常量（这里钉住契约）。 */
 const ROUTE_PREFIX = '/api/adg-settings';
@@ -168,10 +185,10 @@ function request(route, method, body, headers = {}, path_ = '/settings') {
 // ── 框架不变量 ────────────────────────────────────────────────────────────────
 
 test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、界与 kind 配套', () => {
-  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList']);
+  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那十一项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去固定段白名单一项），
+  // 键集合就是那十二项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免名单），
   // 顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏 → 去除固定段栏）。
   assert.deepEqual(keys, [
     'skillInjectPresets',
@@ -185,6 +202,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'notifyPersist',
     'runCodeTimeoutSeconds',
     'harnessIdentityPresets',
+    'harnessIdentitySectionExempt',
   ]);
   for (const field of FIELDS) {
     assert.ok(KINDS.includes(field.kind), `${field.key}: kind 必须是 ${KINDS.join('/')}`);
@@ -237,6 +255,16 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
         assert.match(preset, /^[A-Za-z0-9][A-Za-z0-9._:-]*$/, `${field.key}: default 每项要是合法 preset id`);
       }
     }
+    if (field.kind === 'sectionList') {
+      // 'sectionList' 与 presetList 同形的界，项是系统提示词段名（候选由宿主枚举 global 段）。
+      assert.ok(Number.isInteger(field.maxLength) && field.maxLength > 0, `${field.key}: 要给出 maxLength`);
+      assert.ok(Number.isInteger(field.maxItems) && field.maxItems > 0, `${field.key}: 要给出 maxItems`);
+      assert.ok(Array.isArray(field.default) && Object.isFrozen(field.default), `${field.key}: default 要是冻结数组`);
+      assert.ok(field.default.length <= field.maxItems, `${field.key}: default 条目数不该超上限`);
+      for (const segment of field.default) {
+        assert.match(segment, /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/, `${field.key}: default 每项要是合法段名`);
+      }
+    }
   }
 });
 
@@ -255,7 +283,7 @@ test('I3: describeFields() 只有数据（客户端拿到的是 JSON 化的登�
   const flag = fields.find((field) => field.key === 'notifySound');
   assert.deepEqual(flag, { ...fieldFor('notifySound') });
   for (const field of fields) {
-    if (field.kind !== 'skill' && field.kind !== 'skillList' && field.kind !== 'presetList') {
+    if (field.kind !== 'skill' && field.kind !== 'skillList' && field.kind !== 'presetList' && field.kind !== 'sectionList') {
       assert.equal('options' in field, false, `${field.key}: 非候选型字段不该带 options`);
     }
   }
@@ -402,6 +430,8 @@ test('refuseMessage: 六种 kind 各一句可读的拒绝理由，且都点名�
   assert.equal(refuseMessage(choice), 'mode must be one of: alpha, beta');
   assert.equal(refuseMessage(skill), 'skill must be a skill name (lowercase letters, digits and single hyphens), at most 100 characters');
   assert.equal(refuseMessage(list), `skillInjectSkills must be a list of at most ${list.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${list.maxLength} characters`);
+  const sections = fieldFor('harnessIdentitySectionExempt');
+  assert.equal(refuseMessage(sections), 'harnessIdentitySectionExempt must be a list of at most ' + sections.maxItems + ' unique section names (lowercase letters, digits and . : -), each at most ' + sections.maxLength + ' characters');
 });
 
 test('normalizeSettings: skillList 读侧逐项容错——保留好项、丢坏项、非数组才 dropped', () => {
@@ -693,7 +723,7 @@ test('漂移: 没保存过设置文件时 notify 落到出厂默认，请求形�
 test('GET /settings: 没保存过时三层里的第三层生效，并给出登记表与落点', () => {
   withTempDir((dir) => {
     const { route } = harness();
-    return request(route, 'GET').then(({ status, json, headers }) => {
+    return request(route, 'GET').then(async ({ status, json, headers }) => {
       assert.equal(status, 200);
       assert.equal(headers['content-type'], 'application/json; charset=utf-8');
       assert.equal(headers['cache-control'], 'no-store');
@@ -702,7 +732,7 @@ test('GET /settings: 没保存过时三层里的第三层生效，并给出登�
       assert.deepEqual(json.stored, {});
       assert.deepEqual(json.unknown, []);
       assert.deepEqual(json.dropped, []);
-      assert.deepEqual(json.fields, describeFields());
+      assert.deepEqual(json.fields, describeFields(listSkillNames(), [], await collectSectionOptions()));
       assert.equal(json.file, path.join(dir, STORE_NAME));
     });
   });
@@ -978,4 +1008,125 @@ test('请求体有上限：超过 64KB 直接掐掉，答 400 且不写盘', () 
       assert.equal(fs.existsSync(path.join(dir, STORE_NAME)), false);
     });
   });
+});
+
+test('validValue: sectionList 收「有序、可空、不重复、合法段名」的数组，返回新数组', () => {
+  const field = fieldFor('harnessIdentitySectionExempt');
+  assert.equal(field.kind, 'sectionList');
+  assert.deepEqual(validValue(field, []), []);
+  assert.deepEqual(validValue(field, ['harness:identity']), ['harness:identity']);
+  assert.deepEqual(validValue(field, ['app:web-surface', 'harness:identity']), ['app:web-surface', 'harness:identity'], '保留顺序');
+  const bad = [
+    'harness:identity',
+    ['harness:identity', 'harness:identity'],
+    ['Harness:identity'],
+    ['a/b'],
+    ['a b'],
+    [''],
+    [1],
+    ['x'.repeat(field.maxLength + 1)],
+    Array.from({ length: field.maxItems + 1 }, (_, i) => 's:' + i),
+    null, undefined, {}, 5,
+  ];
+  for (const value of bad) assert.equal(validValue(field, value), undefined, JSON.stringify(value));
+});
+
+test('sanitizeSectionList: 读侧逐项丢坏项、保序去重、超 maxItems 截断', () => {
+  const field = fieldFor('harnessIdentitySectionExempt');
+  assert.deepEqual(sanitizeSectionList(field, ['harness:identity', 'a/b', 'harness:identity', 'Bad', 'app:web-surface']), ['harness:identity', 'app:web-surface']);
+  assert.deepEqual(sanitizeSectionList(field, ['Elegant']), []);
+  assert.deepEqual(sanitizeSectionList(field, []), []);
+  assert.equal(sanitizeSectionList(field, 'x'), undefined);
+  const many = Array.from({ length: field.maxItems + 5 }, (_, i) => 's:' + i);
+  assert.equal(sanitizeSectionList(field, many).length, field.maxItems);
+});
+
+test('I3: describeFields(..., sectionOptions) 给 kind=sectionList 附 options（拷贝）', () => {
+  const sectionOptions = [
+    { value: 'harness:identity', label: 'harness:identity', order: -1000, present: true, protected: false, preview: 'You are an AI agent' },
+    { value: 'app:web-surface', label: 'app:web-surface', order: 10100, present: true, protected: false, preview: 'Web GUI' },
+  ];
+  const list = describeFields([], [], sectionOptions).find((f) => f.kind === 'sectionList');
+  assert.deepEqual(list.options, sectionOptions);
+  assert.notEqual(list.options, sectionOptions);
+  assert.notEqual(list.options[0], sectionOptions[0]);
+  assert.deepEqual(JSON.parse(JSON.stringify(list)), list);
+});
+
+test('漂移: 段豁免 sectionList 的键/默认/界与 adg-harness-identity 一致', () => {
+  const field = fieldFor('harnessIdentitySectionExempt');
+  assert.equal(field.kind, 'sectionList');
+  assert.equal(SECTION_EXEMPT_KEY, field.key);
+  assert.deepEqual(field.default, [...SECTION_LIMITS.default]);
+  assert.deepEqual(field.default, []);
+  assert.equal(field.maxLength, SECTION_LIMITS.maxLength);
+  assert.equal(field.maxItems, SECTION_LIMITS.maxItems);
+  assert.equal(field.maxLength, HI_MAX_SEGMENT_NAME_LENGTH);
+  assert.equal(field.maxItems, HI_MAX_SEGMENT_EXEMPT);
+  for (const segment of ['harness:identity', 'app:web-surface', 'a.b:c-d']) {
+    assert.notEqual(validValue(field, [segment]), undefined, segment);
+  }
+  for (const segment of ['-bad', 'a/b', 'a b', '']) {
+    assert.equal(validValue(field, [segment]), undefined, JSON.stringify(segment));
+  }
+  withTempDir((dir) => {
+    const file = path.join(dir, STORE_NAME);
+    assert.deepEqual(readSectionExempt(file), []);
+    fs.writeFileSync(file, 'not json');
+    assert.deepEqual(readSectionExempt(file), []);
+    fs.writeFileSync(file, JSON.stringify({ [SECTION_EXEMPT_KEY]: 'harness:identity' }));
+    assert.deepEqual(readSectionExempt(file), []);
+    fs.writeFileSync(file, JSON.stringify({ [SECTION_EXEMPT_KEY]: ['harness:identity', 'a/b', 'harness:identity', 'app:web-surface'] }));
+    assert.deepEqual(readSectionExempt(file), ['harness:identity', 'app:web-surface']);
+  });
+});
+
+test('漂移: settings 的段候选目录与 harness-identity 的 SECTION_TARGETS / COMPLETE_PROTECTED 一致', () => {
+  assert.deepEqual(SECTION_CATALOG.map((s) => s.name), HI_SECTION_TARGETS.map((s) => s.name));
+  assert.deepEqual(SECTION_CATALOG.map((s) => s.order), HI_SECTION_TARGETS.map((s) => s.order));
+  assert.deepEqual(SECTION_CATALOG.map((s) => s.complete), HI_SECTION_TARGETS.map((s) => s.complete));
+  assert.deepEqual([...CATALOG_COMPLETE_PROTECTED], [...HI_COMPLETE_PROTECTED]);
+  // 平台标为 complete:true 的段必须在 COMPLETE_PROTECTED 内（settings 侧镜像钉住，与 harness S6 同一条判据）。
+  for (const s of SECTION_CATALOG) {
+    if (s.complete === true) {
+      assert.ok(CATALOG_COMPLETE_PROTECTED.includes(s.name), `complete 段 ${s.name} 必须列入 COMPLETE_PROTECTED`);
+    }
+  }
+  // COMPLETE_PROTECTED 不得登记不存在的段名。
+  for (const n of CATALOG_COMPLETE_PROTECTED) {
+    assert.ok(SECTION_CATALOG.some((s) => s.name === n), `${n} 不在 SECTION_CATALOG 中`);
+  }
+});
+
+test('collectSectionOptions: 无 systemPrompt 服务时退化为静态目录（无预览、present=null）', async () => {
+  const options = await collectSectionOptions(undefined);
+  assert.deepEqual(options.map((o) => o.value), SECTION_CATALOG.map((s) => s.name));
+  for (const option of options) {
+    assert.equal(option.present, null);
+    assert.equal(option.preview, '');
+    assert.equal(option.protected, false);
+  }
+});
+
+test('collectSectionOptions: 有 systemPrompt 服务时用无 scope assemble() 取原文与在册', async () => {
+  const served = [
+    { name: 'harness:identity', text: 'You are an AI agent, powered by DeepSeek Harness.' },
+    { name: 'app:web-surface', text: 'You are interacting with the user through the Web GUI.' },
+    { name: 'deployment:persona-prefix', text: 'persona' },
+  ];
+  const ctx = { get: (service) => (service === 'systemPrompt' ? { assemble: async () => ({ sections: served }) } : undefined) };
+  const options = await collectSectionOptions(ctx);
+  const byName = Object.fromEntries(options.map((o) => [o.value, o]));
+  assert.equal(byName['harness:identity'].present, true);
+  assert.equal(byName['harness:identity'].preview, 'You are an AI agent, powered by DeepSeek Harness.');
+  assert.equal(byName['app:web-surface'].present, true);
+  assert.equal(byName['harness:source'].present, false);
+  assert.equal(byName['harness:source'].preview, '');
+});
+
+test('collectSectionOptions: assemble 抛错时安全退化为静态目录', async () => {
+  const ctx = { get: (service) => (service === 'systemPrompt' ? { assemble: async () => { throw new Error('boom'); } } : undefined) };
+  const options = await collectSectionOptions(ctx);
+  assert.deepEqual(options.map((o) => o.value), SECTION_CATALOG.map((s) => s.name));
+  assert.equal(options[0].present, null);
 });
