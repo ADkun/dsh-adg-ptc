@@ -111,11 +111,19 @@ window.__ModuleLoader__.load({
     const STYLE = [
       '[data-turn-tail]{position:relative!important;flex-direction:column!important;align-items:stretch!important;gap:16px!important}',
       '[data-turn-tail][data-actions-reveal] .atb_star{position:absolute!important;inset-inline-start:0!important;bottom:0!important}',
+      // 原生操作栏让位：星标宽 (28px + δ) + 间隙 8px = 36px + δ
       '[data-turn-tail][data-actions-reveal]:has(.atb_star)>*:last-child{margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))!important}',
-      '.atb_star{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(16px + var(--dsh-content-font-delta,0px));line-height:1;cursor:pointer;transition:color 120ms ease,background-color 120ms ease}',
+      '.atb_star{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(16px + var(--dsh-content-font-delta,0px));line-height:1;cursor:pointer;opacity:0;transition:opacity 120ms ease,color 120ms ease,background-color 120ms ease}',
+      // 默认隐藏；悬停该轮回复区/尾部、悬停或键盘聚焦星标本身、以及已收藏时淡入（收藏态常显，便于看见与取消）
+      '[data-turn-tail]:hover .atb_star,[data-chat-turn]:hover .atb_star,.atb_star:hover,.atb_star:focus-visible,.atb_star[data-on="1"]{opacity:1}',
       '.atb_star:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
       '.atb_star[data-on="1"]{color:' + PINK + '}',
       '.atb_star:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
+      '@media (hover:none){.atb_star{opacity:1}}',
+      // DS Bot 皮肤默认隐藏了 DSH 原生轮次导航（ds-bot/src/client/styles-dsh.js 的 div:has(> nav [class*="_marks"]){display:none!important}），
+      // 并叠加 DSH 自己的 @container (width<=900px) 窄宽兜底；这里仅在宽屏 + DS Bot 皮肤下解禁，并给消息列留右侧 gutter 防 28px 轨道压字。
+      // 只用结构选择器 [class*="_marks"]，不写死构建期哈希类名。
+      '@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] [data-chat-flow]{padding-right:40px!important}}',
       'button[data-index][data-adg-tb="1"]:before{background:' + PINK + ' !important;opacity:1 !important;transform:translateY(-50%) scaleX(1) !important}',
       '[data-chat-turn][data-chat-flow-kind="user"][data-adg-tb="1"]{box-shadow:inset 3px 0 0 0 ' + PINK + '}',
       '@media (prefers-reduced-motion: reduce){.atb_star{transition:none}}',
@@ -176,6 +184,52 @@ window.__ModuleLoader__.load({
       document.head.appendChild(tag);
       return () => {
         tag.remove();
+      };
+    }
+
+    /**
+     * DS Bot 皮肤下解禁 DSH 原生轮次导航后的布局重算：只触发一次 resize，
+     * 让轨道虚拟化按新宽度重新测量并渲染刻度。轨道本身仍是 DSH 原生的
+     * nav / button[data-index]，染色与跳转继续走 railNav / paint / 原生 .click()。
+     */
+    function startBotRail() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      const nudge = () => {
+        if (document.body === null || document.body === undefined) return;
+        if (document.body.dataset === undefined || document.body.dataset.btLayout === undefined) return;
+        if (typeof window.requestAnimationFrame !== 'function') return;
+        window.requestAnimationFrame(() => {
+          try {
+            window.dispatchEvent(new window.Event('resize'));
+          } catch (error) {
+            // 重算失败不影响主流程：轨道只是暂时不显示刻度，滚动/换会话会再触发 paint。
+          }
+        });
+      };
+      nudge();
+      const delayed = setTimeout(nudge, 500);
+      let observer = null;
+      const stopAt = setTimeout(() => {
+        if (observer !== null) {
+          observer.disconnect();
+          observer = null;
+        }
+      }, 5000);
+      if (typeof MutationObserver === 'function' && document.body !== null && document.body !== undefined) {
+        observer = new MutationObserver(() => {
+          if (document.querySelector('[class*="_marks"]') === null) return;
+          nudge();
+          if (observer !== null && document.querySelector('nav button[data-index]') !== null) {
+            observer.disconnect();
+            observer = null;
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+      return () => {
+        clearTimeout(delayed);
+        clearTimeout(stopAt);
+        if (observer !== null) observer.disconnect();
       };
     }
 
@@ -1281,6 +1335,7 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       ctx.effect(() => addStyles(), 'adg-turn-bookmarks: styles');
+      ctx.effect(() => startBotRail(), 'adg-turn-bookmarks: ds-bot rail');
       const t = ctx.locale.bind(NS);
       ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-turn-bookmarks: dictionaries');
 

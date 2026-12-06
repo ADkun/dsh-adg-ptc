@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 33 / pass 33 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 35 / pass 35 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -60,6 +60,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | 自动定位（行为级）：唤醒延迟由纯函数给出，假时钟可钉住 | `nextWakeDelay(1000,1070,'throttled',150)===70`、waiting/scrolled 均为 150，删掉调用会让行为用例红 |
 | performJumpStep（纯步骤）：无轨道时退到正文提问行；过期/错会话不消费 | `row.scrollIntoView({block:'center'})`；错 `sessionId` 不消费、过期消费（这是纯步骤兜底，不是 `consumePendingJump` 的路径） |
 | 星标进操作栏行、交付卡不挤占 | 源码里有 `[data-turn-tail]{…column…position:relative…}`；星标绝对定位被 `[data-actions-reveal]` 门控（无操作栏的 `closing === null` 轮次不浮起），末子项 `margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))` 同样门控；星标尺寸是 `calc(28px + var(--dsh-content-font-delta,0px))`；正则挡住 `flex-direction:row` 与 `flex-flow:…row`（回归根因护栏） |
+| 星标默认隐藏、悬停/聚焦/已收藏才淡入 | 源码里 `.atb_star` 带 `cursor:pointer;opacity:0;transition:opacity 120ms ease,…`；`[data-turn-tail]:hover .atb_star,[data-chat-turn]:hover .atb_star,.atb_star:hover,.atb_star:focus-visible,.atb_star[data-on="1"]{opacity:1}`；`@media (hover:none){.atb_star{opacity:1}}`；正则挡住 `visibility:hidden`（不得把星标移出键盘焦点） |
+| DS Bot 皮肤解禁原生轮次导航 | 源码里 `@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}…>nav{display:block!important}…[data-chat-flow]{padding-right:40px!important}}`；正则挡住 `eGxaPq_`/`pI_x6G_` 哈希；`startBotRail()` 派发一次 `resize` 并随 effect 卸载 |
 
 ## 测试测不到的（必须真机量）
 

@@ -603,3 +603,56 @@ test('星标进操作栏行（且仅在有操作栏时），交付卡不受挤�
     'flex-flow:row 是 row 的变体，同样会把卡片挤成一行',
   );
 });
+
+test('星标默认隐藏、悬停/聚焦/已收藏才淡入（不占位、不破坏键盘可达）', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(
+    source.includes('cursor:pointer;opacity:0;transition:opacity 120ms ease,color 120ms ease,background-color 120ms ease'),
+    true,
+    '星标默认必须 opacity:0（不可见但仍在布局/可聚焦，不产生位移抖动），并带 opacity 过渡',
+  );
+  assert.equal(
+    source.includes('[data-turn-tail]:hover .atb_star,[data-chat-turn]:hover .atb_star,.atb_star:hover,.atb_star:focus-visible,.atb_star[data-on="1"]{opacity:1}'),
+    true,
+    '悬停回复区/尾部、悬停或键盘聚焦星标、以及已收藏(data-on=1)时必须淡入到 opacity:1',
+  );
+  assert.equal(
+    source.includes('@media (hover:none){.atb_star{opacity:1}}'),
+    true,
+    '触摸/无悬停设备必须常显，否则按钮不可见仍可点',
+  );
+  assert.equal(
+    /\bvisibility\s*:\s*hidden/.test(source),
+    false,
+    '不能用 visibility:hidden 隐藏星标——那会把键盘焦点移出，破坏可访问性',
+  );
+});
+
+test('DS Bot 皮肤解禁原生轮次导航（结构选择器、不写死哈希、宽屏限定、让出 gutter）', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(
+    source.includes('@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] [data-chat-flow]{padding-right:40px!important}}'),
+    true,
+    '必须在宽屏且 body[data-bt-layout] 下解禁 DS Bot 隐藏的原生轨道，并给消息列留 40px 右 gutter',
+  );
+  assert.equal(
+    /eGxaPq_|pI_x6G_/.test(source),
+    false,
+    '禁止写死 DSH 构建期哈希类名；只用 [class*="_marks"] 等结构选择器',
+  );
+  assert.equal(
+    source.includes('function startBotRail()'),
+    true,
+    '必须有 startBotRail 负责解禁后的一次性布局重算',
+  );
+  assert.equal(
+    /dispatchEvent\(new window\.Event\('resize'\)\)/.test(source),
+    true,
+    '解禁后要派发一次 resize，让轨道虚拟化重新测量并渲染刻度',
+  );
+  assert.equal(
+    source.includes("ctx.effect(() => startBotRail(), 'adg-turn-bookmarks: ds-bot rail')"),
+    true,
+    'startBotRail 必须随插件 effect 安装/卸载，不留全局观察器',
+  );
+});
