@@ -1,35 +1,25 @@
 #!/usr/bin/env node
-// 生成物自检：钉住 tools/gen-preset-bundle.mjs 的**产物**里，每个注入组的工具名有没有进那段
-// 「本会话的上下文工具」说明，以及 preset realm 那份 compaction-basic 的 `config.auto` 该不该在。
+// 生成物自检：钉住 tools/gen-preset-bundle.mjs 的产物里**不再**出现安装期写死的上下文工具说明，
+// 以及 preset realm 那份 compaction-basic 的 `config.auto` 该不该在。
 //
-// 为什么单独一个脚本：根 AGENTS.md 红线 10（与 preset/AGENTS.md 红线 11 同源）要求那些名字**只能出现在生成物里**，而
-// `tools/check-preset.mjs` 读的是**源文件**（它只会因为"源文件里出现了注入名"报错）—— 于是
-// "生成物没注入 / 注错 / 注成别的味道"这件事在质量门里是**盲区**。本脚本补的就是这一格：
-// 它只认生成物，且**自己探测形状**，这样 gen 脚本以后改缩进（ITEM_INDENT）也不会假绿。
+// 为什么单独一个脚本：`tools/check-preset.mjs` 读的是源文件（只拦「工具名被手写进 preset 源」），
+// 而生成物里是否残留旧说明是另一格盲区。工具名列表现在由运行期插件 `adg-context-tools` 动态生成，
+// 一旦生成物里还有旧的「本会话的上下文工具」段落，就会与运行期那句并存，装/卸插件后旧句反而变成错的事实。
 //
-// 注入点是什么：调度 persona 的 prefix 里那一段说明（要求调度者每次委派都把这些名字写进 `tools`）。
-// 子代理的能力面由 `delegate` 在委派时现定，preset 里没有静态 `toolFilter.allow` 可注入 —— 所以
-// 判据是"那段说明在不在、名字全不全"，与任何按行枚举的名单无关（旧形态的逐行 allow 已不存在）。
-//
-// 味道（flavor）= 生成时带了哪些注入组：`plain` 是空集，其余键由组表推导（现役三组 = 八种；
-// 全部合法键用 `node tools/resolve-flavor.mjs --list` 看，别在这里枚举）。
-// 组表、工具名、目录名都在 tools/flavors.mjs（单一事实来源）—— 本脚本不另抄一份清单，抄了就会漂，
-// 而漂的后果正是本机制最初要修的缺陷："子代理收到'去调它'的提示却没有工具"。
+// 味道（flavor）= 生成时带了哪些构建期组：`plain` 是空集，其余键由组表推导；
+// 全部合法键用 `node tools/resolve-flavor.mjs --list` 看，别在这里枚举。
+// 组表、包名、目录名都在 tools/flavors.mjs；包名/工具名本身在 subplugins/context-tools/lib/catalog.mjs。
 //
 // 用法：
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> plain                        # 一个注入名都没有，且 compaction-basic 没有 config.auto
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili                         # bili 四个名字全有，且 compaction-basic 是 config.auto: false
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> weave                        # context_compact / history_* 全有，且没有 config.auto
-//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili+save-token+weave        # 三组的并集
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> plain                        # 无旧说明，且 compaction-basic 没有 config.auto
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili                         # 无旧说明，且 compaction-basic 是 config.auto: false
+//   node tools/check-bundle-flavor.mjs <cordis.patch.yml> bili+save-token+weave        # 同上，旗标组合都合法
 // 退出码：0 通过 / 1 不通过 / 2 用法或文件错误。零依赖（按行扫，不解析 YAML）。
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import {
-  GROUP_ORDER,
-  INJECTION_GROUPS,
   autoCompactionOffFor,
   flavorKeys,
-  notInjectedFor,
   parseFlavorKey,
 } from './flavors.mjs'
 
@@ -55,49 +45,16 @@ if (!existsSync(file)) {
 const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n')
 const errors = []
 const report = []
-/** 所有组里**故意不注入**的名字并集：出现在生成物里就该被看到（而不是被当成"注入清单没同步"）。 */
-const NEVER_INJECTED = notInjectedFor(GROUP_ORDER)
 
-// ── 注入段：调度 persona 里那段「本会话的上下文工具」说明 ──────────────────────
-// 形状由 gen 脚本固定（记号与它共用同一串字面量），这里只按**记号**找，不写死缩进 —— 源文件与
-// 生成物里这一段的列数不同，写死就是假绿。名字按**分词**比对而不是子串：`compress` 是
-// `decompress` 的子串，用 `includes` 会把"只注了半个组"误判成全有。
+// ── 工具名列表已改为运行期动态生成 ─────────────────────────────────────────────
+// 生成物（调度 persona）里不应再出现安装期写下的那段说明：一旦出现，就会与运行期插件
+// adg-context-tools 按当前已装插件现算的那句并存，用户装了/卸了插件后旧句反而变成错的事实。
 const NOTE_MARKER = '**本会话的上下文工具'
 const noteLines = lines.filter((line) => line.includes(NOTE_MARKER))
-if (noteLines.length > 1) {
-  errors.push(`生成物里有 ${noteLines.length} 段 ${NOTE_MARKER} 说明：注入段必须只有一段（gen 脚本按组各插一段，或有人手改了产物）`)
+if (noteLines.length > 0) {
+  errors.push(`生成物里仍有 ${noteLines.length} 段 ${NOTE_MARKER} 说明：工具名列表已改由运行期插件 adg-context-tools 动态生成，生成物里不许再写死`)
 }
-const note = noteLines[0] ?? ''
-const noteTokens = new Set(note.split(/[^A-Za-z0-9_]+/).filter((token) => token !== ''))
-
-if (groups.length > 0) {
-  if (noteLines.length === 0) {
-    errors.push(`味道 ${flavor} 要求调度 persona 里有 ${NOTE_MARKER} 说明（要求调度者每次委派带上 ${groups.map((g) => INJECTION_GROUPS[g].tools.join(' / ')).join('、')}），实际一段都没有`)
-  }
-  const marks = []
-  for (const group of GROUP_ORDER) {
-    const spec = INJECTION_GROUPS[group]
-    const have = spec.tools.filter((tool) => noteTokens.has(tool))
-    const state = have.length === spec.tools.length ? 'ALL' : have.length === 0 ? 'NONE' : 'PARTIAL'
-    if (groups.includes(group)) {
-      marks.push(`${group}:${state}`)
-      // 该在的组必须**全有**：少一个 = 子代理收到"去调它"的提示却没有工具（本机制要修的缺陷）。
-      if (state !== 'ALL') {
-        errors.push(`味道 ${flavor} 要求 ${group} 组的 ${spec.tools.join(' / ')} 全在那段说明里，实际 ${have.length ? have.join(' / ') : '一个都没有'}`)
-      }
-    } else if (have.length > 0) {
-      // 不该在的组必须**一个都没有**：那个 profile 里这些名字根本不存在，写了只是让 `tools_note` 多几条"未生效"。
-      marks.push(`${group}:LEAK`)
-      errors.push(`味道 ${flavor} 不含 ${group} 组，那段说明里不该出现 ${have.join(' / ')}`)
-    }
-  }
-  report.push(`context-tools[${noteTokens.size} token]=${marks.length > 0 ? marks.join(' ') : 'NONE'}`)
-  const leaked = NEVER_INJECTED.filter((tool) => noteTokens.has(tool))
-  if (leaked.length > 0) errors.push(`那段说明里出现 ${leaked.join(' / ')}：它们不在任何注入清单里（gen 脚本与 tools/flavors.mjs 的清单需对齐）`)
-} else if (noteLines.length > 0) {
-  report.push('context-tools[LEAK]')
-  errors.push(`味道 ${flavor} 不该有 ${NOTE_MARKER} 说明：它的 profile 里那些名字根本不存在，写了只会让 tools_note 多几条"未生效"`)
-}
+report.push('context-tools[dynamic]')
 
 // ── compaction：挂 bili 时 preset realm 里的自动压缩必须被关掉 ──────────────────
 // 判据用的是 bili 自己的键 `config.auto`（billion-context 的 dsh.bundle.patch.yml 就是这么写的，

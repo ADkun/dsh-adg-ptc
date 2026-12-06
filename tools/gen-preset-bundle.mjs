@@ -15,46 +15,26 @@
 // 用法：
 //   node tools/gen-preset-bundle.mjs                 # 生成到 bundle/adg-ptc（.gitignore 已忽略 bundle/）
 //   node tools/gen-preset-bundle.mjs <outDir>        # 生成到指定目录
-//   node tools/gen-preset-bundle.mjs --with-billion-context   # 让调度者每次委派都带上 bili 的上下文工具 + 关 preset realm 自动压缩
-//   node tools/gen-preset-bundle.mjs --with-save-token        # 同上，带上 save-token 的取回工具（见下）
-//   （两个旗标可叠加；味道键/目录名/清单的单一事实来源是 tools/flavors.mjs）
+//   node tools/gen-preset-bundle.mjs --with-billion-context   # 挂 bili 的 profile：关 preset realm 自动压缩
+//   node tools/gen-preset-bundle.mjs --with-save-token        # 兼容旗标；安装期已无提示词差异
+//   node tools/gen-preset-bundle.mjs --with-compaction-weave  # 兼容旗标；安装期已无提示词差异
+//   （旗标可叠加；味道键/目录名由 tools/flavors.mjs 统一定义）
 //
-// `--with-billion-context`（构建期条件化）：
-//   挂了 billion-context 的 profile 里，子代理会收到"去调 compress / acp_status"的提示（bili 的注入段
-//   与 nudge **只看 config、不看这个请求有没有那些工具**），而那些名字是注册在**全局层**的。
-//   子代理的能力面现在由**每一次委派**的 `tools` 现定（`delegate` 插件），preset 里没有任何静态
-//   `toolFilter.allow` 可以注入 —— 所以本旗标做的事是：在生成物里的**调度 persona** 上加一段说明，
-//   要求调度者每次委派都把这几个名字一并写进 `tools`。
-//   名单只能出现在**生成物**里：`preset/agent.cordis.yml` 必须对没装 bili 的人也成立（AGENTS.md 红线 10）。
-//   默认**不追加**（忘了加旗标 = 少个能力，不会装坏）。install.ps1 / install.sh 会探测目标 profile
-//   有没有挂 billion-context，挂了才带这个旗标。
-//   补充：子代理拿不到那几个名字不再"当场抛错"（`delegate` 会把没注册的名字逐条写进 `tools_note`、
-//   并把它们从 `tools` 里剔掉），但那样它只收到提示、手上没有工具 —— 正是本机制要修的缺陷。
-//   所以"每个 profile 配对自己的味道"这条不变量仍然成立。
-//   实现细节（哪个导出、哪个配置键、哪一段产物在哪一层）会随插件版本变：换版本时对着**当前安装**的
-//   包重新核对，不要凭这里的描述下断言。
+// **工具名列表已不再由本脚本注入。** 那段「用 delegate 派子代理时必须写进 tools 的名字」现在是运行期
+// 插件 `subplugins/context-tools`（包名 `adg-context-tools`）的职责：它每次组装系统提示词时探测当前
+// profile 装了哪些相关插件，再按 `lib/catalog.mjs` 的映射表拼出说明。这样安装后装/卸插件不需要重新
+// 生成 bundle，也不会留下过时的工具名。
 //
-//   同一个旗标还负责**关掉 preset realm 里的自动压缩**：给 `compaction` 组那行
-//   `compaction-basic` 注入 `config: {auto: false}` —— 与 billion-context 自己的
-//   `dsh.bundle.patch.yml`（`- id: compaction-basic` / `config: {auto: false}`）**同键同值**。
-//   为什么要在生成物里再写一遍：那份官方补丁打在 **profile 层**，而本 preset 的 compaction 三行活在
-//   `isolate: {compaction: true}` 的 realm 里、是**另一份实例**，跨 lane 的 id 命中与否从未被观测
-//   —— 直接写进 preset 自己的组里就不依赖这个解析；两边都生效也无行为差异（幂等）。
-//   `auto: false` 只关"自动压缩 + 溢出恢复"，手动 `/compact` 仍可用（`@deepseek-ai/dsh-compaction-basic`
-//   README `auto` 行："set `false` for manual-only operation"；插件按 `config.auto` 决定要不要
-//   注册那两个自动 listener）。
-//   源文件（preset/agent.cordis.yml）同样保持中立：没挂 bili 的 profile 里，dsh 自带的自动压缩
-//   是**唯一**的压缩手段，关掉等于让上下文无限增长。
+// `--with-billion-context` 仅保留一个与工具列表无关的构建期差异：给 `compaction` 组的
+// `compaction-basic` 注入 `config: {auto: false}` —— 与 billion-context 自己的 profile 层补丁同键同值。
+// 本 preset 的 compaction 三行活在 `isolate: {compaction: true}` 的 realm 里、是另一份实例，跨 lane 的
+// id 命中与否从未被观测，所以直接在 preset 自己的组里写一遍；两边都生效也无行为差异（幂等）。
+// `auto: false` 只关「自动压缩 + 溢出恢复」，手动 `/compact` 仍可用。源文件保持中立：没挂 bili 的
+// profile 里 dsh 自带的自动压缩是唯一的压缩手段。
 //
-// `--with-save-token`（构建期条件化）：
-//   与上面同一类问题、同一个修法。装了 `dsh-plugin-save-token` 的 profile 里，工具结果在**进入历史的
-//   那一刻**就被换成 `[save-token #id] …` 通知（插件的 `tools/post-execute` 前置钩子），而通知正文
-//   直接点名 "Call the save_token_expand tool with id …"（通知文本由插件自己写）。
-//   子代理的 `tools` 是硬边界，调度者没写进那一次委派，它就调不到这个名字；剩下的退路只有通知里那个
-//   locator 让模型自己 `read`。所以挂了该 bundle 的 profile 要用本旗标重新生成，让调度 persona 知道
-//   每次委派都要带上它。
-//   本组**不改** compaction：插件自带的自动压缩由它自己的 `compactAssistEnabled: false` 关着。
-//   两个旗标可以叠加（"味道"与目录名由 tools/flavors.mjs 统一定义），默认两个都不追加。
+// `--with-save-token` / `--with-compaction-weave` 仍被接受（安装脚本按味道矩阵调用），但它们现在
+// 只影响稳定目录名与兼容性，不再改变生成物内容。
+//
 //
 // 输入（相对仓库根）：
 //   preset/preset.yml           name / description /（可选）order —— 只按 `key: value` 取顶层标量
@@ -113,61 +93,11 @@ function fail(message) {
 }
 
 /**
- * 注入清单**不写在这里**：组表、工具名、味道键、目录名都在 `tools/flavors.mjs`（单一事实来源），
- * 本脚本只按旗标挑组、按组注入。想知道某个名字为什么必须由构建期注入，看那个文件里的 `sourceReason`。
+ * 注入清单不写在这里：组表、工具名、味道键、目录名都在 `tools/flavors.mjs`（单一事实来源）。
+ * 从某个版本起，**工具名列表改由运行期插件 `adg-context-tools` 动态生成**：它每次组装系统提示词时
+ * 探测当前 profile 装了哪些相关插件，再拼出那段说明。本脚本只保留一个与工具清单无关的构建期差异：
+ * 给挂了 billion-context 的 profile 关掉 preset realm 里的自动压缩（见 disableAutoCompaction）。
  */
-
-/** 注入段在生成物里的识别标记；生成与自检（check-bundle-flavor.mjs）共用这一串。 */
-const NOTE_MARKER = '**本会话的上下文工具'
-
-/**
- * 给**调度 persona** 加一段说明：这个 profile 装了某个注入组，委派时要把它的工具名一并写进 `tools`。
- *
- * 为什么注入点是 persona：子代理的能力面由 `delegate` 在**每一次委派**时按调度者给的 `tools` 现定，
- * preset 里没有静态 `toolFilter.allow` 可注入（委派行刻意不写它）。被注入的名字必须在、且只在生成物里
- * （AGENTS.md 红线 10），所以它只能是生成物里的一段调度指令 —— 而 persona 是调度者每次都读到的固定前缀。
- *
- * 只认本仓库自己固定的形状：`- id: persona`（第 0 列）→ `    prefix: |-`（4 空格）→ 正文第 6 列，
- * 说明插在 block scalar 的**末尾**（persona 为空时就是 prefix 行正下方）。persona 正文已迁到技能，
- * 不再拿 `      ## 约束` 当锚点 —— 锚点留着，persona 清空后带旗标的生成会直接失败。
- * 形状找不到就**直接失败**：静默不注入等于那个 profile 的子代理收得到提示却没有工具。
- *
- * **一次调用只插一段**：主编排按 `GROUP_ORDER` 收齐本次要注入的所有组，**合并成一段**再交进来 ——
- * 每个组各插一段会让同一个 profile 里出现多段同义说明（自检 `check-bundle-flavor.mjs` 也按
- * "只允许一段"断言），而且"再来一个组时前一段已经在了"会被下面那条防手写的守卫当成手写。
- */
-function addContextToolsNote(source, specs) {
-  if (specs.length === 0) return source
-  const lines = source.replace(/\n+$/, '').split('\n')
-  if (source.includes(NOTE_MARKER)) {
-    fail(`preset/agent.cordis.yml 里已经出现 "${NOTE_MARKER}" —— 这一段只允许由本脚本在 ${specs.map((spec) => spec.flag).join(' ')} 时注入，不要手写进源文件（没装该插件的 profile 会因此收到不存在的工具名）`)
-  }
-  const flags = specs.map((spec) => spec.flag).join(' ')
-  const names = specs.flatMap((spec) => spec.tools)
-  const personaAt = lines.findIndex((line) => /^- id: persona\s*$/.test(line))
-  if (personaAt < 0) {
-    fail(`找不到 \`- id: persona\` 行：${flags} 要往调度 persona 里加一段委派说明，检查 preset/agent.cordis.yml 的 identity 段是否被改动`)
-  }
-  let prefixAt = -1
-  for (let i = personaAt + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() !== '' && indentOf(lines[i]) === 0) break // 走出了这一行
-    if (/^ {4}prefix: \|-\s*$/.test(lines[i])) {
-      prefixAt = i
-      break
-    }
-  }
-  if (prefixAt < 0) fail('`- id: persona` 行里找不到 `    prefix: |-`（缩进应比 `- id` 深两级）')
-  let blockEnd = prefixAt
-  for (let i = prefixAt + 1; i < lines.length; i += 1) {
-    const line = lines[i]
-    if (line.trim() === '') continue
-    if (indentOf(line) <= 4) break // 走出了 block scalar
-    blockEnd = i
-  }
-  const note = `      ${NOTE_MARKER}**：用 delegate 派子代理时，必须把这几个名字一并写进该次委派的 \`tools\`：${names.join(' / ')}。`
-  lines.splice(blockEnd + 1, 0, note, '')
-  return `${lines.join('\n')}\n`
-}
 
 /**
  * 关掉 **preset realm 这份** `compaction-basic` 的自动压缩：给 `compaction` 组里那行补上
@@ -258,11 +188,7 @@ if (agentList.includes('\r')) fail('preset/agent.cordis.yml 含 CR 行尾：本�
 // 源文件（preset/agent.cordis.yml）这些事一件都不写、保持中立 —— 它必须对没装那些插件的 profile 也成立：
 // 那些工具名在未挂载时**不存在**，而 dsh 自带的自动压缩是没挂 bili 的 profile 里唯一的压缩手段。
 let entrySource = agentList
-/** 已注入的组：`{ group, spec }`，顺序与 GROUP_ORDER 一致（也与说明里名字的次序一致）。 */
-const injected = ACTIVE_GROUPS.map((group) => ({ group, spec: INJECTION_GROUPS[group] }))
-// 只插**一段**：多个组合并进同一段说明（各插一段会被自检按"只允许一段"判错）。
-entrySource = addContextToolsNote(entrySource, injected.map((entry) => entry.spec))
-/** 关掉 preset realm 的自动压缩：任一组要求就关（目前只有 billion-context 组要求）。 */
+/** 构建期只保留这一项与工具清单无关的差异：挂 billion-context 时关掉 preset realm 的自动压缩。 */
 const autoCompactionOff = autoCompactionOffFor(ACTIVE_GROUPS)
 if (autoCompactionOff) entrySource = disableAutoCompaction(entrySource)
 
@@ -273,18 +199,10 @@ const patch = [
   '# 它为什么长这样：dsh 不再发现 $DSH_HOME/.agent-presets/<id>/，一个 agent preset 只能由某个',
   '# patch 层里的这一行声明 —— 所以要按 bundle 的稳定落点生成并安装，只把那两个源文件拷进去',
   '# 等于什么都装不上。config.plugins 就是 preset/agent.cordis.yml 原样缩进。',
-  ...injected.flatMap(({ spec }) => [
-    '#',
-    `# 本次生成带了 ${spec.flag}：调度 persona 里多了一段"每次委派都要带上 ${spec.tools.join(' / ')}"的说明。`,
-    `# （${spec.package} 把这几个名字注册在全局层；子代理的 tools 是硬边界，调度者不写进那一次委派，`,
-    `#  它就只收到提示、手上没有工具。没挂 ${spec.package} 的 profile 要用**不带**这个旗标的生成物：`,
-    `#  那几个名字在那里根本不存在，写了只会让 tools_note 多几条"未生效"。）`,
-    ...spec.artifactNotes,
-  ]),
   ...(autoCompactionOff
     ? [
         '#',
-        '# 本次生成还给 compaction 组那行 compaction-basic 注入了 config.auto=false —— 与',
+        '# 本次生成给 compaction 组那行 compaction-basic 注入了 config.auto=false —— 与',
         '# billion-context 自己的 dsh.bundle.patch.yml 同键同值：挂 bili 时关掉 dsh 自带的自动压缩',
         '# （免得两套压缩各自折叠同一段历史）；手动 /compact 仍然可用。',
       ]
@@ -313,14 +231,12 @@ writeFileSync(join(outDir, 'package.json'), packageTemplate.endsWith('\n') ? pac
 const rows = patch.split('\n').filter((line) => /^\s{10}- id: /.test(line)).length
 process.stdout.write(`gen-preset-bundle: ${outDir}\n`)
 process.stdout.write(`  cordis.patch.yml  ${Buffer.byteLength(patch, 'utf8')} 字节 / ${rows} 个顶层子插件条目（preset id=${PRESET_ID}, order=${order}）\n`)
-for (const group of GROUP_ORDER) {
+for (const group of ACTIVE_GROUPS) {
   const spec = INJECTION_GROUPS[group]
-  const hit = injected.find((entry) => entry.group === group)
-  if (hit !== undefined) {
-    const tail = spec.autoCompactionOff ? '，并把 compaction-basic 的 auto 设为 false' : ''
-    process.stdout.write(`  ${group.padEnd(19)}已注入：调度 persona 1 段说明 + ${spec.tools.length} 个工具名（${spec.tools.join(' / ')}）${tail}\n`)
+  if (spec.autoCompactionOff) {
+    process.stdout.write(`  ${group.padEnd(19)}已注入：compaction-basic 的 auto 设为 false\n`)
   } else {
-    process.stdout.write(`  ${group.padEnd(19)}未注入（缺省）。${spec.missingHint}\n`)
+    process.stdout.write(`  ${group.padEnd(19)}无构建期差异（工具名列表由运行期插件 adg-context-tools 动态生成）\n`)
   }
 }
 process.stdout.write('  package.json      来自 preset/bundle.package.json\n')

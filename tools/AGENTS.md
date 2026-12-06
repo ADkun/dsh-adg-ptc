@@ -1,6 +1,6 @@
 # AGENTS.md — tools
 
-`tools/` 有六个脚本：`check-preset.mjs`（源文件静态校验器）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物味道自检）、`flavors.mjs`（构建期注入组的单一事实来源）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有六个脚本：`check-preset.mjs`（源文件静态校验器）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：不许残留安装期写死的上下文工具说明）、`flavors.mjs`（味道组表的单一事实来源，工具名与包名转导出运行期映射表）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
@@ -29,7 +29,7 @@ node tools/resolve-flavor.mjs --list                                            
 
 判据是**退出码**，不是任何一次运行的字节数：生成物的大小会随 persona 正文的每一次编辑漂移，只有 `check-bundle-flavor.mjs` 的断言才是判据。
 
-退出码：`check-preset.mjs` — `0` 通过（允许有 WARN）/ `1` 有 ERROR / `2` 目标不存在或不是普通文件；stdout 里两行摘要是 `体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`gen-preset-bundle.mjs` — `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr；两个旗标叠加合法）。`check-bundle-flavor.mjs` — `0` 断言成立 / `1` 有 ERROR（调度 persona 里那段 `**本会话的上下文工具` 说明缺失或出现多段、该在的组缺名字、不该在的组出现名字、出现了该组 `notInjected` 里的名字、`- id: agent` 委派行不恰好一条、`compaction-basic` 的 `auto` 值或有无与该味道不符）/ `2` 参数、味道键或文件不对。`has-bundle.mjs` — 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）：`0` 正常输出（命中与未命中都只是数据，它**不因某个 profile 没挂那个包而失败**）/ `2` **用法错**（参数不成对等：缺 `profilesDir`、一个 profile 都没给、`--package=` 为空）。`resolve-flavor.mjs` — `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用。`flavors.mjs` 不是 CLI，没有退出码。全部零依赖，不需要 `node_modules`。
+退出码：`check-preset.mjs` — `0` 通过（允许有 WARN）/ `1` 有 ERROR / `2` 目标不存在或不是普通文件；stdout 里两行摘要是 `体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`gen-preset-bundle.mjs` — `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr；两个旗标叠加合法）。`check-bundle-flavor.mjs` — `0` 断言成立 / `1` 有 ERROR（生成物里残留 `**本会话的上下文工具` 旧说明、`- id: agent` 委派行不恰好一条、`compaction-basic` 的 `auto` 值或有无与该味道不符）/ `2` 参数、味道键或文件不对。`has-bundle.mjs` — 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）：`0` 正常输出（命中与未命中都只是数据，它**不因某个 profile 没挂那个包而失败**）/ `2` **用法错**（参数不成对等：缺 `profilesDir`、一个 profile 都没给、`--package=` 为空）。`resolve-flavor.mjs` — `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用。`flavors.mjs` 不是 CLI，没有退出码。全部零依赖，不需要 `node_modules`。
 
 ## 红线
 
@@ -46,9 +46,9 @@ node tools/resolve-flavor.mjs --list                                            
 6. **生成物不许手改**：`bundle/adg-<味道>/`（如 `bundle/adg-plain/`、`bundle/adg-weave/`、`bundle/adg-bili-save-token-weave/`；不传位置参数时是 `bundle/adg-ptc/`）是 `gen-preset-bundle.mjs` 的产物，`.gitignore` 忽略、每次安装都被覆盖；`$DSH_HOME/bundles/` 下每种味道一个稳定目录，只是落点。**落点目录名不要写死**，以 `flavors.mjs` 的 `dirNameFor(key)` 为准（味道键里的 `+` 换成 `-`）。
    来源：产物是构建输出而非源文件，手改会在下一次安装时静默消失；载体：[机检] 重跑生成器 / 重跑 `install.*` 即被覆盖（[`testing-guide.md`](testing-guide.md) 的「手改过生成物」一行）。
 
-## 构建期注入组（禁忌项）
+## 上下文工具组（运行期动态，唯一映射表）
 
-**构建期注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`。** 目前三组：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`。清单**只有一份**，写在 `tools/flavors.mjs` 的 `INJECTION_GROUPS`，其余脚本与本文档一律按它推导，**不另抄**；三组彼此独立，各探各的、各注入各的。两侧后果都不轻：不给，子代理收到插件的"去调某个工具"指令却没有工具可用；给了而目标 profile 没装那个插件，名字不存在 —— 经 `delegate` 的 `tools` 点名时被逐条剔进 `tools_note`，写进静态 `allow` 则撞红线 7 当场抛 `names unknown global tool ...`。
+**上下文工具名只能由运行期插件 `adg-context-tools` 按当前 profile 已装插件动态生成，禁止手写进 `preset/agent.cordis.yml`，也禁止在生成物里写死。** 映射表唯一源是 `subplugins/context-tools/lib/catalog.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context → `compress` / `decompress` / `search_context` / `acp_status`；save-token → `save_token_expand`；compaction-weave → `context_compact` / `history_list` / `history_search` / `history_read`）。`tools/flavors.mjs` 从这里转导出，构建期只决定味道目录与 bili 的 `compaction-basic.auto=false`，不再决定提示词里的工具名。装/卸相关插件后，下一次系统提示词组装即按探测结果更新；不要试图在安装脚本里固化名单。
 
 **改三个旋钮插件的版本 / 包名 / 键集 → 同步 `FACTORY_DEFAULTS` 与 `EXPECTED_ROWS` 的 `name` / `allowedKeys`，并重跑 `node tools/check-preset.mjs`**。`EXPECTED_ROWS` 里每行的 `name` 是期望包名、`allowedKeys` 是该插件 `config:` 认的全部键，`FACTORY_DEFAULTS` 记的是它该有的出厂值。不同步的后果两边都是缺陷：**合法配置被拦下**，或**整行挂载失败被放过**。来源：`@deepseek-ai/dsh-*` 的包名会随 dsh 升级改名，插件也会加删键。载体：[机检] 改完跑 `node tools/check-preset.mjs` ⇒ **exit 0**（ERROR 必须为 0），且报告里委派行清单非空、旋钮生效值行与插件的出厂默认值一致。
 

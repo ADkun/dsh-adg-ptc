@@ -96,15 +96,17 @@ last_reviewed: 2026-10-05
 
 `check-preset.mjs` 的 stdout 里两行是生效值摘要：`体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`check-bundle-flavor.mjs` 的 stdout 是调度 persona 那段说明的报告行（`context-tools[<note token 数> token]=<组>:<ALL|NONE|PARTIAL|LEAK>`）加一行 `compaction-basic[auto=未写|false]`。**`plain` 味道正常通过时没有 `context-tools` 这一行**（没有说明就没有可报的），只有「`plain` 却出现了那段说明」时才打 `context-tools[LEAK]` 并配一条 ERROR —— 别把它当成每次都有的行。
 
-## 构建期注入组：生成物按 profile 分味道
+## 味道目录与运行期上下文工具
 
-`gen-preset-bundle.mjs` 从 `preset/preset.yml`（顶层标量）+ `preset/agent.cordis.yml`（原样缩进进 `config.plugins`）+ `preset/bundle.package.json`（原样拷贝）生成 `<outDir>/{cordis.patch.yml,package.json}`。**注入组的名字只能由构建期注入，禁止手写进 `preset/agent.cordis.yml`**：源文件必须对"没装那个 bundle"的机器也成立，那些名字在未挂载时**不存在**。每种味道各落一个稳定目录，各份 `package.json` 逐字节相同、包名都是 `dsh-adg-ptc`（所以 `dsh.profile.bundles` 那一行各味道通用），不同的只有 `cordis.patch.yml`。
+`gen-preset-bundle.mjs` 从 `preset/preset.yml`（顶层标量）+ `preset/agent.cordis.yml`（原样缩进进 `config.plugins`）+ `preset/bundle.package.json`（原样拷贝）生成 `<outDir>/{cordis.patch.yml,package.json}`。**上下文工具名不再由构建期写进生成物**：名单的唯一源是 `subplugins/context-tools/lib/catalog.mjs` 的 `CONTEXT_TOOL_GROUPS`，由运行期插件 `adg-context-tools` 在每次系统提示词组装时按当前 profile 已装插件现算（见该插件 `design.md`）。构建期只保留味道目录与 bili 的 `compaction-basic.auto=false` 差异；各份 `package.json` 逐字节相同、包名都是 `dsh-adg-ptc`（所以 `dsh.profile.bundles` 那一行各味道通用），不同的只有 `cordis.patch.yml`。
 
-| 注入组 | gen 旗标 | 写进调度 persona 说明、由调度者放进委派 `tools` 的名字 | `compaction-basic` 的 `config.auto` | 味道记号 |
+| 运行期组 | 映射表包名 | 运行期工具名 | `compaction-basic` 的 `config.auto` | 味道记号 |
 |---|---|---|---|---|
-| billion-context | `--with-billion-context` | `compress` / `decompress` / `search_context` / `acp_status` | `false` | `bili` |
-| save-token | `--with-save-token` | `save_token_expand` | 不写 | `save-token` |
-| compaction-weave | `--with-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` | 不写 | `weave` |
+| billion-context | `billion-context` | `compress` / `decompress` / `search_context` / `acp_status` | `false`（仅 bili 味道） | `bili` |
+| save-token | `dsh-plugin-save-token` | `save_token_expand` | 不写 | `save-token` |
+| compaction-weave | `dsh-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` | 不写 | `weave` |
+
+`--with-billion-context` / `--with-save-token` / `--with-compaction-weave` 旗标与对应味道目录名保留兼容：它们决定生成哪一种味道目录、以及 bili 味道是否写 `auto:false`，**不再决定提示词里的工具名**。味道键按 `GROUP_ORDER` 把命中的记号用 `+` 连起来（空集 = `plain`），稳定目录名 = `dsh-adg-ptc` 加这些记号（`+` 换成 `-`）；两者都是推导结果，别手抄：`node tools/resolve-flavor.mjs --list` 逐行给出。
 
 **味道键**按 `GROUP_ORDER` 把命中的记号用 `+` 连起来（空集 = `plain`），**稳定目录名** = `dsh-adg-ptc` 加这些记号（`+` 换成 `-`）。两者都是推导结果，别手抄：`node tools/resolve-flavor.mjs --list` 逐行给出"味道键 / 稳定目录名 / gen 旗标"。
 

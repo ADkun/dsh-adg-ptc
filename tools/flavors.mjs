@@ -30,6 +30,15 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { CONTEXT_TOOL_GROUPS } from '../subplugins/context-tools/lib/catalog.mjs'
+
+/** 从运行期映射表取组定义 —— 包名与工具名**只有那一份**，构建期不另抄。 */
+const catalogGroup = (key) => {
+  const found = CONTEXT_TOOL_GROUPS.find((group) => group.key === key)
+  if (found === undefined) throw new Error(`tools/flavors.mjs 的构建期组 ${key} 不在 subplugins/context-tools/lib/catalog.mjs 里`)
+  return found
+}
+
 /**
  * 构建期注入组。每个组的字段含义：
  *   flag             gen 脚本的旗标；也是安装脚本 `--<组>=on` 时给 gen 传的东西
@@ -46,10 +55,10 @@ import { join } from 'node:path'
 export const INJECTION_GROUPS = Object.freeze({
   'billion-context': Object.freeze({
     flag: '--with-billion-context',
-    package: 'billion-context',
-    // 只取这 4 个：`acp_cache` 是纯缓存经济性诊断（调度者可以用 conversation_id 代读），
+    package: catalogGroup('billion-context').package,
+    // `acp_cache` 故意不在运行期映射表里：它是纯缓存经济性诊断（调度者可以用 conversation_id 代读），
     // 给每次委派多挂一个名字只是白付一份 schema 的 prefix。
-    tools: Object.freeze(['compress', 'decompress', 'search_context', 'acp_status']),
+    tools: catalogGroup('billion-context').tools,
     notInjected: Object.freeze(['acp_cache']),
     autoCompactionOff: true,
     flavorToken: 'bili',
@@ -60,8 +69,8 @@ export const INJECTION_GROUPS = Object.freeze({
   }),
   'save-token': Object.freeze({
     flag: '--with-save-token',
-    package: 'dsh-plugin-save-token',
-    tools: Object.freeze(['save_token_expand']),
+    package: catalogGroup('save-token').package,
+    tools: catalogGroup('save-token').tools,
     notInjected: Object.freeze([]),
     autoCompactionOff: false,
     flavorToken: 'save-token',
@@ -80,12 +89,12 @@ export const INJECTION_GROUPS = Object.freeze({
   }),
   'compaction-weave': Object.freeze({
     flag: '--with-compaction-weave',
-    package: 'dsh-compaction-weave',
+    package: catalogGroup('compaction-weave').package,
     // 四个都取：weave 用自己的引擎替换掉 dsh 带的那份压缩（profile 层与本 preset 的 realm 层都会
     // 被它改名接管），压缩回执 / 归档提示的正文直接点名这几个名字。
     // 注：`context_compact` 只在 weave 的 `proactiveEnabled` 没被显式关掉时注册；关掉时 delegate
     // 会把它逐条写进 `tools_note`（不致命，子代理仍拿得到 history 三个检索工具）。
-    tools: Object.freeze(['context_compact', 'history_list', 'history_search', 'history_read']),
+    tools: catalogGroup('compaction-weave').tools,
     notInjected: Object.freeze([]),
     autoCompactionOff: false,
     flavorToken: 'weave',

@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `--billion-context=auto\|on\|off`（PowerShell：`-BillionContext`） | `on` / `off` 是**整体覆盖**该注入组的探测结果，覆盖与探测不一致时脚本会多打一行黄字警告 |
 | `--save-token=auto\|on\|off`（PowerShell：`-SaveToken`） | 同上，管另一个注入组 |
 
-`auto`（缺省）的语义是"装了什么才注入什么"：脚本对**每个 profile、每个注入组**各探测一次，装着那个插件才把它的全局工具名注入**生成物的调度 persona** —— 生成器在调度 persona 的 `prefix` 块末尾插一段「本会话的上下文工具」说明，要调度者**每一次委派都把这几个名字一并写进 `delegate` 的 `tools`**（委派行本身刻意不写 `toolFilter`：写进那一次 `tools` 才算数），并给它挑对应的那一份生成物。不传参数时它只挑 `dsh.profile.bundles` 里含 `@deepseek-ai/dsh-web-app` 的 profile —— 判据是 preset 注册服务由那个 bundle 声明，往缺它的 profile 里塞声明行会让该 profile 启动失败。
+`auto`（缺省）的语义是"装了什么才注入什么"：脚本对**每个 profile** 探测 billion-context 是否挂着，据此决定 preset realm 的自动压缩要不要关（生成物按 bili/plain 分目录）。**系统提示词里的「派子代理要带上哪些工具名」已改由运行期插件 `adg-context-tools` 动态生成**，不再写进生成物；详见下面「上下文工具提示」一节。不传参数时它只挑 `dsh.profile.bundles` 里含 `@deepseek-ai/dsh-web-app` 的 profile —— 判据是 preset 注册服务由那个 bundle 声明，往缺它的 profile 里塞声明行会让该 profile 启动失败。
 
 ### 装完必须重启 dsh
 
@@ -76,6 +76,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `subplugins/delegate/` | 稳定副本 + `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-2 / 4c-4 / 4c-5 步做的就是这个） | **重启 dsh** + 新会话 |
 | `subplugins/settings/` | 稳定副本（`plugins/adg-settings/`，9 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-3 / 4c-6 / 4c-7 步做的就是这个） | **重启 dsh** 后左侧边栏「扩展」区与「更多 → 设置」才都出现「Adg 设置」入口；**页面里的改动保存即生效，不用重启** |
 | `subplugins/skill-inject/` | 稳定副本（`plugins/adg-skill-inject/`，9 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-4 / 4c-8 / 4c-9 步做的就是这个） | **重启 dsh** + 新 Adg 会话 |
+| `subplugins/context-tools/` | 稳定副本（`plugins/adg-context-tools/`，8 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-5 / 4c-10 / 4c-11 步做的就是这个） | **重启 dsh** + 新 Adg 会话；之后装/卸相关插件由运行期探测自动跟进 |
 | `subplugins/turn-bookmarks/` | 稳定副本（`plugins/adg-turn-bookmarks/`，8 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-7 / 4c-14 / 4c-15 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话 |
 | `subplugins/tool-parallel/` | 稳定副本（`plugins/adg-tool-parallel/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-6 / 4c-12 / 4c-13 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话（**标准模式与 Adg 模式都应有该段**；PTC 会话多一句 `run_code` 特例，标准模式不含 `run_code`；子代理那侧也有该段） |
 | `subplugins/harness-identity/` | 稳定副本（`plugins/adg-harness-identity/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-8 / 4c-16 / 4c-17 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后系统提示词里开头那行 `You are an AI agent…` 与 checkout 段、Web GUI 段三段平台默认话术都不再出现 |
@@ -93,21 +94,21 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 
 `node_modules` 被正在运行的 dsh 占着时 `pnpm` 会报 `os error 32`：那是**预期**，先关掉 dsh 再删/装，不要杀进程硬删。
 
-## 味道：一份源文件，按注入组组合生成多份
+## 上下文工具提示：运行期动态生成
 
-有**三个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以本 preset 必须按"这个 profile 到底装没装它"决定要不要那段注入说明（也就是委派时给不给子代理那几个名字）。这样一组东西在仓库里叫**构建期注入组**（清单只有一份，写在 `tools/flavors.mjs`）。三组彼此独立：各探各的、各注入各的，互不影响。
+有**三个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以 Adg 的调度者必须知道「这次委派要把哪些名字一并写进 `delegate` 的 `tools`」。
 
-| 注入组（包名） | 注入说明里点名的工具（调度者要写进 `tools`） | 对 `compaction-basic` 的要求 |
+**这份列表不再由安装期写死。** `subplugins/context-tools/`（包名 `adg-context-tools`）在**每次组装系统提示词时**读取当前 profile 的 `package.json`（`dsh.profile.bundles`）与相关包自己的 patch 文件，按 `lib/catalog.mjs` 的映射表把已安装插件的工具名拼成同一句说明；一个都没装时整句不出现。装上/卸下插件后最迟一个很短的时间窗（默认 1.5 秒）就刷新，**不需要重新生成、也不需要重启 dsh**。映射表只有一份：新增一个相关插件只加一条 `{ key, package, tools }`。
+
+| 组键 | 包名 | 工具名（调度者要写进 `tools`） |
 |---|---|---|
-| billion-context（`billion-context`） | `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` **故意不注入** —— 它是给调度者做诊断用的，给每个子代理只会加长固定前缀） | `config.auto: false`：有 bili 在折叠上下文时，让 dsh 自带的自动压缩同时上工会两套压缩抢同一段历史；`auto: false` 的语义是「关掉自动压缩与溢出恢复，手动 `/compact` 仍可用」，**不是**把这一行禁用 |
-| save-token（`dsh-plugin-save-token`） | `save_token_expand` | 不写（留着 dsh 自带的自动压缩） |
-| compaction-weave（`dsh-compaction-weave`） | `context_compact` / `history_list` / `history_search` / `history_read` | 不写：weave 替换掉 dsh 自带的压缩引擎，它自己就是那个自动压缩；关掉只剩手动 `/compact` |
+| `billion-context` | `billion-context` | `compress` / `decompress` / `search_context` / `acp_status`（`acp_cache` 是纯诊断，故意不收） |
+| `save-token` | `dsh-plugin-save-token` | `save_token_expand` |
+| `compaction-weave` | `dsh-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` |
 
-save-token 在**工具结果进入历史的那一刻**把大输出换成 `[save-token #id] …` 通知、通知正文点名 `save_token_expand`；compaction-weave 的压缩回执与归档提示直接点名 `history_*` —— 子代理手上没有这些名字就只能对着摘要猜原文，所以**装了就必须注入**。
+安装期现在只保留一个**与工具列表无关**的差异：挂了 billion-context 的 profile 会给 preset realm 的 `compaction-basic` 注入 `config.auto: false`（否则 bili 与 dsh 自带自动压缩会抢同一段历史）。因此安装脚本仍按 bili/非 bili 生成两种 bundle；`--save-token` / `--compaction-weave` 旗标与对应目录名保留兼容，但它们不再影响系统提示词里的工具名列表。生成物里若出现旧的「本会话的上下文工具」说明，`tools/check-bundle-flavor.mjs` 会判错。
 
-**味道键**是"这个 profile 需要哪几组"：组的记号（`bili` / `save-token` / `weave`）按固定顺序用 `+` 连起来，空集叫 `plain`；**稳定目录名**是 `dsh-adg-ptc` 加上这些记号（`+` 换成 `-`）。三组共 **8 种**，完整清单不要手抄 —— `node tools/resolve-flavor.mjs --list` 会逐行打印"味道键 / 稳定目录名 / 生成旗标"。
-
-八份生成物的 `package.json` 逐字节相同、**包名都是 `dsh-adg-ptc`**（所以 `dsh.profile.bundles` 那一行八种味道通用），只有 `cordis.patch.yml` 不同；每个 profile 的 `node_modules/dsh-adg-ptc` 只链接它该拿的那一份。**目录名不要写死**，以 `tools/flavors.mjs` 的 `dirNameFor(key)` 为准。手动生成不带旗标 = plain：忘带旗标只是少个能力，不会装坏。
+**目录名不要写死**，以 `tools/flavors.mjs` 的 `dirNameFor(key)` 为准；`node tools/resolve-flavor.mjs --list` 可现取完整清单。
 
 ## 真实挂载验证
 
@@ -289,8 +290,8 @@ node tools/check-preset.mjs
 |---|---|
 | 装完没有「Adg PTC 模式」可选 | 重启 dsh 了吗？装的是**能装 preset 的 profile** 吗（判据：该 profile 的 `dsh.profile.bundles` 含 `@deepseek-ai/dsh-web-app`）？ |
 | 调度者手上根本没有 `delegate` 工具（开不了任何子代理） | 那个 profile 没装 `adg-delegate` 子插件。重跑 `install.*`，读回时确认 `adg-delegate` 三格齐；它是全局层工具，不在 preset 源文件里 |
-| 某次委派里子代理没拿到注入的那几个上下文工具（`tools_note` 里逐条写着未生效） | 那个 profile 拿错了味道：生成物那段注入说明点名了它实际没装的插件。**这是该 profile 自己的味道选错，不是全局配置问题 —— 多种味道本来就允许共存**；重跑 `install.*` 让它按探测重选，或显式用 `--<组>=on\|off` 覆盖 |
-| 子代理收到"去调 `compress` / `save_token_expand` / `history_*`"却没有这个工具 | 同上，反方向：该 profile 装了那个插件，却拿了 plain 味道。重跑 `install.*` 并确认 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录 |
+| 某次委派里子代理没拿到上下文工具（`tools_note` 里逐条写着未生效） | 先看该 profile 实际装了哪些相关插件：`adg-context-tools` 按当前 profile 现算名单。若刚装/卸插件，等下一次系统提示词组装（缓存最长 1.5 秒）；仍不对则查 `subplugins/context-tools/lib/probe.mjs` 的两条判据（`dsh.profile.bundles` 与包内 `dsh.bundle.patch`） |
+| 子代理收到“去调 `compress` / `save_token_expand` / `history_*`”却没有这个工具 | 那个 profile 没有装对应插件却出现了指令：查子插件的提示词来源，或该 profile 的插件安装是否完整；动态名单只列已安装的插件，不会凭空写入未装插件的工具名 |
 | 点名的工具名没进子代理的工具面 | 读 `delegate` 返回的 `tools_note`：那里逐条写着这次哪些点名的名字没生效（未注册 / 内置禁用） |
 | `resolve('adg-ptc')` 的 `.broken` 非空 | 它报的就是起不来的那一行；最常见的是 composition 里的 `@deepseek-ai/*` 包名随 dsh 升级改了名（用旧名会报 `… never started`） |
 | 改了预设但行为没变 | preset 改动**必须重启 dsh + 新会话**；`browser/` 才是"重跑安装即生效" |

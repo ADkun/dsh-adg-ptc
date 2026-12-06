@@ -1,0 +1,11 @@
+# adg-context-tools 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 一行 insert 落在顶层（global 层）：它注册的不是工具、而是一段系统提示词 section，
+# 由插件自己在 agent/created 时按 preset 判定挂到目标 agent 的 scope 上。
+# 不写进 preset/agent.cordis.yml 的理由与 skill-inject / harness-identity 相同：
+# 这一段要按每个 agent 的身份判定，且不能随 preset composition 被复制成多份。
+#
+# 行 id 必须等于 index.mjs 的 export const name；name 是包名（无版本）。
+- insert:
+    - id: adg-context-tools
+      name: adg-context-tools

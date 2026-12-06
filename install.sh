@@ -250,14 +250,14 @@ echo "compaction-weave 探测：$([ -n "$weave_on" ] && echo "已挂载 [${weave
 # 与味道键怎么组合无关，所以加入注入组时这里只多一行 case。
 group_label() {
   case "$1" in
-    bili) printf 'bili 的四个上下文工具' ;;
-    save-token) printf 'save-token 的 save_token_expand' ;;
-    weave) printf 'compaction-weave 的 context_compact + history_*' ;;
+    bili) printf 'bili：关掉 preset realm 的 compaction-basic auto' ;;
+    save-token) printf 'save-token（兼容目录，无构建期差异）' ;;
+    weave) printf 'compaction-weave（兼容目录，无构建期差异）' ;;
     *) printf '%s' "$1" ;;
   esac
 }
 flavor_note_of() {
-  if [ "$1" = "plain" ]; then printf '不带任何注入的上下文工具'; return 0; fi
+  if [ "$1" = "plain" ]; then printf '无构建期差异（工具名列表由运行期动态生成）'; return 0; fi
   note=""
   old_ifs="$IFS"
   IFS='+'
@@ -266,7 +266,7 @@ flavor_note_of() {
     note="${note:+$note + }$label"
   done
   IFS="$old_ifs"
-  printf '调度 persona 里带 %s' "$note"
+  printf '构建期差异：%s；工具名列表由运行期动态生成' "$note"
 }
 for name in $profiles; do
   flavor="$(flavor_of "$name")"
@@ -560,6 +560,42 @@ else
   fi
 fi
 
+# ── 2b-5. subplugins/context-tools/ 插件（动态上下文工具委派提示）──────────────────────────
+# 与 2b / 2b-1 / 2b-2 / 2b-3 / 2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册任何工具：在 agent/created 时给 Adg PTC preset 的 agent 注册一段系统提示词 section；
+# 正文是 provider，每次组装时按当前 profile 实际安装的相关插件动态生成「派子代理要带上哪些工具名」。
+ctx_tools_src="$here/subplugins/context-tools"
+ctx_tools_dest="$root/plugins/adg-context-tools"
+ctx_tools_note=""
+ctx_tools_skipped=0
+ctx_tools_in_profile=""
+if [ ! -f "$ctx_tools_src/package.json" ]; then
+  ctx_tools_note="未找到 $ctx_tools_src，跳过 subplugins/context-tools/ 插件部署"
+  ctx_tools_skipped=1
+else
+  mkdir -p "$ctx_tools_dest/lib"
+  ctx_tools_copied=0
+  for ctx_tools_rel in index.mjs lib/catalog.mjs lib/probe.mjs cordis.patch.yml \
+    package.json AGENTS.md design.md testing-guide.md; do
+    if [ ! -f "$ctx_tools_src/$ctx_tools_rel" ]; then
+      ctx_tools_note="subplugins/context-tools/ 部署不完整：源里缺 $ctx_tools_rel"
+      ctx_tools_skipped=1
+      break
+    fi
+    if [ -f "$ctx_tools_dest/$ctx_tools_rel" ] && cmp -s "$ctx_tools_src/$ctx_tools_rel" "$ctx_tools_dest/$ctx_tools_rel"; then
+      continue
+    fi
+    cp "$ctx_tools_src/$ctx_tools_rel" "$ctx_tools_dest/$ctx_tools_rel"
+    ctx_tools_copied=$((ctx_tools_copied + 1))
+  done
+  if [ "$ctx_tools_skipped" -eq 0 ]; then
+    if [ "$ctx_tools_copied" -gt 0 ]; then
+      ctx_tools_note="subplugins/context-tools/ 插件 -> $ctx_tools_dest（本次更新 $ctx_tools_copied 个文件）"
+    else
+      ctx_tools_note="subplugins/context-tools/ 插件 -> $ctx_tools_dest（已是最新，无需拷贝）"
+    fi
+  fi
+fi
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # 源文件永远只有 preset/preset.yml + preset/agent.cordis.yml；bundle/adg-*/ 是构建产物
 # （在 .gitignore 里），每次安装都重新生成，所以没有人需要手改 patch。
@@ -847,6 +883,44 @@ for name in $profiles; do
         done
   fi
 
+  # 4c-10. adg-context-tools 插件（动态上下文工具提示）也装进这个 profile。同 4c-8 形。
+  if [ "$ctx_tools_skipped" -eq 1 ]; then
+    echo "  profile -> $name : adg-context-tools 未部署（$ctx_tools_note）—— 系统提示词里不会有动态上下文工具说明" >&2
+  else
+    ctx_tools_in_profile="$profile_dir/node_modules/adg-context-tools/package.json"
+    if [ -f "$ctx_tools_in_profile" ]; then
+      echo "  profile -> $name : adg-context-tools 已经在 node_modules 里"
+    elif ! command -v dsh >/dev/null 2>&1; then
+      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-context-tools 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$ctx_tools_dest" >&2
+    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$ctx_tools_dest"); then
+      echo "  profile -> $name : 已装 adg-context-tools"
+    else
+      echo "  profile -> $name : adg-context-tools 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
+    fi
+  fi
+
+  # 4c-11. 读回来断言 adg-context-tools 的三格（同 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 的口径）。
+  if [ "$ctx_tools_skipped" -eq 0 ]; then
+    node -e '
+      const fs = require("fs");
+      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
+      let name = "";
+      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
+      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
+      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
+      if (name === pkgName && depLine && listed) {
+        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
+      } else if (name === pkgName) {
+        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
+      } else {
+        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
+      }' "$manifest" "$ctx_tools_in_profile" adg-context-tools \
+      | while IFS= read -r ctx_tools_verdict; do
+          echo "  profile -> $name : adg-context-tools $ctx_tools_verdict"
+        done
+  fi
+
   node -e '
     const fs = require("fs");
     const [manifest, bundleName] = process.argv.slice(1);
@@ -903,7 +977,7 @@ for (const pair of pairs) {
     const missing = expected.filter(r => !fs.existsSync(path.join(copy, r)));
     if (missing.length) console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本缺 " + missing.length + " 个文件（" + missing[0] + "…）—— 关掉 dsh 后重跑本脚本，或 dsh plugin --profile " + name + " add \"file:" + dest + "\"");
   }
-}' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest"
+}' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest" "adg-context-tools=$ctx_tools_dest"
 
 echo "  browser -> $browser_note"
 echo "  desktop -> $desktop_note"
@@ -911,6 +985,7 @@ echo "  notify  -> $notify_note（notify_user 工具；每个 profile 的安装�
 echo "  delegate -> $delegate_note（delegate 工具 —— 唯一的委派入口；只有调度智能体拿得到，子代理拿不到。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
 echo "  settings -> $settings_note（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
 echo "  skill-inject -> $inject_note（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 thinking-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
+echo "  context-tools -> $ctx_tools_note（动态上下文工具提示：每次组装系统提示词时探测当前 profile 装了哪些相关插件，并生成「派子代理要带上哪些工具名」的说明；不注册工具）"
 echo ""
 echo "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
 echo "（preset 走的是一条独立的 patch 层：dsh --profile <name> --dump-config 能确认它被读到，"

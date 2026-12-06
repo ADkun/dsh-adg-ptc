@@ -1,0 +1,44 @@
+{
+  "name": "adg-context-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "上下文工具委派提示插件：每次组装系统提示词时，按当前 profile 已安装的相关插件动态生成「派子代理必须写入 tools 的工具名」说明（不注册任何工具）",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./lib/catalog.mjs": "./lib/catalog.mjs",
+    "./lib/probe.mjs": "./lib/probe.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "lib/catalog.mjs",
+    "lib/probe.mjs",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "design.md",
+    "testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "system-prompt",
+    "delegate",
+    "context-tools"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
