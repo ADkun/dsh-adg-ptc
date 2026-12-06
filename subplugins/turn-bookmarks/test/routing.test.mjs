@@ -628,17 +628,33 @@ test('星标默认隐藏、悬停/聚焦/已收藏才淡入（不占位、不破
   );
 });
 
-test('DS Bot 皮肤解禁原生轮次导航（结构选择器、不写死哈希、宽屏限定、让出 gutter）', () => {
+// 注意：本用例只守护源码结构与选择器覆盖；气泡与轨道的实际重叠必须真机量（源码测不出压字）。
+test('DS Bot 皮肤解禁原生轮次导航，让位命中用户气泡内容层而非 data-chat-flow', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   assert.equal(
-    source.includes('@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] [data-chat-flow]{padding-right:40px!important}}'),
+    source.includes('@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] .bt-umsg [class*="_bubble"]{margin-right:60px!important}}'),
     true,
-    '必须在宽屏且 body[data-bt-layout] 下解禁 DS Bot 隐藏的原生轨道，并给消息列留 40px 右 gutter',
+    '必须在宽屏且 body[data-bt-layout] 下解禁原生轨道，并用 .bt-umsg [class*="_bubble"] 的 margin-right:60px 给右对齐用户气泡让位',
+  );
+  assert.equal(
+    source.includes('.bt-umsg [class*="_bubble"]{margin-right:60px!important}'),
+    true,
+    '让位必须覆盖用户消息内容层：用户气泡包裹层不带 data-chat-flow，只改列/助手行会漏掉用户气泡',
+  );
+  assert.equal(
+    /\[data-chat-flow\]\s*\{[^}]*padding-right/.test(source),
+    false,
+    '不要再给 [data-chat-flow]（列/助手行）加 padding：会缩助手且被轨道一起带走',
+  );
+  assert.equal(
+    /padding-right\s*:\s*40px/.test(source),
+    false,
+    '旧的 40px padding 拍脑袋方案必须移除',
   );
   assert.equal(
     /eGxaPq_|pI_x6G_/.test(source),
     false,
-    '禁止写死 DSH 构建期哈希类名；只用 [class*="_marks"] 等结构选择器',
+    '禁止写死 DSH 构建期哈希类名；只用 [class*="_marks"] / .bt-umsg 等结构选择器',
   );
   assert.equal(
     source.includes('function startBotRail()'),

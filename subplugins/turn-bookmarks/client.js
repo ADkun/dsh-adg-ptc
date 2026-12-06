@@ -121,9 +121,11 @@ window.__ModuleLoader__.load({
       '.atb_star:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
       '@media (hover:none){.atb_star{opacity:1}}',
       // DS Bot 皮肤默认隐藏了 DSH 原生轮次导航（ds-bot/src/client/styles-dsh.js 的 div:has(> nav [class*="_marks"]){display:none!important}），
-      // 并叠加 DSH 自己的 @container (width<=900px) 窄宽兜底；这里仅在宽屏 + DS Bot 皮肤下解禁，并给消息列留右侧 gutter 防 28px 轨道压字。
+      // 并叠加 DSH 自己的 @container (width<=900px) 窄宽兜底；这里仅在宽屏 + DS Bot 皮肤下解禁。
       // 只用结构选择器 [class*="_marks"]，不写死构建期哈希类名。
-      '@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] [data-chat-flow]{padding-right:40px!important}}',
+      // 让位只作用于右对齐的用户气泡内容层（.bt-umsg 里的 _bubble）：margin 只平移不缩宽；
+      // 助手气泡受 DS-Bot --bt-msg-w:0.8 限制，右缘本就离轨道很远（实测窄列 1173 < 导航左缘 1284），不给它加 padding 以免白缩内容。
+      '@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}body[data-bt-layout] div:has(> nav [class*="_marks"])>nav{display:block!important}body[data-bt-layout] .bt-umsg [class*="_bubble"]{margin-right:60px!important}}',
       'button[data-index][data-adg-tb="1"]:before{background:' + PINK + ' !important;opacity:1 !important;transform:translateY(-50%) scaleX(1) !important}',
       '[data-chat-turn][data-chat-flow-kind="user"][data-adg-tb="1"]{box-shadow:inset 3px 0 0 0 ' + PINK + '}',
       '@media (prefers-reduced-motion: reduce){.atb_star{transition:none}}',
