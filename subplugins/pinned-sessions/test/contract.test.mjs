@@ -124,6 +124,22 @@ test('浮窗的稳定性契约：滚动只重锚不收起、点行不弹卡、�
   );
 });
 
+test('行首状态指示：转环 / 圆点与原生同一套几何，颜色只走 state 令牌', () => {
+  // 几何：原生是 14px 的 24 视框双圆（轨道 + 12/150 的弧），圆点是 10px 框里 60% 的实心圆。
+  assert.ok(clientSource.includes("svg.setAttribute('viewBox', '0 0 24 24')"), '转环用原生那个 24 视框');
+  assert.match(clientSource, /stroke-dasharray:12 150/, '弧的初始 dasharray 与原生相同');
+  assert.match(clientSource, /animation:adg-ps-spin 1\.5s linear infinite/, '转环 1.5s 一圈');
+  assert.match(clientSource, /\.adg-ps-dot\{[^}]*width:10px;height:10px/, '圆点 10px');
+  assert.match(clientSource, /\.adg-ps-dot::after\{[^}]*inset:20%/, '实心圆占 60%');
+  // 颜色只准走 state 令牌（不许写死色值）。
+  assert.ok(clientSource.includes('--dsw-alias-state-success-primary'), '已完成走 success 令牌');
+  assert.ok(clientSource.includes('--dsw-alias-state-warn-primary'), '待处理走 warn 令牌');
+  // 无障碍与降级：指示器本身 aria-hidden（行上 aria-label 已经把状态念出来），并尊重减少动效。
+  assert.match(clientSource, /dot\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.match(clientSource, /svg\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.ok(clientSource.includes('prefers-reduced-motion'), '减少动效时不转');
+});
+
 test('取消置顶：悬停才露出的图钉按钮，点它只取消置顶、不打开会话', () => {
   assert.match(clientSource, /\.adg-ps-pin\{[^}]*display:none/, '静止不显示：只在悬停 / 键盘聚焦时露出来');
   assert.match(

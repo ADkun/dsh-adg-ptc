@@ -37,7 +37,7 @@ last_reviewed: 2026-12-08
 | 谁被置顶、顺序 | `ctx.get('workspaces').list` 的 `pinnedSessionIds` | **最近置顶在前**，直接按它的顺序渲染 |
 | 谁被归档 | 同上 `archivedSessionIds` | 归档行在 dsh 的默认过滤下本来就不可见，这里同样剔除 |
 | 会话标题 / 时间 / 是否占位 / 来源 | `ctx.get('sessions').list` 的 `byId[id]` | `displayTitle` → `title` → id；`blank`、`origin==='subagent'` 剔除 |
-| 运行中 / 待审批 / 待回答 / 未读完成 | `ctx.get('uiSession').sessionStatus`（`getSnapshot()` 是 `Map<sessionId, {running, pendingInteraction, completionUnread}>`） | 与原生行左侧那颗状态点**同源** |
+| 运行中 / 待处理 / 未读完成 | `ctx.get('uiSession').sessionStatus`（`getSnapshot()` 是 `Map<sessionId, {running, pendingInteraction, completionUnread}>`） | 与原生行左侧那颗状态点**同源**，也照它画在行首（见「状态指示」） |
 | 当前显示在主视图的会话 | `ctx.get('layout').panelInfo` 的 `activePanelId` + `retainedBy.mainView > 0` | `activePanelId === null` 时才有选中态（与原生一致：面板打开时侧边栏不点亮） |
 | 打开会话 | `ctx.get('uiWorkspace').openSession(id)` | 与原生行同一个入口 |
 | 取消置顶 | `ctx.get('uiWorkspace').unpinSession(id)`；权限 `ctx.get('uiSession').whenAccess(sessionId, 'workspace/unpinSession', …)` | 与原生 `useSessionAccess` **同一个入口**；这条动作挂在 **session** 资源上（`source('workspace', …)` 永远是 false） |
@@ -61,7 +61,7 @@ div.adg-ps-group[data-adg-pinned-group]
 │  └─ span.adg-ps-label                → 「已置顶」
 └─ div.adg-ps-rows
    └─ div.adg-ps-row[role=treeitem][data-row-key="session:<id>"][aria-selected][tabindex=0][data-adg-pinned-row]
-      ├─ span.adg-ps-slot（空占位：只为让标题与原生会话标题对齐）
+      ├─ span.adg-ps-slot（16px 的行首格：空闲时留空，只为让标题与原生会话标题对齐；有状态时画圆点 / 转环）
       ├─ span.adg-ps-title
       ├─ span.adg-ps-meta                          → 状态 / 相对时间（静止时可见）
       └─ button.adg-ps-pin → <svg data-icon="dsw-icon-pin-fill-regular" 14×14>（悬停 / 键盘聚焦才出现；没有权限时这颗按钮根本不建）
@@ -120,6 +120,23 @@ div.adg-ps-group[data-adg-pinned-group]
 | 层级 | `z-index: 100` | 100 |
 | 左边缘 | 280（行右 272 + 8） | 280 |
 | 指针 | `pointer-events: none` | 卡片可点（点一下复制） |
+## 状态指示：行首那一格
+
+原生会话行把「这个会话现在怎么样」画在标题左边那一格里，我们照同一套画 —— 聚合行离开它自己的工作区分组之后，这是唯一还能看出「谁在跑、谁在等我」的地方。
+
+| 状态 | 画什么 | 颜色 | 原生对照 |
+|---|---|---|---|
+| 待处理（`pendingInteraction` 有值） | 10px 的实心圆点 | `--dsw-alias-state-warn-primary`（黄） | `StateDot` 的 `warning` |
+| 运行中 | 14px 的转环（24 视框、两条 r=9.5 的弧、stroke 2：轨道 opacity .25 + 12/150 的弧） | `--dsw-alias-label-tertiary` | `StateDot` 的 `ongoing` |
+| 输出结束、还没打开过（`completionUnread`） | 10px 的实心圆点 | `--dsw-alias-state-success-primary`（绿） | `StateDot` 的 `done` |
+| 其余（idle） | 什么都不画，留空 | — | 原生也是 `state !== 'idle'` 才画 |
+
+排序是 `pendingInteraction` > `running` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。
+
+**右侧那格因此不再用字重复状态**：只剩「待处理给紧凑标签（`status.compact.*`，原生也这么写）、其余给相对时间」。原先「进行中 / 已完成」那两行文字撤掉了 —— 转环和绿点已经说了同一件事，再写一遍就是同一信息占两格。
+
+几何与节奏都照原生抄（1.5s 一圈、`stroke-dasharray` 12→24→12 的呼吸），并带 `prefers-reduced-motion` 分支（不转、弧停在 18/150）。指示器本身 `aria-hidden`，状态由行的 `aria-label` 念出来（`标题 · 工作区 · 状态 · 时间`），读屏不会听到两遍。
+
 ## 取消置顶：行右侧那颗图钉
 
 聚合把会话从各自的工作区里搬了出来，取消置顶也就得在这里能做 —— 否则用户得先想起它属于哪个工作区、展开、再去找那颗按钮。

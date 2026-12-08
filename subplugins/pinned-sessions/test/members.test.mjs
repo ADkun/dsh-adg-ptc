@@ -126,3 +126,37 @@ test('relativeTime：时间戳在未来（时钟回拨）算「刚刚」，不�
   assert.deepEqual(client.relativeTime(now + 60_000, now), { unit: 'now', n: 0 });
   assert.deepEqual(client.relativeTime(0, now), { unit: 'now', n: 0 });
 });
+
+test('statusOf：待处理 > 运行中 > 已完成，idle 留空（与原生会话行同一套排序）', () => {
+  const t = (key, params) => key + (params && params.n !== undefined ? ':' + params.n : '');
+  assert.equal(client.statusOf(undefined, t), null);
+  assert.equal(client.statusOf(null, t), null);
+  assert.equal(client.statusOf({ running: false, completionUnread: false }, t), null);
+  assert.deepEqual(
+    client.statusOf({ running: true, completionUnread: true }, t),
+    { state: 'ongoing', label: 'status.running' },
+    '还在跑的时候，"已完成"那颗绿点不该抢在上面',
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, completionUnread: true }, t),
+    { state: 'done', label: 'status.completed' },
+  );
+  assert.deepEqual(
+    client.statusOf({ running: true, pendingInteraction: { kind: 'approval' } }, t),
+    { state: 'warning', label: 'status.waitingApproval' },
+    '待处理压过运行中：等用户答复的时候，转环会让位给黄点',
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, pendingInteraction: { kind: 'plan-review' } }, t),
+    { state: 'warning', label: 'status.planReview' },
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, pendingInteraction: { kind: 'question' } }, t),
+    { state: 'warning', label: 'status.waitingAnswer' },
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, pendingInteraction: { kind: 'approval' }, completionUnread: true }, t),
+    { state: 'warning', label: 'status.waitingApproval' },
+    '待处理压过已完成的绿点',
+  );
+});

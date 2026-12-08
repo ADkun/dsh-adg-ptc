@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 21 个用例
+cd subplugins/pinned-sessions && node --test test                        # 23 个用例
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -25,6 +25,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 剔除四种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现 |
 | 标题链 | `displayTitle` → `title` → `id`（空串按没有算） |
 | 坏输入 | `undefined` / 缺字段 → 空数组，不抛错 |
+| 状态三态 | `statusOf` 的排序（待处理 > 运行中 > 已完成）、三种 `kind` 各自的 label、`running` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
 | 工作区归属 | 行的 `workspace` = 该会话所属工作区的 `{title, path}`；不在任何工作区的会话是 `null`；顺序仍只由 `pinnedSessionIds` 决定 |
 | 坏工作区条目 | `items` 为 `undefined` / 空 / 含 `null` / 缺 `sessionIds` / `sessionIds` 不是数组 → 一律当没有，`workspace=null`，不抛错 |
 | 双认领 | 同一个会话同时在两个工作区的 `sessionIds` 里 → 用第一个（与 dsh `owningGroupKey` 的「先找到就算」一致） |
@@ -43,6 +44,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
 | 只碰自己的节点 | `data-adg-pinned-group` / `data-adg-pinned-row` / `data-adg-pinned-tip` 都在；类名一律 `adg-ps-` 前缀 |
 | 不注册槽 | 源码里没有 `ctx.slots` |
+| 行首状态指示 | 转环用 `viewBox="0 0 24 24"`、`stroke-dasharray:12 150`、`animation:adg-ps-spin 1.5s linear infinite`；圆点 10×10、`::after` `inset:20%`；颜色只走 `--dsw-alias-state-success-primary` / `--dsw-alias-state-warn-primary`；两处 `aria-hidden`；有 `prefers-reduced-motion` 分支 |
 | 取消置顶按钮 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` 时 `inline-flex`；时间让位那条带 `:has(.adg-ps-pin)` 守卫（没按钮的行不许把时间藏掉）；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`uiWorkspace.unpinSession(id)` 只出现一处并带 `.catch`；权限走 `uiSession.whenAccess(sessionId, 'workspace/unpinSession', …)`，源码里没有 `remoteAccess.source(` / `source('workspace'`；有 `unpinAllowed`（拿不到 whenAccess 时放开）；没有 `uiWorkspace.pinSession(` |
 | 悬停浮窗 | `.adg-ps-tip` 是 `position:fixed` + `pointer-events:none` + `z-index:100`；挂在 `document.body` 上；左边缘取 `rect.right + TIP_GAP`；放不下时 `Math.min(244, room)` 收窄；出场只 `opacity` 淡入 100ms；源码里**没有** `setAttribute('title'`；`dispose` 里摘掉浮窗 |
 
@@ -133,6 +135,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | apply 层：没有 `uiSession` | 服务缺席 → 2 行、**2 颗**按钮（本机按放开处理） |
 | apply 层：点图钉 | `uiWorkspace.unpinSession('a')` 被调用，`openSession` 一次都没被调用 |
 | apply 层：之后 | 把假快照的 `pinnedSessionIds` 从 3 个改成 2 个并推一次通知 → 那一行消失（不做乐观更新，等宿主这一跳） |
+| mount 层：行首状态 | 4 行假数据（running / warning / done / idle）：行首格都是 16×20、标题起点都在同一处；running 那格是 `svg` 14×14，`g` 的 `animation-name` 是 `adg-ps-spin`、1.5s，弧的 `stroke-dasharray` 是 `12px, 150px`；warning 是 `span` 10×10、`color: rgb(245, 158, 11)`（= `--dsw-alias-state-warn-primary`）、`::after` 的 `inset` 为 `2px`；done 是 10×10、`rgb(34, 197, 94)`；idle 那格 `childElementCount` 为 0；四行的 `aria-label` 依次带上「运行中 / 等待审批 / 已完成」 |
 | mount 层：重建后的焦点 | 聚焦第一行的图钉 → 改一个标题让签名变、`refresh()` 重建 → `document.activeElement` 仍是**那一行那颗按钮**（`adg-ps-pin` / `session:a`） |
 | mount 层：行被拿走后 | 同上聚焦，再把那一行从 `rows` 里去掉并 `refresh()` → 焦点落到**原位置那一行**（`adg-ps-row` / `session:b`） |
 
@@ -162,5 +165,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：正文正在流式输出（页面持续滚动）时悬停一行，卡片是否稳稳跟着行走而不是闪掉；量法：让一个会话持续输出，同时把鼠标停在一行上观察 10 秒。
 - **未观测**：会话被归档 / 被删除后是否从聚合里消失（`archivedSessionIds` 已用假数据验过，"删会话"那条路径没验过）；量法：归档一个已置顶会话，再删一个已置顶会话。
 - **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
+- **未观测**：真装配下状态的实时切换（`running` 转环 → 输出结束变绿点、等你答复变黄点）没在真实会话上跟过一轮；假数据只证了三种状态的画法与排序。量法：重启后让一个置顶会话跑起来再停下，盯聚合行首：跑着是转环、停下且没打开过是绿点、被提问时是黄点。
+- **未观测**：`prefers-reduced-motion` 下停转这一支只在样式表里，没在真实系统设置下看过。量法：Windows「设置 → 辅助功能 → 视觉效果 → 动画效果」关掉后刷新页面，看转环是否静止。
 - **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
 - **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。

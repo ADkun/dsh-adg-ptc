@@ -142,6 +142,20 @@ window.__ModuleLoader__.load({
 @media (hover:none){.adg-ps-row:has(.adg-ps-pin) .adg-ps-pin{display:inline-flex}.adg-ps-row:has(.adg-ps-pin) .adg-ps-meta{display:none}}
 @media (hover:hover){.adg-ps-pin:hover{color:var(--dsw-alias-label-primary)}}
 .adg-ps-pin:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+/* 行首那颗状态指示：与 dsh 原生会话行同一套 —— 运行中是 14px 的转环（轨道 25% 不透明、
+   12/150 的弧、1.5s 一圈），待处理与"停在你没看的会话里"是 10px 的实心圆点，其余留空。 */
+.adg-ps-dot{position:relative;display:inline-block;flex:0 0 auto;width:10px;height:10px}
+.adg-ps-dot::after{content:"";position:absolute;inset:20%;border-radius:50%;background:currentcolor}
+.adg-ps-dot[data-state="done"]{color:var(--dsw-alias-state-success-primary)}
+.adg-ps-dot[data-state="warning"]{color:var(--dsw-alias-state-warn-primary)}
+.adg-ps-spin-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}
+.adg-ps-spin-motion{transform-origin:center center;animation:adg-ps-spin 1.5s linear infinite}
+.adg-ps-spin-track,.adg-ps-spin-arc{fill:none;stroke:currentcolor;stroke-width:2;stroke-linecap:round}
+.adg-ps-spin-track{opacity:.25}
+.adg-ps-spin-arc{stroke-dasharray:12 150;animation:adg-ps-dash 1.5s ease-in-out infinite}
+@keyframes adg-ps-spin{to{transform:rotate(360deg)}}
+@keyframes adg-ps-dash{0%{stroke-dasharray:12 150;stroke-dashoffset:0}50%{stroke-dasharray:24 150;stroke-dashoffset:-6}100%{stroke-dasharray:12 150;stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.adg-ps-spin-motion,.adg-ps-spin-arc{animation:none}.adg-ps-spin-arc{stroke-dasharray:18 150;stroke-dashoffset:-3}}
 .adg-ps-rows>*+*{margin-top:2px}
 .adg-ps-rows:empty{display:none}
 /* 悬停浮窗：与 dsh 自己的工作区悬停卡片同款 —— 244 宽（内容 212）、12/16 内边距、
@@ -342,6 +356,37 @@ window.__ModuleLoader__.load({
         return null;
       }
 
+      /** 状态圆点：10px 的框里 60% 的实心圆，颜色由 data-state 决定（同一套 state 令牌）。 */
+      function makeDot(doc, state) {
+        const dot = doc.createElement('span');
+        dot.className = 'adg-ps-dot';
+        dot.setAttribute('data-state', state);
+        dot.setAttribute('aria-hidden', 'true');
+        return dot;
+      }
+
+      /** 运行中的转环：与原生同一个 24 视框里的两条弧（轨道 + 12/150 的弧）。 */
+      function makeSpinner(doc) {
+        const svg = doc.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('class', 'adg-ps-spin-svg');
+        svg.setAttribute('width', '14');
+        svg.setAttribute('height', '14');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const motion = doc.createElementNS(SVG_NS, 'g');
+        motion.setAttribute('class', 'adg-ps-spin-motion');
+        for (const name of ['adg-ps-spin-track', 'adg-ps-spin-arc']) {
+          const circle = doc.createElementNS(SVG_NS, 'circle');
+          circle.setAttribute('class', name);
+          circle.setAttribute('cx', '12');
+          circle.setAttribute('cy', '12');
+          circle.setAttribute('r', '9.5');
+          motion.appendChild(circle);
+        }
+        svg.appendChild(motion);
+        return svg;
+      }
+
       function buildRow(row) {
         const element = doc.createElement('div');
         element.className = 'adg-ps-row';
@@ -356,12 +401,16 @@ window.__ModuleLoader__.load({
         if (row.path) element.setAttribute('data-adg-path', row.path);
         // 读屏器念的名字把行上看得见的（标题 / 状态或时间）和只有悬停才看得见的
         // （哪个工作区）合在一处 —— 与原生行"状态 标题 时间 已置顶"的念法同一个意思。
-        element.setAttribute(
-          'aria-label',
-          row.workspace ? row.title + ' · ' + row.workspace + ' · ' + row.meta : row.title + ' · ' + row.meta,
-        );
+        const spoken = [row.title];
+        if (row.workspace) spoken.push(row.workspace);
+        if (row.statusLabel) spoken.push(row.statusLabel);
+        spoken.push(row.meta);
+        element.setAttribute('aria-label', spoken.join(' · '));
         const slot = doc.createElement('span');
         slot.className = 'adg-ps-slot';
+        // 状态只画在行首这一格：运行中转环、待处理与未读完成是圆点、其余留空（原生同样留空）。
+        if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));
+        else if (row.status === 'warning' || row.status === 'done') slot.appendChild(makeDot(doc, row.status));
         const title = doc.createElement('span');
         title.className = 'adg-ps-title';
         title.textContent = row.title;
@@ -588,15 +637,30 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 右侧那格文案：待处理 > 进行中 > 已完成 > 相对时间（原生行用圆点表示状态，这里用字）。 */
-    function metaText(row, statuses, now, t) {
-      const status = statuses && typeof statuses.get === 'function' ? statuses.get(row.id) : undefined;
+    /**
+     * 行首那颗状态指示：与 dsh 原生会话行同一套排序（待处理 > 运行中 > 已完成），
+     * 其余状态（idle）什么都不画 —— 原生也是把 idle 画成空格。
+     */
+    function statusOf(status, t) {
+      if (!status) return null;
+      const kind = status.pendingInteraction ? status.pendingInteraction.kind : undefined;
+      if (kind === 'approval') return { state: 'warning', label: t('status.waitingApproval') };
+      if (kind === 'plan-review') return { state: 'warning', label: t('status.planReview') };
+      if (kind === 'question') return { state: 'warning', label: t('status.waitingAnswer') };
+      if (status.running) return { state: 'ongoing', label: t('status.running') };
+      if (status.completionUnread) return { state: 'done', label: t('status.completed') };
+      return null;
+    }
+
+    /**
+     * 右侧那格文案：待处理给紧凑标签（原生也这么写），其余一律相对时间 ——
+     * 运行中 / 待处理 / 已完成这三种状态本身由行首那颗指示器表达，不再用字重复一遍。
+     */
+    function metaText(row, status, now, t) {
       const kind = status && status.pendingInteraction ? status.pendingInteraction.kind : undefined;
       if (kind === 'approval') return t('status.compact.approval');
       if (kind === 'plan-review') return t('status.compact.planReview');
       if (kind === 'question') return t('status.compact.answer');
-      if (status && status.running) return t('status.running');
-      if (status && status.completionUnread) return t('status.completed');
       const ago = relativeTime(row.updatedAt, now);
       return ago.unit === 'now' ? t('time.now') : t('time.' + ago.unit, { n: ago.n });
     }
@@ -688,11 +752,15 @@ window.__ModuleLoader__.load({
           expanded: !readCollapsed(),
           rows: members.map(row => {
             trackUnpin(row.id);
+            const status = statuses && typeof statuses.get === 'function' ? statuses.get(row.id) : undefined;
+            const indicator = statusOf(status, t);
             return {
               id: row.id,
               title: row.title,
               selected: row.id === current,
-              meta: metaText(row, statuses, now, t),
+              meta: metaText(row, status, now, t),
+              status: indicator === null ? null : indicator.state,
+              statusLabel: indicator === null ? null : indicator.label,
               workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
               path: row.workspace === null ? '' : row.workspace.path,
               unpin: unpinAllowed.get(row.id) === true,
@@ -742,6 +810,7 @@ window.__ModuleLoader__.load({
     exports.mount = mount;
     exports.name = 'adg-pinned-sessions';
     exports.pinnedMembers = pinnedMembers;
+    exports.statusOf = statusOf;
     exports.relativeTime = relativeTime;
     return module.exports;
   },

@@ -2,7 +2,7 @@
 
 本模块 = 一个 dsh 插件包 **`adg-pinned-sessions`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「已置顶」目录**，把**所有工作区**里被置顶的会话聚到一起 —— 组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**。行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧还会露出**一颗与原生行同款的图钉，点它就是取消置顶**。除这一条 `unpinSession` 之外只读：不提供置顶、不落盘任何东西、不新增路由。
+- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「已置顶」目录**，把**所有工作区**里被置顶的会话聚到一起 —— 组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**。行首那一格与原生会话行同款地画**状态**（运行中＝转环、待处理＝黄点、未读完成＝绿点、其余留空），行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧还会露出**一颗与原生行同款的图钉，点它就是取消置顶**。除这一条 `unpinSession` 之外只读：不提供置顶、不落盘任何东西、不新增路由。
 - **宿主半边**（`index.mjs`）：**空的**。置顶集合本来就在宿主的工作区注册表里（`workspaces.list` 的 `pinnedSessionIds`），客户端直接读，所以这里不需要路由、不需要 sidecar。
 
 **不注册任何工具。** 设计与不变量见 [design.md](design.md)，验证与真机读数见 [testing-guide.md](testing-guide.md)。
@@ -49,7 +49,8 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 你要做什么 | 先读 | 再读 |
 |---|---|---|
 | 改"谁算置顶"（排序、剔除规则、标题取值） | `client.js` 的 `pinnedMembers` | `test/members.test.mjs` 的用例 + [design.md](design.md) 的「成员规则」 |
-| 改行右侧那格文案（状态 / 相对时间） | `client.js` 的 `metaText` 与 `relativeTime` | dsh 的 `workspace` 命名空间键表（`status.compact.*` / `time.*`） |
+| 改行首那颗状态指示（转环 / 圆点 / 排序 / 尺寸） | `client.js` 的 `statusOf` / `makeDot` / `makeSpinner` / `STYLE` 的 `.adg-ps-dot` 与 `.adg-ps-spin-*` | [design.md](design.md) 的「状态指示」+ [testing-guide.md](testing-guide.md) 的状态读数（原生 `StateDot` 的 `data-state`） |
+| 改行右侧那格文案（待处理标签 / 相对时间） | `client.js` 的 `metaText` 与 `relativeTime` | dsh 的 `workspace` 命名空间键表（`status.compact.*` / `time.*`） |
 | 改外观（尺寸、间距、hover） | `client.js` 的 `STYLE` | [testing-guide.md](testing-guide.md) 的「真机读数」 |
 | 改插入点 / 自愈 / 折叠 | `client.js` 的 `anchorHeader` / `refresh` / `toggle` | [design.md](design.md) 的「视图与自愈」 |
 | 改取消置顶按钮（外观 / 权限 / 失败处理） | `client.js` 的 `buildRow` 里那颗 `button.adg-ps-pin`、`apply` 的 `trackUnpin` / `unpinAllowed` / `unpin` | [design.md](design.md) 的「取消置顶：行右侧那颗图钉」+ [testing-guide.md](testing-guide.md) 的取消置顶读数 |
@@ -70,4 +71,4 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 部署由 `install.ps1` 的第 2b-11 步（把 `subplugins/pinned-sessions/` 拷到用户根的稳定副本）与第 4c-22 / 4c-23 步（逐 profile `dsh plugin --profile <n> add "file:<稳定副本>"` + 读回断言三格）完成。**`install.sh` 不管本模块**（与 turn-bookmarks 等一致）—— Windows 上装本模块走 `install.ps1`。
 
-**观测到哪一步**：三层在真机 3080 页面上验过 —— **浮窗那一层**（内容 / 摆位 / 160ms 延迟 / 滚动跟随 / 点行不弹卡 / 键盘弹卡 / 重建接回 / 窄容器收窄 / 卸载回收，在页面内嵌的隔离 iframe 里驱动同一份源码量）、**`mount` 层**（结构 / 几何 / 折叠 / hover / 点击回调 / dispose，假数据驱动；含悬停才露出的取消置顶图钉：悬停后 `display:flex`、那格时间让位、点它只回调 `unpin` 不回调 `openSession`、焦点在按钮上重建后仍落在同一颗按钮、那一行被拿走时落到原位置那一行）与 **`apply` 层**（真 `apply` + 假服务：四个订阅、置顶集合变化即时增删、归档剔除、面板打开时选中态消失、折叠与 `localStorage` 往返、卸载零残留），读数见 [testing-guide.md](testing-guide.md) 的四张「已在真机 DOM 上验证」表。**仍未观测的是「真装配」那一层**：真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务（通知时机与次数）、真实的 `uiWorkspace.openSession`、rail 与搜索态下的整组消失与复原、语言切换、整页刷新后的折叠恢复、删会话。逐条量法见同文件「未观测项」。
+**观测到哪一步**：三层在真机 3080 页面上验过 —— **浮窗那一层**（内容 / 摆位 / 160ms 延迟 / 滚动跟随 / 点行不弹卡 / 键盘弹卡 / 重建接回 / 窄容器收窄 / 卸载回收，在页面内嵌的隔离 iframe 里驱动同一份源码量）、**`mount` 层**（结构 / 几何 / 折叠 / hover / 点击回调 / dispose，假数据驱动；行首状态四态：转环 14×14 `adg-ps-spin 1.5s` + 轨 12/150、黄点/绿点 10×10、idle 留空；含悬停才露出的取消置顶图钉：悬停后 `display:flex`、那格时间让位、点它只回调 `unpin` 不回调 `openSession`、焦点在按钮上重建后仍落在同一颗按钮、那一行被拿走时落到原位置那一行）与 **`apply` 层**（真 `apply` + 假服务：四个订阅、置顶集合变化即时增删、归档剔除、面板打开时选中态消失、折叠与 `localStorage` 往返、卸载零残留），读数见 [testing-guide.md](testing-guide.md) 的四张「已在真机 DOM 上验证」表。**仍未观测的是「真装配」那一层**：真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务（通知时机与次数）、真实的 `uiWorkspace.openSession`、rail 与搜索态下的整组消失与复原、语言切换、整页刷新后的折叠恢复、删会话。逐条量法见同文件「未观测项」。
