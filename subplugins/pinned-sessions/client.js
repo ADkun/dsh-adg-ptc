@@ -1,11 +1,12 @@
 /**
  * adg-pinned-sessions — 浏览器半边。
  *
- * 在侧边栏的会话树最上方加一个「已置顶」目录：把**所有工作区**里被置顶的会话聚到
- * 一起。组头像工作区分组一样可折叠（折叠状态记在浏览器本地），行点一下就打开那个
- * 会话，但不能删除 —— 它不是一个真工作区，只是这份置顶集合的一份视图。悬停时行右侧会露
- * 出与原生会话行同款的那颗图钉，点它就是**取消置顶**（本插件唯一的写入口，判据与原生行
- * 同一条资源权限；不提供删除、也不提供置顶 —— 置顶得先有一个真会话行）。
+ * 在侧边栏的会话树最上方加一个「关注」目录：把**所有工作区**里被置顶的会话，加上
+ * 没置顶但此刻有事的会话（正在跑 / 等你答复 / 输出结束了你还没看）聚到一起。组头像
+ * 工作区分组一样可折叠（折叠状态记在浏览器本地），行点一下就打开那个会话，但不能删除
+ * —— 它不是一个真工作区，只是「我在关心哪些会话」的一份视图。悬停时行右侧会露出与原生
+ * 会话行同款的那颗图钉：置顶行上是**取消置顶**、只因状态进来的行上是**置顶**（钉住就
+ * 不再随状态消失）。这两个是仅有的写入口，判据与原生行同一条资源权限。
  *
  * 为什么是 DOM 注入而不是注册一个槽：左侧边栏只有一个 sidebar.workspaces（single）
  * 槽，由 dsh 自己的 WorkspaceBrowser 独占，槽契约里没有"再插一个分组"的位置。所以
@@ -31,15 +32,22 @@ window.__ModuleLoader__.load({
     const exports = module.exports;
 
     /** 头部行的 data-row-key：与真工作区行同形，但用的不是任何工作区的 id。 */
-    const GROUP_ROW_KEY = 'workspace:adg-pinned';
+    const GROUP_ROW_KEY = 'workspace:adg-following';
     const SESSION_PREFIX = 'session:';
     /** 折叠状态存浏览器本地：这是每个用户的界面偏好，不该写进项目的设置文件。 */
-    const COLLAPSED_KEY = 'adg.pinnedSessions.collapsed';
+    const COLLAPSED_KEY = 'adg.following.collapsed';
     const STYLE_TAG = 'adg-pinned-sessions';
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
+    const ICON_FOLLOW = 'dsw-icon-eye-outline-regular';
     const ICON_PIN = 'dsw-icon-pin-fill-regular';
     const ICON_ARROW = 'dsw-icon-triangle-right-fill-regular';
+    /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
+    const LOCALE_NS = 'adg-pinned-sessions';
+    const DICT = { zh: { group: '关注' }, en: { group: 'Following' } };
+    /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
+    const ACTION_PIN = 'workspace/pinSession';
+    const ACTION_UNPIN = 'workspace/unpinSession';
     const MINUTE = 6e4;
     const HOUR = 36e5;
     const DAY = 864e5;
@@ -62,11 +70,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 聚合成员：置顶集合与会话摘要的交集，剔掉已归档、占位(blank)、子代理起源三种行 ——
-     * 判据与 dsh 自己的侧边栏一致（归档行在默认过滤下不可见、占位行不是真会话、
-     * 子代理会话不进侧边栏）。顺序就是 pinnedSessionIds 的顺序：最近置顶在最上面。
-     */
-    /**
      * 会话 → 所属工作区：就是 dsh 的 owningGroupKey 那份判定（会话 id 在那个工作区的
      * sessionIds 里，它就属于那个工作区），只是反过来做成一张表。不在任何工作区里的
      * 会话（未分组）表里没有它 —— 返回 undefined，由调用方补"未分组"的本地化名字。
@@ -88,25 +91,72 @@ window.__ModuleLoader__.load({
       return index;
     }
 
-    function pinnedMembers(list, snapshot) {
+    /** 会话状态表就是 uiSession.sessionStatus 的快照（Map）；拿不到那个服务时它不存在。 */
+    function statusFor(statuses, id) {
+      if (!statuses || typeof statuses.get !== 'function') return undefined;
+      return statuses.get(id);
+    }
+
+    /** 状态档位：等待答复 0、运行中 1、未读完成 2、其余（idle）null —— 与原生同一套先后。 */
+    function statusRank(status) {
+      if (!status) return null;
+      if (status.pendingInteraction) return 0;
+      if (status.running) return 1;
+      if (status.completionUnread) return 2;
+      return null;
+    }
+
+    /**
+     * 关注成员 = 置顶集合 ∪ 只因状态进来的会话。
+     *   置顶的在前，顺序就是 pinnedSessionIds 的顺序（最近置顶在最上面）；
+     *   其余按 等待答复 > 运行中 > 未读完成，同一档最近更新在前 —— 与 dsh 自己画状态指示的
+     *   先后同源，也与原生 "pending > running > completed" 一致。
+     * 两种行都要过同一道筛：已归档（默认过滤下不可见）、占位(blank)、子代理起源都不算，
+     * 摘要不在客户端目录里的也不算（那是别的 profile 或已删除的会话）。
+     */
+    function followMembers(list, snapshot, statuses) {
       const out = [];
       if (!list || !list.byId || !snapshot) return out;
       const archived = new Set((snapshot.archivedSessionIds || []).map(String));
       const owners = workspaceIndex(snapshot);
       const seen = new Set();
+      const usable = id => {
+        if (seen.has(id) || archived.has(id)) return null;
+        const summary = list.byId[id];
+        if (!summary || summary.blank || summary.origin === 'subagent') return null;
+        return summary;
+      };
+      const rowOf = (id, summary, pinned) => ({
+        id,
+        title: summary.displayTitle || summary.title || id,
+        updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
+        workspace: owners.get(id) || null,
+        pinned,
+      });
+
       for (const raw of snapshot.pinnedSessionIds || []) {
         const id = String(raw);
-        if (seen.has(id) || archived.has(id)) continue;
-        const summary = list.byId[id];
-        if (!summary || summary.blank || summary.origin === 'subagent') continue;
+        const summary = usable(id);
+        if (summary === null) continue;
         seen.add(id);
-        out.push({
-          id,
-          title: summary.displayTitle || summary.title || id,
-          updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
-          workspace: owners.get(id) || null,
-        });
+        out.push(rowOf(id, summary, true));
       }
+
+      // 活跃行：目录里的每个会话都要看一遍状态（跨工作区，客户端收到的状态是全量的）。
+      const active = [];
+      for (const id of Object.keys(list.byId)) {
+        const summary = usable(id);
+        if (summary === null) continue;
+        const rank = statusRank(statusFor(statuses, id));
+        if (rank === null) continue;
+        seen.add(id);
+        active.push({ rank, row: rowOf(id, summary, false) });
+      }
+      active.sort((a, b) =>
+        a.rank - b.rank
+        || b.row.updatedAt - a.row.updatedAt
+        || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0));
+      for (const item of active) out.push(item.row);
       return out;
     }
 
@@ -128,7 +178,7 @@ window.__ModuleLoader__.load({
 .adg-ps-head[aria-expanded="true"] .adg-ps-arrow{transform:rotate(90deg)}
 .adg-ps-label,.adg-ps-title{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:20px}
 .adg-ps-meta{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
-/* 取消置顶那颗图钉：与原生会话行的 hover 按钮同一套尺寸（24×24 的点击框、-4 的负边距
+/* 那颗图钉（置顶 / 取消置顶两个方向）：与原生会话行的 hover 按钮同一套尺寸（24×24 的点击框、-4 的负边距
    把视觉缩到 16、--dsw-radius-xs 的圆角、tertiary 的图标色）。静止时不占位、不显示。 */
 .adg-ps-pin{display:none;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;cursor:pointer;color:var(--dsw-alias-label-tertiary)}
 /* 悬停的节奏与原生一致：静止时右侧那格是时间，指针一进就把那格让给按钮。键盘走进来时
@@ -207,7 +257,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 把「已置顶」目录挂进侧边栏的会话树。纯呈现：数据由 read() 现取现算（已本地化的
+     * 把「关注」目录挂进侧边栏的会话树。纯呈现：数据由 read() 现取现算（已本地化的
      * 文本），这里只管建节点、摆放、折叠、点击与自愈。返回 { refresh, dispose }，
      * 因此可以脱离 cordis 在真机上用假数据驱动（testing-guide 的探针就是这么用的）。
      */
@@ -216,7 +266,7 @@ window.__ModuleLoader__.load({
       const win = doc.defaultView;
       const read = options.read;
       const openSession = options.openSession;
-      const unpin = options.unpin || (() => {});
+      const pin = options.pin || (() => {});
       const onToggle = options.onToggle || (() => {});
       const removeStyles = addStyles(doc);
       let section = null;
@@ -259,7 +309,7 @@ window.__ModuleLoader__.load({
         tip = doc.createElement('div');
         tip.className = 'adg-ps-tip';
         tip.setAttribute('role', 'tooltip');
-        tip.setAttribute('data-adg-pinned-tip', '');
+        tip.setAttribute('data-adg-follow-tip', '');
         for (const line of ['title', 'ws', 'path']) {
           const element = doc.createElement('div');
           element.className = 'adg-ps-tip-' + line;
@@ -332,7 +382,7 @@ window.__ModuleLoader__.load({
         if (row === null) { hideTip(); return; }
         const rect = row.getBoundingClientRect();
         const hit = pointer === null ? null : doc.elementFromPoint(pointer.x, pointer.y);
-        const stale = hit !== null && hit.closest('[data-adg-pinned-row]') !== row && doc.activeElement !== row;
+        const stale = hit !== null && hit.closest('[data-adg-follow-row]') !== row && doc.activeElement !== row;
         if (rect.bottom <= 0 || rect.top >= win.innerHeight || stale) { hideTip(); return; }
         placeTip(rect);
       }
@@ -350,7 +400,7 @@ window.__ModuleLoader__.load({
       function anchorHeader() {
         const candidates = doc.querySelectorAll('[data-sidebar-list-area] [data-row-key^="workspace:"]');
         for (const element of candidates) {
-          if (element.closest('[data-adg-pinned-group]') !== null) continue;
+          if (element.closest('[data-adg-follow-group]') !== null) continue;
           return element;
         }
         return null;
@@ -393,7 +443,7 @@ window.__ModuleLoader__.load({
         element.setAttribute('role', 'treeitem');
         element.setAttribute('tabindex', '0');
         element.setAttribute('data-row-key', SESSION_PREFIX + row.id);
-        element.setAttribute('data-adg-pinned-row', '');
+        element.setAttribute('data-adg-follow-row', '');
         element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
         // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
         element.setAttribute('data-adg-session', row.title);
@@ -418,20 +468,23 @@ window.__ModuleLoader__.load({
         meta.className = 'adg-ps-meta';
         meta.textContent = row.meta;
         element.append(slot, title, meta);
-        // 取消置顶：只在悬停 / 键盘聚焦时露出来（见 STYLE 里那三条 :hover / :focus-visible）。
+        // 那颗图钉：置顶行上是「取消置顶」，只因状态进来的行上是「置顶」（点了就钉住，不再
+        // 随状态消失）。只在悬停 / 键盘聚焦时露出来（见 STYLE 里那几条 hover 规则）。
         // 它是 <button> 而不是"再点一次行"：点行是打开会话，两件事不能共用一个手势。
-        if (row.unpin) {
+        if (row.pinAction !== null) {
+          const action = row.pinAction;
           const button = doc.createElement('button');
           button.type = 'button';
           button.className = 'adg-ps-pin';
-          button.setAttribute('aria-label', row.unpinLabel);
+          button.setAttribute('data-action', action);
+          button.setAttribute('aria-label', row.pinLabel);
           button.appendChild(makeIcon(doc, ICON_PIN, 14));
           button.addEventListener('click', event => {
             event.preventDefault();
             event.stopPropagation();
             if (disposed) return;
             hideTip();
-            unpin(row.id);
+            pin(row.id, action);
           });
           // 这里不挂 keydown：行上的处理器看到 event.target !== element 就放行，Enter / Space
           // 由浏览器合成一次 click 交给这颗按钮。全截 keydown 会把 Ctrl+K 这类全局快捷键掐死。
@@ -465,7 +518,7 @@ window.__ModuleLoader__.load({
       function buildSection() {
         const box = doc.createElement('div');
         box.className = 'adg-ps-group';
-        box.setAttribute('data-adg-pinned-group', '');
+        box.setAttribute('data-adg-follow-group', '');
 
         head = doc.createElement('div');
         head.className = 'adg-ps-head';
@@ -476,7 +529,7 @@ window.__ModuleLoader__.load({
 
         const folder = doc.createElement('span');
         folder.className = 'adg-ps-slot adg-ps-folder';
-        folder.appendChild(makeIcon(doc, ICON_PIN, 16));
+        folder.appendChild(makeIcon(doc, ICON_FOLLOW, 16));
         const chevron = doc.createElement('span');
         chevron.className = 'adg-ps-slot adg-ps-chevron';
         chevron.appendChild(makeIcon(doc, ICON_ARROW, 14, 'adg-ps-arrow'));
@@ -520,7 +573,7 @@ window.__ModuleLoader__.load({
         // 焦点可能落在行上，也可能落在行里那颗图钉上（那颗按钮没有 data-row-key）—— 都按
         // "它所在的行"记账，重建后再原样还回去：落在按钮上的还回按钮，落在行上的还回行。
         const active = doc.activeElement;
-        const activeRow = active !== null && rowsBox.contains(active) ? active.closest('[data-adg-pinned-row]') : null;
+        const activeRow = active !== null && rowsBox.contains(active) ? active.closest('[data-adg-follow-row]') : null;
         const keepKey = activeRow === null ? null : activeRow.getAttribute('data-row-key');
         const keepPin = activeRow !== null && active !== null && active.closest('.adg-ps-pin') !== null;
         const keepIndex = activeRow === null ? -1 : Array.prototype.indexOf.call(rowsBox.children, activeRow);
@@ -542,7 +595,7 @@ window.__ModuleLoader__.load({
           // 就接回哪一行；命中不在本组里才收起。不用 :hover：刚 replaceChildren 出来的
           // 节点要等下一次 hit-test 才认 hover，这里用自己记的位置当场做一次命中测试。
           const hit = pointer === null ? null : doc.elementFromPoint(pointer.x, pointer.y);
-          const hitRow = hit === null ? null : hit.closest('[data-adg-pinned-row]');
+          const hitRow = hit === null ? null : hit.closest('[data-adg-follow-row]');
           const focused = rowByKey(keepTip);
           const hitTarget = hitRow !== null && rowsBox.contains(hitRow) ? hitRow : null;
           const focusTarget = focused !== null && doc.activeElement === focused ? focused : null;
@@ -612,7 +665,7 @@ window.__ModuleLoader__.load({
           tip.remove();
           tip = null;
         }
-        for (const leftover of doc.querySelectorAll('[data-adg-pinned-group]')) leftover.remove();
+        for (const leftover of doc.querySelectorAll('[data-adg-follow-group]')) leftover.remove();
         removeStyles();
       }
 
@@ -684,6 +737,9 @@ window.__ModuleLoader__.load({
       const uiWorkspace = ctx.get('uiWorkspace');
       const locale = ctx.locale;
       const t = locale.bind('workspace');
+      // 组名不在 dsh 的词表里（那边只有 row.pinned），自己注册一份；绑定的是同一个 LocaleFace。
+      const own = locale.bind(LOCALE_NS);
+      ctx.effect(() => locale.register(LOCALE_NS, DICT), 'adg-pinned-sessions: 文案');
       const stops = [];
       let view = null;
       let repaintTimer = 0;
@@ -698,42 +754,44 @@ window.__ModuleLoader__.load({
       };
 
       /**
-       * 取消置顶的权限：与原生会话行走**同一个入口**（`uiSession.whenAccess(sessionId,
-       * 'workspace/unpinSession', …)` —— 原生 useSessionAccess 包的就是它）。授权期间回调
-       * 生效、撤销时回调被拆掉，所以两个方向都能落进这张表：
+       * 图钉的权限：与原生会话行走**同一个入口**（`uiSession.whenAccess(sessionId, action, …)`
+       * —— 原生 PinSession 的 useSessionAccess 包的就是它）。原生那侧也是"已置顶问 unpin、
+       * 未置顶问 pin"，两个动作名各问各的，所以这里按「会话 + 动作」记账：
        *   有结论「可以」→ 建按钮；没被授权 / 还不知道 → 不建（不造点不动的死按钮）。
        * 拿不到 uiSession.whenAccess（本机、没有远程访问服务）→ 放开，当本机用。
-       * 每行只登记一次，行消失时把登记摘掉。
+       * 每行只登记一次，行消失 / 换了方向时把过期的登记摘掉。
        */
-      const unpinAllowed = new Map();
-      const unpinStops = new Map();
+      const pinAllowed = new Map();
+      const pinStops = new Map();
+      const pinKey = (sessionId, action) => sessionId + '|' + action;
 
-      function trackUnpin(sessionId) {
-        if (unpinStops.has(sessionId) || unpinAllowed.has(sessionId)) return;
+      function trackPin(sessionId, action) {
+        const key = pinKey(sessionId, action);
+        if (pinStops.has(key) || pinAllowed.has(key)) return;
         const face = uiSession;
         if (face === undefined || typeof face.whenAccess !== 'function') {
-          unpinAllowed.set(sessionId, true);
+          pinAllowed.set(key, true);
           return;
         }
         try {
-          const stop = face.whenAccess(sessionId, 'workspace/unpinSession', () => {
-            unpinAllowed.set(sessionId, true);
+          const stop = face.whenAccess(sessionId, action, () => {
+            pinAllowed.set(key, true);
             repaintLater();
-            return () => { unpinAllowed.set(sessionId, false); repaintLater(); };
+            return () => { pinAllowed.set(key, false); repaintLater(); };
           });
-          unpinStops.set(sessionId, stop);
+          pinStops.set(key, stop);
         } catch (error) {
           // 服务在、但拿不到 access 判定：按放开处理，别让一个权限查询把整组渲染废掉。
-          unpinAllowed.set(sessionId, true);
+          pinAllowed.set(key, true);
         }
       }
 
-      function forgetUnpin(keep) {
-        for (const [id, stop] of unpinStops) {
-          if (keep.has(id)) continue;
+      function forgetPin(keep) {
+        for (const [key, stop] of pinStops) {
+          if (keep.has(key)) continue;
           stop();
-          unpinStops.delete(id);
-          unpinAllowed.delete(id);
+          pinStops.delete(key);
+          pinAllowed.delete(key);
         }
       }
 
@@ -744,15 +802,19 @@ window.__ModuleLoader__.load({
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
         const current = panel === null ? mainViewSessionId(list) : null;
         const now = Date.now();
-        const members = pinnedMembers(list, snapshot);
-        // 行消失（取消置顶 / 归档）时把它的权限登记一起摘掉，不然会一直挂到页面刷新。
-        forgetUnpin(new Set(members.map(row => row.id)));
+        const members = followMembers(list, snapshot, statuses);
+        // 行消失（取消置顶 / 归档 / 状态被清掉）或者换了方向时，把过期的权限登记一起摘掉，
+        // 不然会一直挂到页面刷新。
+        const wanted = new Set();
+        for (const row of members) wanted.add(pinKey(row.id, row.pinned ? ACTION_UNPIN : ACTION_PIN));
+        forgetPin(wanted);
         return {
-          group: t('row.pinned'),
+          group: own('group'),
           expanded: !readCollapsed(),
           rows: members.map(row => {
-            trackUnpin(row.id);
-            const status = statuses && typeof statuses.get === 'function' ? statuses.get(row.id) : undefined;
+            const action = row.pinned ? ACTION_UNPIN : ACTION_PIN;
+            trackPin(row.id, action);
+            const status = statusFor(statuses, row.id);
             const indicator = statusOf(status, t);
             return {
               id: row.id,
@@ -763,8 +825,8 @@ window.__ModuleLoader__.load({
               statusLabel: indicator === null ? null : indicator.label,
               workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
               path: row.workspace === null ? '' : row.workspace.path,
-              unpin: unpinAllowed.get(row.id) === true,
-              unpinLabel: t('menu.unpinSession'),
+              pinAction: pinAllowed.get(pinKey(row.id, action)) === true ? action : null,
+              pinLabel: t(action === ACTION_UNPIN ? 'menu.unpinSession' : 'menu.pinSession'),
             };
           }),
         };
@@ -774,10 +836,12 @@ window.__ModuleLoader__.load({
         doc: document,
         read,
         openSession: id => { uiWorkspace.openSession(id); },
-        // 唯一的写入口。被宿主拒掉时只记一条 warn：行还在那儿，用户看得见它没生效。
-        unpin: id => {
-          uiWorkspace.unpinSession(id).catch(reason => {
-            console.warn('adg-pinned-sessions: unpin rejected', reason);
+        // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时只记一条 warn：
+        // 行还在那儿，用户看得见它没生效（原生那边会弹自己的 toast）。
+        pin: (id, action) => {
+          const call = action === ACTION_UNPIN ? uiWorkspace.unpinSession(id) : uiWorkspace.pinSession(id);
+          call.catch(reason => {
+            console.warn('adg-pinned-sessions: ' + action + ' rejected', reason);
           });
         },
         onToggle: expanded => { writeCollapsed(!expanded); },
@@ -797,19 +861,20 @@ window.__ModuleLoader__.load({
         return () => {
           window.removeEventListener('storage', onStorage);
           if (repaintTimer !== 0) window.clearTimeout(repaintTimer);
-          for (const [id, stop] of unpinStops) { stop(); unpinStops.delete(id); }
-          unpinAllowed.clear();
+          for (const [key, stop] of pinStops) { stop(); pinStops.delete(key); }
+          pinAllowed.clear();
           for (const stop of stops) stop();
           view.dispose();
         };
-      }, 'adg-pinned-sessions: 已置顶目录');
+      }, 'adg-pinned-sessions: 关注目录');
     }
 
     exports.apply = apply;
     exports.inject = inject;
     exports.mount = mount;
     exports.name = 'adg-pinned-sessions';
-    exports.pinnedMembers = pinnedMembers;
+    exports.followMembers = followMembers;
+    exports.statusRank = statusRank;
     exports.statusOf = statusOf;
     exports.relativeTime = relativeTime;
     return module.exports;

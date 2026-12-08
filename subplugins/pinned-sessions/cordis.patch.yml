@@ -3,9 +3,10 @@
 # 同一个包有两个半边：
 #   - 宿主半边（index.mjs）：空的。置顶集合本来就在宿主的工作区注册表里
 #     （workspaces.list 的 pinnedSessionIds），客户端直接读，不需要路由、不落盘。
-#   - 浏览器半边（client.js）：在侧边栏会话树的最上方插一个「已置顶」目录 —— 组头像
-#     工作区分组一样可折叠，行点一下就打开那个会话，但不能删除。数据全来自客户端
-#     已有的 workspaces / sessions / uiSession / layout 服务。
+#   - 浏览器半边（client.js）：在侧边栏会话树的最上方插一个「关注」目录 —— 置顶的会话
+#     加上此刻有事的会话（在跑 / 等你答复 / 输出结束未读）；组头像工作区分组一样可折叠，
+#     行点一下就打开那个会话，但不能删除。数据全来自客户端已有的 workspaces / sessions /
+#     uiSession / layout 服务。
 #
 # 行 id 必须等于 index.mjs 的 export const name；name 是包名（无版本）。
 # 本插件不注册任何工具，也不写进 preset/agent.cordis.yml（全局层同名注册会拖垮整个 profile）。

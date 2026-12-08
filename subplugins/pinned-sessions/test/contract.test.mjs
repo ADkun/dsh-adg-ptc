@@ -19,7 +19,8 @@ test('浏览器半边：工厂 id 与导出面', () => {
   assert.equal(client.name, 'adg-pinned-sessions');
   assert.equal(typeof client.apply, 'function');
   assert.equal(typeof client.mount, 'function');
-  assert.equal(typeof client.pinnedMembers, 'function');
+  assert.equal(typeof client.followMembers, 'function');
+  assert.equal(typeof client.statusRank, 'function');
   assert.equal(typeof client.relativeTime, 'function');
   assert.deepEqual(client.inject, ['workspaces', 'sessions', 'uiWorkspace', 'uiSession', 'layout', 'locale']);
 });
@@ -67,7 +68,7 @@ test('颜色只走主题变量，样式里没有常量色值', () => {
 });
 
 test('标记属性与类前缀：只碰自己的节点', () => {
-  for (const marker of ['data-adg-pinned-group', 'data-adg-pinned-row', 'data-adg-pinned-tip']) {
+  for (const marker of ['data-adg-follow-group', 'data-adg-follow-row', 'data-adg-follow-tip']) {
     assert.ok(clientSource.includes(marker), '缺标记属性 ' + marker);
   }
   const classes = [...clientSource.matchAll(/adg-ps-[a-z-]+/g)].map(match => match[0]);
@@ -140,7 +141,7 @@ test('行首状态指示：转环 / 圆点与原生同一套几何，颜色只�
   assert.ok(clientSource.includes('prefers-reduced-motion'), '减少动效时不转');
 });
 
-test('取消置顶：悬停才露出的图钉按钮，点它只取消置顶、不打开会话', () => {
+test('图钉：悬停才露出，置顶行上是取消置顶、只因状态进来的行上是置顶', () => {
   assert.match(clientSource, /\.adg-ps-pin\{[^}]*display:none/, '静止不显示：只在悬停 / 键盘聚焦时露出来');
   assert.match(
     clientSource,
@@ -159,12 +160,15 @@ test('取消置顶：悬停才露出的图钉按钮，点它只取消置顶、�
     false,
     '不许无条件藏时间',
   );
-  assert.ok(clientSource.includes('uiWorkspace.unpinSession(id)'), '唯一的写入口就是它');
-  assert.match(
-    clientSource,
-    /uiWorkspace\.unpinSession\(id\)\.catch/,
-    '被宿主拒掉时只记 warn，不许把异常冒到事件循环外',
-  );
+  // 两个方向都走原生那一对动作，且只有这两处写入口。
+  assert.ok(clientSource.includes("const ACTION_PIN = 'workspace/pinSession'"));
+  assert.ok(clientSource.includes("const ACTION_UNPIN = 'workspace/unpinSession'"));
+  assert.match(clientSource, /action === ACTION_UNPIN \? uiWorkspace\.unpinSession\(id\) : uiWorkspace\.pinSession\(id\)/,
+    '置顶与取消置顶各走各的原生方法，不许自己拼动作名');
+  assert.match(clientSource, /call\.catch\(/, '被宿主拒掉时只记 warn，不许把异常冒到事件循环外');
+  assert.ok(clientSource.includes("button.setAttribute('data-action', action)"), '按钮上记着自己这次是哪个动作');
+  assert.ok(clientSource.includes("t(action === ACTION_UNPIN ? 'menu.unpinSession' : 'menu.pinSession')"),
+    '按钮文案用 dsh 自己的词表（八语言都在），不自造');
   assert.ok(clientSource.includes("button.addEventListener('click'"), '必须是按钮，不是再点一次行');
   assert.ok(clientSource.includes("if (event.target !== element) return"), '焦点在按钮上时，行不许把 Enter/Space 当成"打开会话"');
   assert.equal(
@@ -172,17 +176,29 @@ test('取消置顶：悬停才露出的图钉按钮，点它只取消置顶、�
     false,
     '按钮不自己截 keydown：全截会把 Ctrl+K 这类全局快捷键掐死，行上的 target 判定已经放行',
   );
-  // 权限：与原生走同一个入口（uiSession.whenAccess），资源是 **session** 不是 workspace ——
-  // 原生 PinSession 的 useSessionAccess(sessionId, 'workspace/unpinSession') 就是这个入口。
+  // 权限：与原生 PinSession 走同一个入口（uiSession.whenAccess），资源是 **session** 不是 workspace，
+  // 且两个方向各问各的动作名。
   assert.ok(
-    clientSource.includes("whenAccess(sessionId, 'workspace/unpinSession'"),
-    '权限判据必须是 uiSession.whenAccess(sessionId, …)：workspace 资源上永远没有这条动作',
+    clientSource.includes("face.whenAccess(sessionId, action, () =>"),
+    '权限判据必须是 uiSession.whenAccess(sessionId, action, …)：workspace 资源上永远没有这两条动作',
   );
   assert.equal(
     /remoteAccess\.source\(|source\('workspace'/.test(clientSource),
     false,
     '不自己去 remoteAccess.source 查资源（那是资源 kind 拥有者的入口，且 kind 会判错）',
   );
-  assert.ok(clientSource.includes('unpinAllowed'), '拿不到 whenAccess 时按本机放开；没授权就不建按钮');
-  assert.equal(/uiWorkspace\.pinSession\(/.test(clientSource), false, '不提供置顶：置顶要先有一个真会话行');
+  assert.ok(clientSource.includes('pinAllowed'), '拿不到 whenAccess 时按本机放开；没授权就不建按钮');
+});
+
+test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的会话」，行按置顶与否决定图钉方向', () => {
+  assert.ok(clientSource.includes("const LOCALE_NS = 'adg-pinned-sessions'"));
+  assert.ok(clientSource.includes("const DICT = { zh: { group: '关注' }, en: { group: 'Following' } }"));
+  assert.ok(clientSource.includes("locale.register(LOCALE_NS, DICT)"), '组名自己注册，不往 dsh 的词表里塞');
+  assert.ok(clientSource.includes("group: own('group')"), '组头文案取自己的词表');
+  assert.equal(clientSource.includes("t('row.pinned')"), false, '不再借 dsh 的「已置顶」当组名');
+  // 组与行的内部标识、折叠键都跟着改名：旧的「pinned」只留在包名与类前缀里。
+  assert.ok(clientSource.includes("const GROUP_ROW_KEY = 'workspace:adg-following'"));
+  assert.ok(clientSource.includes("const COLLAPSED_KEY = 'adg.following.collapsed'"));
+  assert.ok(clientSource.includes('const members = followMembers(list, snapshot, statuses)'));
+  assert.match(clientSource, /const action = row\.pinned \? ACTION_UNPIN : ACTION_PIN/);
 });

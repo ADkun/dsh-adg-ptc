@@ -1,5 +1,5 @@
 /**
- * 聚合规则与相对时间的单元测试：只测 client.js 里那两个纯函数，不碰 DOM。
+ * 关注规则、状态档位与相对时间的单元测试：只测 client.js 里的几个纯函数，不碰 DOM。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,19 +20,19 @@ function summary(id, extra) {
   };
 }
 
-test('pinnedMembers：顺序就是 pinnedSessionIds 的顺序（最近置顶在最上面）', () => {
+test('关注成员：顺序就是 pinnedSessionIds 的顺序（最近置顶在最上面）', () => {
   const list = { ids: ['c', 'a', 'b'], byId: { a: summary('a'), b: summary('b'), c: summary('c') } };
   const snapshot = { pinnedSessionIds: ['c', 'a', 'b'], archivedSessionIds: [] };
-  assert.deepEqual(client.pinnedMembers(list, snapshot).map(row => row.id), ['c', 'a', 'b']);
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['c', 'a', 'b']);
 });
 
-test('pinnedMembers：只收置顶的；不在 pinnedSessionIds 里的一律不收', () => {
+test('关注成员：只收置顶的；不在 pinnedSessionIds 里的一律不收', () => {
   const list = { ids: ['a', 'b'], byId: { a: summary('a'), b: summary('b') } };
   const snapshot = { pinnedSessionIds: ['b'], archivedSessionIds: [] };
-  assert.deepEqual(client.pinnedMembers(list, snapshot).map(row => row.id), ['b']);
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['b']);
 });
 
-test('pinnedMembers：已归档 / 占位 / 子代理 / 摘要缺失 / 重复 id 都剔掉', () => {
+test('关注成员：已归档 / 占位 / 子代理 / 摘要缺失 / 重复 id 都剔掉', () => {
   const list = {
     ids: ['a', 'b', 'c'],
     byId: {
@@ -42,10 +42,10 @@ test('pinnedMembers：已归档 / 占位 / 子代理 / 摘要缺失 / 重复 id 
     },
   };
   const snapshot = { pinnedSessionIds: ['a', 'b', 'c', 'missing', 'a', 'd'], archivedSessionIds: ['d'] };
-  assert.deepEqual(client.pinnedMembers(list, snapshot).map(row => row.id), ['a']);
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['a']);
 });
 
-test('pinnedMembers：标题取 displayTitle，逐级退到 title、id', () => {
+test('关注成员：标题取 displayTitle，逐级退到 title、id', () => {
   const list = {
     ids: ['a', 'b', 'c'],
     byId: {
@@ -55,13 +55,13 @@ test('pinnedMembers：标题取 displayTitle，逐级退到 title、id', () => {
     },
   };
   const snapshot = { pinnedSessionIds: ['a', 'b', 'c'], archivedSessionIds: [] };
-  assert.deepEqual(client.pinnedMembers(list, snapshot).map(row => row.title), ['display:a', 'title:b', 'c']);
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.title), ['display:a', 'title:b', 'c']);
 });
 
-test('pinnedMembers：空/缺字段的输入不抛错，只给空数组', () => {
-  assert.deepEqual(client.pinnedMembers(undefined, undefined), []);
-  assert.deepEqual(client.pinnedMembers({ byId: {} }, {}), []);
-  assert.deepEqual(client.pinnedMembers({ byId: {} }, { pinnedSessionIds: ['x'] }), []);
+test('关注成员：空/缺字段的输入不抛错，只给空数组', () => {
+  assert.deepEqual(client.followMembers(undefined, undefined), []);
+  assert.deepEqual(client.followMembers({ byId: {} }, {}), []);
+  assert.deepEqual(client.followMembers({ byId: {} }, { pinnedSessionIds: ['x'] }), []);
 });
 
 /** 把"工作区"压成一个好断言的字符串：名字|路径，未分组是 null。 */
@@ -69,7 +69,7 @@ function owners(rows) {
   return rows.map(row => (row.workspace === null ? null : row.workspace.title + '|' + row.workspace.path));
 }
 
-test('pinnedMembers：每一行带上它所属的工作区（名字 + 路径），未分组的是 null', () => {
+test('关注成员：每一行带上它所属的工作区（名字 + 路径），未分组的是 null', () => {
   const list = { ids: ['a', 'b', 'c'], byId: { a: summary('a'), b: summary('b'), c: summary('c') } };
   const snapshot = {
     pinnedSessionIds: ['a', 'b', 'c'],
@@ -79,21 +79,21 @@ test('pinnedMembers：每一行带上它所属的工作区（名字 + 路径）�
       { workspaceId: 'w2', path: '/srv/two', title: 'two', sessionIds: ['b'] },
     ],
   };
-  assert.deepEqual(owners(client.pinnedMembers(list, snapshot)), ['one|/srv/one', 'two|/srv/two', 'one|/srv/one']);
+  assert.deepEqual(owners(client.followMembers(list, snapshot)), ['one|/srv/one', 'two|/srv/two', 'one|/srv/one']);
   // 同一份输入的顺序仍由 pinnedSessionIds 决定：工作区只往行上贴，不改排序。
-  assert.deepEqual(client.pinnedMembers(list, snapshot).map(row => row.id), ['a', 'b', 'c']);
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['a', 'b', 'c']);
 });
 
-test('pinnedMembers：坏掉的工作区条目（null / 缺 sessionIds / 不是数组）当作没有，不抛错', () => {
+test('关注成员：坏掉的工作区条目（null / 缺 sessionIds / 不是数组）当作没有，不抛错', () => {
   const list = { ids: ['a'], byId: { a: summary('a') } };
   for (const items of [undefined, [], [null], [{}], [{ sessionIds: 'nope' }], [{ sessionIds: null }]]) {
-    const rows = client.pinnedMembers(list, { pinnedSessionIds: ['a'], items });
+    const rows = client.followMembers(list, { pinnedSessionIds: ['a'], items });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].workspace, null);
   }
 });
 
-test('pinnedMembers：同一个会话被两个工作区认领时用第一个（与 owningGroupKey 的"先找到就算"一致）', () => {
+test('关注成员：同一个会话被两个工作区认领时用第一个（与 owningGroupKey 的"先找到就算"一致）', () => {
   const list = { ids: ['a'], byId: { a: summary('a') } };
   const snapshot = {
     pinnedSessionIds: ['a'],
@@ -102,7 +102,88 @@ test('pinnedMembers：同一个会话被两个工作区认领时用第一个（�
       { title: 'second', path: '/srv/second', sessionIds: ['a'] },
     ],
   };
-  assert.deepEqual(owners(client.pinnedMembers(list, snapshot)), ['first|/srv/first']);
+  assert.deepEqual(owners(client.followMembers(list, snapshot)), ['first|/srv/first']);
+});
+
+/** 状态表的两种形状：真机是 Map，这里只造 Map（undefined 单独测）。 */
+function statusMap(entries) {
+  return new Map(Object.entries(entries).map(([id, value]) => [id, { running: false, completionUnread: false, ...value }]));
+}
+
+test('关注成员：只因状态进来的会话也在里面，排在所有置顶之后', () => {
+  const list = { ids: ['p', 'r', 'd'], byId: { p: summary('p'), r: summary('r'), d: summary('d') } };
+  const snapshot = { pinnedSessionIds: ['p'], archivedSessionIds: [] };
+  const statuses = statusMap({ r: { running: true }, d: { completionUnread: true } });
+  const rows = client.followMembers(list, snapshot, statuses);
+  assert.deepEqual(rows.map(row => row.id), ['p', 'r', 'd']);
+  assert.deepEqual(rows.map(row => row.pinned), [true, false, false]);
+});
+
+test('关注成员：活跃行按 等待答复 > 运行中 > 未读完成，同档最近更新在前，再同就按 id', () => {
+  const list = {
+    ids: ['q', 'r1', 'r2', 'd2', 'd1', 'i'],
+    byId: {
+      q: summary('q', { updatedAt: 300 }),
+      r1: summary('r1', { updatedAt: 500 }),
+      r2: summary('r2', { updatedAt: 900 }),
+      d2: summary('d2', { updatedAt: 100 }),
+      d1: summary('d1', { updatedAt: 100 }),
+      i: summary('i', { updatedAt: 999 }),
+    },
+  };
+  const statuses = statusMap({
+    q: { pendingInteraction: { kind: 'approval' } },
+    r1: { running: true },
+    r2: { running: true },
+    d1: { completionUnread: true },
+    d2: { completionUnread: true },
+  });
+  assert.deepEqual(
+    client.followMembers(list, { pinnedSessionIds: [] }, statuses).map(row => row.id),
+    ['q', 'r2', 'r1', 'd1', 'd2'],
+    'idle 的 i 不进来；d1 / d2 同档同时间，按 id 稳定排',
+  );
+});
+
+test('关注成员：活跃行同样要过那一道筛（归档 / 占位 / 子代理 / 摘要缺失）', () => {
+  const list = {
+    ids: ['a', 'b', 'c'],
+    byId: { a: summary('a'), b: summary('b', { blank: true }), c: summary('c', { origin: 'subagent' }) },
+  };
+  const statuses = statusMap({
+    a: { running: true },
+    b: { running: true },
+    c: { running: true },
+    gone: { running: true },
+  });
+  assert.deepEqual(client.followMembers(list, { pinnedSessionIds: [], archivedSessionIds: ['gone'] }, statuses).map(row => row.id), ['a']);
+});
+
+test('关注成员：置顶且正在跑的会话只出现一次，算在置顶那一档', () => {
+  const list = { ids: ['a', 'b'], byId: { a: summary('a'), b: summary('b') } };
+  const statuses = statusMap({ a: { running: true }, b: { completionUnread: true } });
+  const rows = client.followMembers(list, { pinnedSessionIds: ['a'] }, statuses);
+  assert.deepEqual(rows.map(row => row.id), ['a', 'b']);
+  assert.deepEqual(rows.map(row => row.pinned), [true, false]);
+});
+
+test('关注成员：拿不到状态表（没有 uiSession 服务）时只剩置顶行，一个活跃行都不进来', () => {
+  const list = { ids: ['a', 'b'], byId: { a: summary('a'), b: summary('b') } };
+  const snapshot = { pinnedSessionIds: ['a'], archivedSessionIds: [] };
+  assert.deepEqual(client.followMembers(list, snapshot, undefined).map(row => row.id), ['a']);
+  assert.deepEqual(client.followMembers(list, snapshot, new Map()).map(row => row.id), ['a']);
+});
+
+test('statusRank：待处理 0 / 运行中 1 / 未读完成 2 / idle 与空值 null', () => {
+  assert.equal(client.statusRank(undefined), null);
+  assert.equal(client.statusRank({ running: false, completionUnread: false }), null);
+  assert.equal(client.statusRank({ running: true }), 1);
+  assert.equal(client.statusRank({ completionUnread: true }), 2);
+  assert.equal(client.statusRank({ running: true, completionUnread: true }), 1, '还在跑时不算"完成"');
+  assert.equal(client.statusRank({ running: true, pendingInteraction: { kind: 'question' } }), 0);
+  for (const kind of ['approval', 'plan-review', 'question']) {
+    assert.equal(client.statusRank({ pendingInteraction: { kind } }), 0);
+  }
 });
 
 test('relativeTime：与 dsh 的刻度逐档一致（边界值）', () => {
