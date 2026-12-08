@@ -2,12 +2,12 @@
 
 本模块 = 一个 dsh 插件包 **`adg-pinned-sessions`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「已置顶」目录**，把**所有工作区**里被置顶的会话聚到一起 —— 组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**。行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）。它只读不写：不提供取消置顶、不落盘任何东西、不新增路由。
+- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「已置顶」目录**，把**所有工作区**里被置顶的会话聚到一起 —— 组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**。行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧还会露出**一颗与原生行同款的图钉，点它就是取消置顶**。除这一条 `unpinSession` 之外只读：不提供置顶、不落盘任何东西、不新增路由。
 - **宿主半边**（`index.mjs`）：**空的**。置顶集合本来就在宿主的工作区注册表里（`workspaces.list` 的 `pinnedSessionIds`），客户端直接读，所以这里不需要路由、不需要 sidecar。
 
 **不注册任何工具。** 设计与不变量见 [design.md](design.md)，验证与真机读数见 [testing-guide.md](testing-guide.md)。
 
-**为什么本模块有独立文档**（三样信号都在）：有独立命令（`cd subplugins/pinned-sessions && node --test test`）；有模块特有红线（只准靠公开 DOM 契约、只读不写、不注册工具）；有跨模块路由（`install.ps1` 部署它）。
+**为什么本模块有独立文档**（三样信号都在）：有独立命令（`cd subplugins/pinned-sessions && node --test test`）；有模块特有红线（只准靠公开 DOM 契约、写入口只有取消置顶、不注册工具）；有跨模块路由（`install.ps1` 部署它）。
 
 ## 四个名字（不同名也不同物，别串）
 
@@ -37,9 +37,9 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 - **R1 不注册任何工具，也不把本插件行写进 `preset/agent.cordis.yml`。** 理由：它只是界面增强，不是能力面；写进 preset 会在子代理 scope 重复挂载，同层重名直接拖垮整个 profile 的插件加载。载体：[机检] `test/contract.test.mjs` 的「宿主半边：只有一行空 apply，不注册任何工具」+ 仓库根 `node tools/check-preset.mjs`（里面没有它就是对的）。
 - **R2 只准用公开 DOM 契约定位：`[data-sidebar-list-area]` / `[data-row-key]` / `[role="tree"]` 与主题变量；禁止按类名（构建期哈希，如 `YDXeBa_sessionRow`）或 `[class*=]` 选元素。** 理由：类名每版都会变，属性名不会；本插件只是往会话树里插自己的节点，不读 dsh 的布局。载体：[机检] 「只靠公开 DOM 契约：不写盘符路径、不 require、不按类名哈希、不用 !important」。
 - **R3 颜色只走主题变量、尺寸只走 `--dsh-sidebar-*` / `--dsw-radius-md`，一个常量色值都不许有。** 理由：深/浅/自定义主题要一起变；写死色值在换主题时就是一块脏斑。载体：[机检] 「颜色只走主题变量，样式里没有常量色值」+ [testing-guide.md](testing-guide.md) 的真机几何读数（与原生行逐项相同）。
-- **R4 只读不写：不提供取消置顶、不提供删除、不落盘、不新增路由。** 理由：取消置顶在原生会话行上已有悬停按钮，在聚合里再造一个写入口要另带一份 `workspace/unpinSession` 的权限判定（原生走 `useSessionAccess`），被拒时就是一个点不动的死按钮；而"不能删除"是本模块的**要求**本身 —— 它不是真工作区，只是置顶集合的一份视图。载体：[评] 读 `client.js`：没有 `pinSession` / `unpinSession` / 路由 / `fetch`。
+- **R4 唯一的写操作是「取消置顶」：只有 `uiWorkspace.unpinSession(id)` 这一处，判据必须走与原生行「同一个入口」`uiSession.whenAccess(sessionId, 'workspace/unpinSession', …)`（资源是 session，不是 workspace —— 自己去 `remoteAccess.source('workspace', …)` 永远是 false；拿不到这个入口就按本机放开）。不提供「置顶」、不提供删除、不落盘、不新增路由。** 理由：用户要在聚合里直接取消置顶（原生那颗按钮在各自的工作区分组里，得先找到它）；权限说不行时按钮**根本不建**，不造点不动的死按钮。置顶之所以不做：它的对象必须是一个真会话行，在聚合里凭空造入口只会与原生那处两处漂移；而「不能删除」是本模块的要求本身 —— 它不是真工作区。载体：[机检] `test/contract.test.mjs` 的「取消置顶：悬停才露出的图钉按钮…」+ [评] 读 `client.js`：`unpinSession` 只有一处、没有 `pinSession` / 路由 / `fetch`。
 - **R5 折叠状态只进 `localStorage`，不写 `adg-settings.json`、不 import 其它插件。** 理由：这是每个用户的界面偏好，不是项目配置；跨插件耦合会让键名漂移。载体：[机检] `test/contract.test.mjs`（源码里没有 `fetch` / 别的包名）+ 读 `client.js` 的 `readCollapsed` / `writeCollapsed`。
-- **R6 承载动作的那几个键必须 `stopPropagation()`：`click` / `contextmenu` 一律截，`keydown` 只截 Enter / Space（行上真正做事的两个键）。其余键照常冒泡。** 理由：注入的节点没有 React fiber，事件冒泡到 React 的根代理后会被归到**最近的祖先 fiber**（工作区分组 / 树根）上，可能触发它自己的处理；但把 `keydown` 全截会把 Ctrl+K 这类全局快捷键在行获得焦点时掐死。载体：[评] 读 `client.js` 的 `buildRow` / `buildSection`。
+- **R6 承载动作的那几个键必须 `stopPropagation()`：`click` / `contextmenu` 一律截，`keydown` 只截 Enter / Space（行上真正做事的两个键）。其余键照常冒泡。** 理由：注入的节点没有 React fiber，事件冒泡到 React 的根代理后会被归到**最近的祖先 fiber**（工作区分组 / 树根）上，可能触发它自己的处理；但把 `keydown` 全截会把 Ctrl+K 这类全局快捷键在行获得焦点时掐死。行上的处理器靠 `event.target !== element` 放行按钮上的键，所以**按钮自己不许再挂 `keydown`**。载体：[机检] `test/contract.test.mjs` 的「按钮不自己截 keydown」+ [评] 读 `client.js` 的 `buildRow` / `buildSection`。
 - **R7 卸载必须回收：断开观察器 / 定时器 / `scroll` 与 `resize` 监听、移除 `storage` 监听、删掉自己插的 `<style>`、清掉全部 `[data-adg-pinned-group]`，并把挂在 `document.body` 上的浮窗节点也摘掉。** 理由：不回收就会在宿主 DOM 上留孤儿节点与孤儿样式，插件卸了目录还挂着。载体：[评] 读 `client.js` 的 `dispose()` + [testing-guide.md](testing-guide.md) 的「dispose 读数」。
 - **R8 不写死本机绝对路径。** 理由：源码出现盘符路径就换了机器跑不了（落点由安装脚本按环境变量解析）。载体：[机检] 「不写盘符路径」用例。
 - **R9 悬停浮窗只准往行的右边长：左边缘 = 行的右边缘 + 8，右边不够就收窄换行，绝不往左翻；且必须 `position:fixed` 挂在 `document.body` 上、`pointer-events:none`、不用原生 `title` 属性。** 理由：往左翻就会盖住侧边栏里的会话标题（用户点名要求不许挡）；放进会话树会被侧边栏的滚动容器裁掉；原生 `title` 与本浮窗同时存在会叠出两个提示。载体：[机检] `test/contract.test.mjs` 的「悬停浮窗：挂在 body 上、只往行的右边长、不抢指针事件、不用原生 title」+ [testing-guide.md](testing-guide.md) 的浮窗真机读数（`left 280 = 行右 272 + 8`）。
@@ -52,6 +52,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改行右侧那格文案（状态 / 相对时间） | `client.js` 的 `metaText` 与 `relativeTime` | dsh 的 `workspace` 命名空间键表（`status.compact.*` / `time.*`） |
 | 改外观（尺寸、间距、hover） | `client.js` 的 `STYLE` | [testing-guide.md](testing-guide.md) 的「真机读数」 |
 | 改插入点 / 自愈 / 折叠 | `client.js` 的 `anchorHeader` / `refresh` / `toggle` | [design.md](design.md) 的「视图与自愈」 |
+| 改取消置顶按钮（外观 / 权限 / 失败处理） | `client.js` 的 `buildRow` 里那颗 `button.adg-ps-pin`、`apply` 的 `trackUnpin` / `unpinAllowed` / `unpin` | [design.md](design.md) 的「取消置顶：行右侧那颗图钉」+ [testing-guide.md](testing-guide.md) 的取消置顶读数 |
 | 改悬停浮窗的内容 / 摆位 / 时机 | `client.js` 的 `showTip` / `placeTip` / `realignTip` / `armTip` / `STYLE` 的 `.adg-ps-tip` | [design.md](design.md) 的「浮窗：这一行属于哪个工作区」+ [testing-guide.md](testing-guide.md) 的浮窗读数 |
 | 改装载方式 | `install.ps1` 的 2b-11 / 4c-22 / 4c-23 步 | `subplugins/turn-bookmarks/AGENTS.md` 的「生效方式」（同一种装法） |
 
@@ -69,4 +70,4 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 部署由 `install.ps1` 的第 2b-11 步（把 `subplugins/pinned-sessions/` 拷到用户根的稳定副本）与第 4c-22 / 4c-23 步（逐 profile `dsh plugin --profile <n> add "file:<稳定副本>"` + 读回断言三格）完成。**`install.sh` 不管本模块**（与 turn-bookmarks 等一致）—— Windows 上装本模块走 `install.ps1`。
 
-**观测到哪一步**：三层在真机 3080 页面上验过 —— **浮窗那一层**（内容 / 摆位 / 160ms 延迟 / 滚动跟随 / 点行不弹卡 / 键盘弹卡 / 重建接回 / 窄容器收窄 / 卸载回收，在页面内嵌的隔离 iframe 里驱动同一份源码量）、**`mount` 层**（结构 / 几何 / 折叠 / hover / 点击回调 / dispose，假数据驱动）与 **`apply` 层**（真 `apply` + 假服务：四个订阅、置顶集合变化即时增删、归档剔除、面板打开时选中态消失、折叠与 `localStorage` 往返、卸载零残留），读数见 [testing-guide.md](testing-guide.md) 的三张「已在真机 DOM 上验证」表。**仍未观测的是「真装配」那一层**：真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务（通知时机与次数）、真实的 `uiWorkspace.openSession`、rail 与搜索态下的整组消失与复原、语言切换、整页刷新后的折叠恢复、删会话。逐条量法见同文件「未观测项」。
+**观测到哪一步**：三层在真机 3080 页面上验过 —— **浮窗那一层**（内容 / 摆位 / 160ms 延迟 / 滚动跟随 / 点行不弹卡 / 键盘弹卡 / 重建接回 / 窄容器收窄 / 卸载回收，在页面内嵌的隔离 iframe 里驱动同一份源码量）、**`mount` 层**（结构 / 几何 / 折叠 / hover / 点击回调 / dispose，假数据驱动；含悬停才露出的取消置顶图钉：悬停后 `display:flex`、那格时间让位、点它只回调 `unpin` 不回调 `openSession`、焦点在按钮上重建后仍落在同一颗按钮、那一行被拿走时落到原位置那一行）与 **`apply` 层**（真 `apply` + 假服务：四个订阅、置顶集合变化即时增删、归档剔除、面板打开时选中态消失、折叠与 `localStorage` 往返、卸载零残留），读数见 [testing-guide.md](testing-guide.md) 的四张「已在真机 DOM 上验证」表。**仍未观测的是「真装配」那一层**：真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务（通知时机与次数）、真实的 `uiWorkspace.openSession`、rail 与搜索态下的整组消失与复原、语言切换、整页刷新后的折叠恢复、删会话。逐条量法见同文件「未观测项」。

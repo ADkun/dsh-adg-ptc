@@ -3,7 +3,9 @@
  *
  * 在侧边栏的会话树最上方加一个「已置顶」目录：把**所有工作区**里被置顶的会话聚到
  * 一起。组头像工作区分组一样可折叠（折叠状态记在浏览器本地），行点一下就打开那个
- * 会话，但不能删除 —— 它不是一个真工作区，只是这份置顶集合的一份视图。
+ * 会话，但不能删除 —— 它不是一个真工作区，只是这份置顶集合的一份视图。悬停时行右侧会露
+ * 出与原生会话行同款的那颗图钉，点它就是**取消置顶**（本插件唯一的写入口，判据与原生行
+ * 同一条资源权限；不提供删除、也不提供置顶 —— 置顶得先有一个真会话行）。
  *
  * 为什么是 DOM 注入而不是注册一个槽：左侧边栏只有一个 sidebar.workspaces（single）
  * 槽，由 dsh 自己的 WorkspaceBrowser 独占，槽契约里没有"再插一个分组"的位置。所以
@@ -74,7 +76,10 @@ window.__ModuleLoader__.load({
       const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
       for (const item of items) {
         if (!item || !Array.isArray(item.sessionIds)) continue;
-        const view = { title: String(item.title || ''), path: String(item.path || '') };
+        const view = {
+          title: String(item.title || ''),
+          path: String(item.path || ''),
+        };
         for (const raw of item.sessionIds) {
           const key = String(raw);
           if (!index.has(key)) index.set(key, view);
@@ -123,6 +128,20 @@ window.__ModuleLoader__.load({
 .adg-ps-head[aria-expanded="true"] .adg-ps-arrow{transform:rotate(90deg)}
 .adg-ps-label,.adg-ps-title{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:20px}
 .adg-ps-meta{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+/* 取消置顶那颗图钉：与原生会话行的 hover 按钮同一套尺寸（24×24 的点击框、-4 的负边距
+   把视觉缩到 16、--dsw-radius-xs 的圆角、tertiary 的图标色）。静止时不占位、不显示。 */
+.adg-ps-pin{display:none;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;cursor:pointer;color:var(--dsw-alias-label-tertiary)}
+/* 悬停的节奏与原生一致：静止时右侧那格是时间，指针一进就把那格让给按钮。键盘走进来时
+   同样要露出来（:focus-visible 只有键盘才命中，鼠标点完行不会把图钉留在那里）。 */
+.adg-ps-row:hover:has(.adg-ps-pin) .adg-ps-meta,.adg-ps-row:focus-visible:has(.adg-ps-pin) .adg-ps-meta{display:none}
+.adg-ps-row:hover .adg-ps-pin,.adg-ps-row:focus-visible .adg-ps-pin{display:inline-flex}
+/* :has() 单列一条：它不被支持时只会让这一条失效，不会连累上面那条 hover 规则整条作废。 */
+.adg-ps-row:has(.adg-ps-pin:focus-visible) .adg-ps-pin{display:inline-flex}
+/* 没有 hover 的设备（触屏）上不存在"悬停才露"这回事：与原生行同款退化 —— 按钮常显、时间让位。
+   :has 守卫是为了"不该有按钮的那一行"：那时时间必须还在，否则右边只剩一个空洞。 */
+@media (hover:none){.adg-ps-row:has(.adg-ps-pin) .adg-ps-pin{display:inline-flex}.adg-ps-row:has(.adg-ps-pin) .adg-ps-meta{display:none}}
+@media (hover:hover){.adg-ps-pin:hover{color:var(--dsw-alias-label-primary)}}
+.adg-ps-pin:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .adg-ps-rows>*+*{margin-top:2px}
 .adg-ps-rows:empty{display:none}
 /* 悬停浮窗：与 dsh 自己的工作区悬停卡片同款 —— 244 宽（内容 212）、12/16 内边距、
@@ -183,6 +202,7 @@ window.__ModuleLoader__.load({
       const win = doc.defaultView;
       const read = options.read;
       const openSession = options.openSession;
+      const unpin = options.unpin || (() => {});
       const onToggle = options.onToggle || (() => {});
       const removeStyles = addStyles(doc);
       let section = null;
@@ -349,6 +369,25 @@ window.__ModuleLoader__.load({
         meta.className = 'adg-ps-meta';
         meta.textContent = row.meta;
         element.append(slot, title, meta);
+        // 取消置顶：只在悬停 / 键盘聚焦时露出来（见 STYLE 里那三条 :hover / :focus-visible）。
+        // 它是 <button> 而不是"再点一次行"：点行是打开会话，两件事不能共用一个手势。
+        if (row.unpin) {
+          const button = doc.createElement('button');
+          button.type = 'button';
+          button.className = 'adg-ps-pin';
+          button.setAttribute('aria-label', row.unpinLabel);
+          button.appendChild(makeIcon(doc, ICON_PIN, 14));
+          button.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (disposed) return;
+            hideTip();
+            unpin(row.id);
+          });
+          // 这里不挂 keydown：行上的处理器看到 event.target !== element 就放行，Enter / Space
+          // 由浏览器合成一次 click 交给这颗按钮。全截 keydown 会把 Ctrl+K 这类全局快捷键掐死。
+          element.appendChild(button);
+        }
         // stopPropagation：我们的节点没有 React fiber，事件冒泡到 React 的根代理后会被
         // 归到最近的祖先 fiber（工作区分组/树根）上，可能触发它自己的处理。截在自己这里。
         element.addEventListener('click', event => {
@@ -356,6 +395,8 @@ window.__ModuleLoader__.load({
           if (!disposed) openSession(row.id);
         });
         element.addEventListener('keydown', event => {
+          // 焦点在行里那颗图钉上时，Enter / Space 属于那颗按钮，不是"打开这个会话"。
+          if (event.target !== element) return;
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
           event.stopPropagation();
@@ -427,19 +468,25 @@ window.__ModuleLoader__.load({
         // 原来那一行上（不会再有 mouseleave）。所以重建前记下这是哪一行的浮窗，
         // 重建后若指针 / 焦点仍在那一行，立刻接回去 —— 不然浮窗会每分钟闪一下。
         const keepTip = tipRowKey;
+        // 焦点可能落在行上，也可能落在行里那颗图钉上（那颗按钮没有 data-row-key）—— 都按
+        // "它所在的行"记账，重建后再原样还回去：落在按钮上的还回按钮，落在行上的还回行。
         const active = doc.activeElement;
-        const keepKey = active !== null && rowsBox.contains(active) ? active.getAttribute('data-row-key') : null;
+        const activeRow = active !== null && rowsBox.contains(active) ? active.closest('[data-adg-pinned-row]') : null;
+        const keepKey = activeRow === null ? null : activeRow.getAttribute('data-row-key');
+        const keepPin = activeRow !== null && active !== null && active.closest('.adg-ps-pin') !== null;
+        const keepIndex = activeRow === null ? -1 : Array.prototype.indexOf.call(rowsBox.children, activeRow);
         head.setAttribute('aria-expanded', next.expanded ? 'true' : 'false');
         label.textContent = next.group;
         const fragment = doc.createDocumentFragment();
         if (next.expanded) for (const row of next.rows) fragment.appendChild(buildRow(row));
         rowsBox.replaceChildren(fragment);
-        if (keepKey !== null) {
-          for (const child of rowsBox.children) {
-            if (child.getAttribute('data-row-key') !== keepKey) continue;
-            child.focus({ preventScroll: true });
-            break;
-          }
+        if (keepKey !== null || keepIndex >= 0) {
+          // 取消置顶会把这一行整行拿走 —— 那时按原位置落回同一高度的那一行，行也没了才回组头。
+          const same = keepKey === null ? null : rowByKey(keepKey);
+          const atIndex = keepIndex >= 0 && keepIndex < rowsBox.children.length ? rowsBox.children[keepIndex] : null;
+          const target = same || atIndex || head;
+          const into = same !== null && keepPin ? same.querySelector('.adg-ps-pin') : null;
+          (into || target).focus({ preventScroll: true });
         }
         if (keepTip !== null) {
           // 行集合可能刚变过（取消置顶、归档），指针底下也许已经是另一行 —— 命中哪一行
@@ -573,6 +620,58 @@ window.__ModuleLoader__.load({
       const uiWorkspace = ctx.get('uiWorkspace');
       const locale = ctx.locale;
       const t = locale.bind('workspace');
+      const stops = [];
+      let view = null;
+      let repaintTimer = 0;
+      const repaint = () => { if (view !== null) view.refresh(); };
+      /** 权限回调可能在 read() 里同步触发：重画推到下一拍，免得 refresh 套 refresh。 */
+      const repaintLater = () => {
+        if (repaintTimer !== 0) return;
+        repaintTimer = window.setTimeout(() => { repaintTimer = 0; repaint(); }, 0);
+      };
+      const watch = source => {
+        if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(repaint));
+      };
+
+      /**
+       * 取消置顶的权限：与原生会话行走**同一个入口**（`uiSession.whenAccess(sessionId,
+       * 'workspace/unpinSession', …)` —— 原生 useSessionAccess 包的就是它）。授权期间回调
+       * 生效、撤销时回调被拆掉，所以两个方向都能落进这张表：
+       *   有结论「可以」→ 建按钮；没被授权 / 还不知道 → 不建（不造点不动的死按钮）。
+       * 拿不到 uiSession.whenAccess（本机、没有远程访问服务）→ 放开，当本机用。
+       * 每行只登记一次，行消失时把登记摘掉。
+       */
+      const unpinAllowed = new Map();
+      const unpinStops = new Map();
+
+      function trackUnpin(sessionId) {
+        if (unpinStops.has(sessionId) || unpinAllowed.has(sessionId)) return;
+        const face = uiSession;
+        if (face === undefined || typeof face.whenAccess !== 'function') {
+          unpinAllowed.set(sessionId, true);
+          return;
+        }
+        try {
+          const stop = face.whenAccess(sessionId, 'workspace/unpinSession', () => {
+            unpinAllowed.set(sessionId, true);
+            repaintLater();
+            return () => { unpinAllowed.set(sessionId, false); repaintLater(); };
+          });
+          unpinStops.set(sessionId, stop);
+        } catch (error) {
+          // 服务在、但拿不到 access 判定：按放开处理，别让一个权限查询把整组渲染废掉。
+          unpinAllowed.set(sessionId, true);
+        }
+      }
+
+      function forgetUnpin(keep) {
+        for (const [id, stop] of unpinStops) {
+          if (keep.has(id)) continue;
+          stop();
+          unpinStops.delete(id);
+          unpinAllowed.delete(id);
+        }
+      }
 
       function read() {
         const snapshot = workspaces.list.getSnapshot();
@@ -581,32 +680,42 @@ window.__ModuleLoader__.load({
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
         const current = panel === null ? mainViewSessionId(list) : null;
         const now = Date.now();
+        const members = pinnedMembers(list, snapshot);
+        // 行消失（取消置顶 / 归档）时把它的权限登记一起摘掉，不然会一直挂到页面刷新。
+        forgetUnpin(new Set(members.map(row => row.id)));
         return {
           group: t('row.pinned'),
           expanded: !readCollapsed(),
-          rows: pinnedMembers(list, snapshot).map(row => ({
-            id: row.id,
-            title: row.title,
-            selected: row.id === current,
-            meta: metaText(row, statuses, now, t),
-            workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
-            path: row.workspace === null ? '' : row.workspace.path,
-          })),
+          rows: members.map(row => {
+            trackUnpin(row.id);
+            return {
+              id: row.id,
+              title: row.title,
+              selected: row.id === current,
+              meta: metaText(row, statuses, now, t),
+              workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
+              path: row.workspace === null ? '' : row.workspace.path,
+              unpin: unpinAllowed.get(row.id) === true,
+              unpinLabel: t('menu.unpinSession'),
+            };
+          }),
         };
       }
 
-      const view = mount({
+      view = mount({
         doc: document,
         read,
         openSession: id => { uiWorkspace.openSession(id); },
+        // 唯一的写入口。被宿主拒掉时只记一条 warn：行还在那儿，用户看得见它没生效。
+        unpin: id => {
+          uiWorkspace.unpinSession(id).catch(reason => {
+            console.warn('adg-pinned-sessions: unpin rejected', reason);
+          });
+        },
         onToggle: expanded => { writeCollapsed(!expanded); },
       });
 
       ctx.effect(() => {
-        const stops = [];
-        const watch = source => {
-          if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(() => { view.refresh(); }));
-        };
         watch(workspaces.list);
         watch(sessions.list);
         // 文案是在 read() 时按当前语言取的，所以换语言只要重画一次，不必重启：
@@ -616,9 +725,12 @@ window.__ModuleLoader__.load({
         if (layout !== undefined) watch(layout.panelInfo);
         const onStorage = event => { if (event.key === COLLAPSED_KEY) view.refresh(); };
         window.addEventListener('storage', onStorage);
-        view.refresh();
+        repaint();
         return () => {
           window.removeEventListener('storage', onStorage);
+          if (repaintTimer !== 0) window.clearTimeout(repaintTimer);
+          for (const [id, stop] of unpinStops) { stop(); unpinStops.delete(id); }
+          unpinAllowed.clear();
           for (const stop of stops) stop();
           view.dispose();
         };

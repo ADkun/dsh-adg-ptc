@@ -9,11 +9,11 @@ last_reviewed: 2026-12-08
 
 ## 它是什么
 
-一句话：**侧边栏会话树最上方多一个「已置顶」目录，里面是所有工作区里被置顶的会话。** 组头像工作区分组一样能折叠，行点一下就打开那个会话，且**不能删除** —— 它不是真工作区，只是置顶集合的一份视图。
+一句话：**侧边栏会话树最上方多一个「已置顶」目录，里面是所有工作区里被置顶的会话。** 组头像工作区分组一样能折叠，行点一下就打开那个会话；行**悬停时右侧露出一颗与原生会话行同款的图钉**，点它就是**取消置顶**（本插件唯一的写操作）。**不能删除** —— 它不是真工作区，只是置顶集合的一份视图。
 
 **目标**：不用逐个展开工作区分组去找"我刚置顶的那个会话"。置顶本来就是一个跨工作区的概念（宿主的工作区注册表里只有一份 `pinnedSessionIds`），但 dsh 的侧边栏把置顶行画在**各自所属的工作区里**，于是"我置顶了三个，分散在三个工作区"就还得挨个找。
 
-**非目标**：不接管置顶/取消置顶（原生行上已有 hover 按钮）；不做多选、拖拽、右键菜单、排序自定义；不新增设置项；不写任何文件。
+**非目标**：不提供「置顶」（置顶得先有一个真会话行）、不做批量取消置顶、不做删除、不做多选 / 拖拽 / 右键菜单 / 排序自定义；不新增设置项；不写任何文件（唯一的写操作是那一条 `unpinSession` 调用）。
 
 ## 为什么是 DOM 注入
 
@@ -40,6 +40,7 @@ last_reviewed: 2026-12-08
 | 运行中 / 待审批 / 待回答 / 未读完成 | `ctx.get('uiSession').sessionStatus`（`getSnapshot()` 是 `Map<sessionId, {running, pendingInteraction, completionUnread}>`） | 与原生行左侧那颗状态点**同源** |
 | 当前显示在主视图的会话 | `ctx.get('layout').panelInfo` 的 `activePanelId` + `retainedBy.mainView > 0` | `activePanelId === null` 时才有选中态（与原生一致：面板打开时侧边栏不点亮） |
 | 打开会话 | `ctx.get('uiWorkspace').openSession(id)` | 与原生行同一个入口 |
+| 取消置顶 | `ctx.get('uiWorkspace').unpinSession(id)`；权限 `ctx.get('uiSession').whenAccess(sessionId, 'workspace/unpinSession', …)` | 与原生 `useSessionAccess` **同一个入口**；这条动作挂在 **session** 资源上（`source('workspace', …)` 永远是 false） |
 | 文案 | `ctx.locale.bind('workspace')` | 复用 dsh 的 8 种语言：`row.pinned` / `status.compact.*` / `time.*`；**不自建字典** |
 
 ## 成员规则（`pinnedMembers`，纯函数）
@@ -62,7 +63,8 @@ div.adg-ps-group[data-adg-pinned-group]
    └─ div.adg-ps-row[role=treeitem][data-row-key="session:<id>"][aria-selected][tabindex=0][data-adg-pinned-row]
       ├─ span.adg-ps-slot（空占位：只为让标题与原生会话标题对齐）
       ├─ span.adg-ps-title
-      └─ span.adg-ps-meta
+      ├─ span.adg-ps-meta                          → 状态 / 相对时间（静止时可见）
+      └─ button.adg-ps-pin → <svg data-icon="dsw-icon-pin-fill-regular" 14×14>（悬停 / 键盘聚焦才出现；没有权限时这颗按钮根本不建）
 ```
 
 行上还挂三份给浮窗用的事实（`data-adg-session` / `data-adg-workspace` / `data-adg-path`），以及一句合成给读屏器的 `aria-label`（「标题 · 工作区 · 状态或时间」）。这三份事实挂在行上而不是浮窗里，是因为行会被整批重建 —— 重建之后不必再喂浮窗一次。
@@ -118,6 +120,21 @@ div.adg-ps-group[data-adg-pinned-group]
 | 层级 | `z-index: 100` | 100 |
 | 左边缘 | 280（行右 272 + 8） | 280 |
 | 指针 | `pointer-events: none` | 卡片可点（点一下复制） |
+## 取消置顶：行右侧那颗图钉
+
+聚合把会话从各自的工作区里搬了出来，取消置顶也就得在这里能做 —— 否则用户得先想起它属于哪个工作区、展开、再去找那颗按钮。
+
+| 项 | 做法 | 为什么 |
+|---|---|---|
+| 形态 | `button.adg-ps-pin`：24×24 的点击框 + `margin:-4px` 把视觉缩到 16、`--dsw-radius-xs` 圆角、实心图钉 14px、`--dsw-alias-label-tertiary`（hover 转 primary） | 与原生会话行的 hover 按钮同一个控件规格（`.iconButton` + 14px 实心图钉）；用户看到的是同一颗图钉 |
+| 时机 | 静止时 `display:none`；行 `:hover` / 行 `:focus-visible` / 图钉自己 `:focus-visible` 时才出现，同一时刻行右侧那格**时间让给按钮** —— 但只有这一行真有按钮时（`:has(.adg-ps-pin)`）才让，否则时间不许消失 | 原生那排 hover 按钮就是这个节奏（静止是时间，指针一进换按钮）。与原生的一处差别：原生置顶行静止时还常显一颗小图钉指示（`.pinIndicator`），本插件按用户要求只做「悬停才露」的这一颗，静止态不额外标记。用 `:focus-visible` 而不是 `:focus-within` —— 鼠标点完行不会把图钉留在那里；`:has()` 那条单独成规则，不被支持时只废掉它自己；`@media (hover:none)` 里按钮常显、时间让位，与原生行的退化同款 |
+| 权限 | 与原生同一条资源权限，走**同一个入口** `uiSession.whenAccess(sessionId, 'workspace/unpinSession', …)`：授权期间回调生效（记「可以」），撤销时回调被拆掉（记「不行」），两个方向都会重画。没被授权 / 基线还没到 → 「不行」；拿不到 `uiSession.whenAccess`（本机、没有远程访问服务）→ 放开 | 不造死按钮：权限说不行时这颗按钮**不建**。资源是 **session** 不是 workspace（`workspace/unpinSession` 挂在 session 资源上，拿 workspace 的 id 去查永远 false）；入口必须是 `whenAccess`，`remoteAccess.source()` 是资源 kind 拥有者自己用的，第三方查会判错 kind |
+| 行为 | `click` 里 `preventDefault` + `stopPropagation`，先收浮窗再 `uiWorkspace.unpinSession(id)`；行上的 `click` 仍是「打开会话」 | 两件事不能共用一个手势；`stopPropagation` 还挡住冒泡到 React 根代理（见 AGENTS.md R6） |
+| 失败 | `.catch` 里一条 `console.warn`，行留在原地（**不做** toast —— 原生会弹一条 `unpinFailed`，这里只进控制台） | 被宿主拒掉时不该静默假装成功，也不该把异常抛到事件循环外；行还在＝用户看得见它没生效 |
+| 之后 | 不做乐观更新：宿主把 id 从 `pinnedSessionIds` 里去掉 → `workspaces.list` 通知 → 那一行自己消失 | 与「在原生行上取消置顶」走的是同一条链路，不另造一份本地状态 |
+
+键盘：Tab 到行 → 图钉跟着出现；再 Tab 到图钉 → Enter / Space 归这颗按钮（行上的 `keydown` 看到 `event.target !== element` 就放行，不再当成「打开会话」）。
+
 ## 几何与主题（与原生行逐项相同，真机实测）
 
 | 项 | 值 | 来源 |
@@ -144,7 +161,7 @@ div.adg-ps-group[data-adg-pinned-group]
 
 ## 明知不做的事（都是取舍，不是遗漏）
 
-1. **不做取消置顶按钮**：原生会话行 hover 就有；在这里再造一个写入口，要另带一份 `workspace/unpinSession` 的权限判定（原生走 `useSessionAccess`），被拒时就是个死按钮。
+1. **只做取消置顶、不做置顶**：置顶的对象必须是一个**真会话行**，在聚合里凭空造一个入口只会与原生那处两处漂移。取消置顶不一样 —— 聚合里的每一行都已经在置顶集合里，点它就是把这一行撤回去，语义闭合。
 2. **不做删除**：需求就是"不能删除"，而且它本来不是一个实体。
 3. **不在行上内联标注所属工作区**：会新造文案、挤占时间格子；「它是谁家的」改由悬停浮窗回答（见上一节）。
 4. **不画状态圆点**：右侧那格已经用文字写「进行中 / 待审批 / 待回答 / 已完成」，再点一颗圆点是同一信息的第二份渲染。
@@ -153,7 +170,9 @@ div.adg-ps-group[data-adg-pinned-group]
 ## 不变量
 
 - **I1** 只能是侧边栏会话树的**第一个子节点**；没有原生工作区分组时不出现（不是为了省事，而是那时用户看不到任何工作区目录，凭空多一个"已置顶"会失去参照）。
-- **I2** 只读：本插件没有写路径（没有路由、没有 `fetch`、没有 `pin`/`unpin`）。
+- **I2** 唯一的写操作是「取消置顶」：只有 `uiWorkspace.unpinSession(id)` 这一条（没有路由、没有 `fetch`、没有 `pinSession`），且只在权限允许时那颗按钮才存在。
 - **I3** 卸载后 DOM 与样式零残留（`[data-adg-pinned-group]` 与自己的 `<style>` 都必须消失）。
 - **I4** 一个会话最多出现一次；出现即代表它此刻真的在 `pinnedSessionIds` 里。
 - **I5** 浮窗的左边缘**永不小于**行的右边缘（不遮挡侧边栏任何一个会话标题），且卸载后节点与样式一起消失。
+- **I6** 取消置顶那颗图钉只在悬停 / 键盘聚焦时可见，点它**只**取消置顶（不打开会话）；权限不允许时它不存在，而不是存在但点不动 —— 连带地，那一行悬停时**不换**时间（`:has` 守卫）。
+- **I7** 重建不许把键盘用户甩到 `body`：焦点在哪一行就还回哪一行（在按钮上的还回按钮），那一行没了就落到原位置那一行，再不行回组头。

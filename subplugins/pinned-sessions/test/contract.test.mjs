@@ -123,3 +123,50 @@ test('浮窗的稳定性契约：滚动只重锚不收起、点行不弹卡、�
     '两个实例同时活着时，先卸载的那个不许把共享 <style> 带走（引用计数）',
   );
 });
+
+test('取消置顶：悬停才露出的图钉按钮，点它只取消置顶、不打开会话', () => {
+  assert.match(clientSource, /\.adg-ps-pin\{[^}]*display:none/, '静止不显示：只在悬停 / 键盘聚焦时露出来');
+  assert.match(
+    clientSource,
+    /\.adg-ps-row:hover \.adg-ps-pin[^{]*\{display:inline-flex\}/,
+    '悬停行时露出那颗图钉',
+  );
+  // 时间让位必须带 :has(.adg-ps-pin) 守卫：权限不给按钮的那一行，悬停后时间不许凭空消失
+  // （否则右侧只剩一个空洞，而原生行在"没有那颗按钮"时是留着时间的）。
+  assert.match(
+    clientSource,
+    /\.adg-ps-row:hover:has\(\.adg-ps-pin\) \.adg-ps-meta[^{]*\{display:none\}/,
+    '悬停时把那格时间让给按钮 —— 但那行真有按钮时才算',
+  );
+  assert.equal(
+    /\.adg-ps-row:hover \.adg-ps-meta\{/.test(clientSource),
+    false,
+    '不许无条件藏时间',
+  );
+  assert.ok(clientSource.includes('uiWorkspace.unpinSession(id)'), '唯一的写入口就是它');
+  assert.match(
+    clientSource,
+    /uiWorkspace\.unpinSession\(id\)\.catch/,
+    '被宿主拒掉时只记 warn，不许把异常冒到事件循环外',
+  );
+  assert.ok(clientSource.includes("button.addEventListener('click'"), '必须是按钮，不是再点一次行');
+  assert.ok(clientSource.includes("if (event.target !== element) return"), '焦点在按钮上时，行不许把 Enter/Space 当成"打开会话"');
+  assert.equal(
+    clientSource.includes("button.addEventListener('keydown'"),
+    false,
+    '按钮不自己截 keydown：全截会把 Ctrl+K 这类全局快捷键掐死，行上的 target 判定已经放行',
+  );
+  // 权限：与原生走同一个入口（uiSession.whenAccess），资源是 **session** 不是 workspace ——
+  // 原生 PinSession 的 useSessionAccess(sessionId, 'workspace/unpinSession') 就是这个入口。
+  assert.ok(
+    clientSource.includes("whenAccess(sessionId, 'workspace/unpinSession'"),
+    '权限判据必须是 uiSession.whenAccess(sessionId, …)：workspace 资源上永远没有这条动作',
+  );
+  assert.equal(
+    /remoteAccess\.source\(|source\('workspace'/.test(clientSource),
+    false,
+    '不自己去 remoteAccess.source 查资源（那是资源 kind 拥有者的入口，且 kind 会判错）',
+  );
+  assert.ok(clientSource.includes('unpinAllowed'), '拿不到 whenAccess 时按本机放开；没授权就不建按钮');
+  assert.equal(/uiWorkspace\.pinSession\(/.test(clientSource), false, '不提供置顶：置顶要先有一个真会话行');
+});

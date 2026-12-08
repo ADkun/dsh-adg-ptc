@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 19 个用例
+cd subplugins/pinned-sessions && node --test test                        # 21 个用例
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -43,6 +43,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
 | 只碰自己的节点 | `data-adg-pinned-group` / `data-adg-pinned-row` / `data-adg-pinned-tip` 都在；类名一律 `adg-ps-` 前缀 |
 | 不注册槽 | 源码里没有 `ctx.slots` |
+| 取消置顶按钮 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` 时 `inline-flex`；时间让位那条带 `:has(.adg-ps-pin)` 守卫（没按钮的行不许把时间藏掉）；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`uiWorkspace.unpinSession(id)` 只出现一处并带 `.catch`；权限走 `uiSession.whenAccess(sessionId, 'workspace/unpinSession', …)`，源码里没有 `remoteAccess.source(` / `source('workspace'`；有 `unpinAllowed`（拿不到 whenAccess 时放开）；没有 `uiWorkspace.pinSession(` |
 | 悬停浮窗 | `.adg-ps-tip` 是 `position:fixed` + `pointer-events:none` + `z-index:100`；挂在 `document.body` 上；左边缘取 `rect.right + TIP_GAP`；放不下时 `Math.min(244, room)` 收窄；出场只 `opacity` 淡入 100ms；源码里**没有** `setAttribute('title'`；`dispose` 里摘掉浮窗 |
 
 ## 已在真机 DOM 上验证（2026-12-08，页面 `http://127.0.0.1:3080`，深色主题）
@@ -117,6 +118,26 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 **这段证明的是 `mount` 层的浮窗**：内容、几何、位置契约、延迟与收起、重建不闪、切行、窄容器收窄、卸载回收。它**不**证明「装进 profile 之后，悬停真实置顶行会出一张写着真实工作区名的卡片」—— 那要重启 dsh 之后才看得到（见「未观测项」）。
 
 「重建不闪 / 重建时指针在另一行 / 键盘优先 / 切行 / 窄容器 / 滚动跟随 / 滚出视口 / 点行不弹卡 / 键盘弹卡」这几行是在页面里**内嵌一个隔离 iframe**（把 `body` 上那批主题变量原样搬进去）驱动同一份 `client.js` 得到的：已安装的那份插件也在跑，两个实例会互抢树首、DOM 每秒重建好几次，量不出稳定的延迟与接回行为（那条 `<style>` 已按引用计数回收、不再互删，但抢首位这件事照旧）。iframe 里的坐标与事件语义与真页一致（`elementFromPoint` / `getBoundingClientRect` / `mouseenter` 都按 iframe 自己的视口算）。
+## 已在真机 DOM 上验证（取消置顶那颗图钉）
+
+同一页面、同一种取巧方式：`mount()` 三行假数据（第三行 `unpin:false`），悬停用**真指针**（不是合成 `mouseenter`：`:hover` 只认真实指针位置），点击用 DOM 的 `.click()`（与真点击走同一条处理器链）。
+
+| 项 | 读数 |
+|---|---|
+| 结构 | 3 行、**2 颗**按钮（第三行没有取消置顶权限 → 按钮根本不建） |
+| 静止 | 按钮 `display:none`；时间格 `display:block`；图标 `dsw-icon-pin-fill-regular` 14×14；`border-radius:4px`（`--dsw-radius-xs`）；颜色 `rgb(173,178,184)`（= `--dsw-alias-label-tertiary`） |
+| 悬停（真指针落在行上） | 按钮 `display:flex`、24×24 点击框（`x 330..354`，行右 361 —— `margin:-4px` 把视觉收到 16）；同一时刻时间格 `display:none` |
+| 点它 | `unpin` 收到该行 id、`open` 仍为空（没顺带打开会话）；浮窗 `data-show` 变 `false` |
+| apply 层：权限给 | 假 `uiSession.whenAccess(id, 'workspace/unpinSession', cb)` 立刻执行 `cb`（登记 `a\|workspace/unpinSession`、`b\|workspace/unpinSession`）→ 2 行 **2 颗**按钮 |
+| apply 层：权限不给 | 同上的 `whenAccess` 只登记、从不回调 `cb` → 2 行、**0 颗**按钮（不造死按钮） |
+| apply 层：没有 `uiSession` | 服务缺席 → 2 行、**2 颗**按钮（本机按放开处理） |
+| apply 层：点图钉 | `uiWorkspace.unpinSession('a')` 被调用，`openSession` 一次都没被调用 |
+| apply 层：之后 | 把假快照的 `pinnedSessionIds` 从 3 个改成 2 个并推一次通知 → 那一行消失（不做乐观更新，等宿主这一跳） |
+| mount 层：重建后的焦点 | 聚焦第一行的图钉 → 改一个标题让签名变、`refresh()` 重建 → `document.activeElement` 仍是**那一行那颗按钮**（`adg-ps-pin` / `session:a`） |
+| mount 层：行被拿走后 | 同上聚焦，再把那一行从 `rows` 里去掉并 `refresh()` → 焦点落到**原位置那一行**（`adg-ps-row` / `session:b`） |
+
+**这段证明的是 `mount` + `apply` 两层的按钮**：出现时机、尺寸与颜色、点击只走取消置顶、权限闸门与行消失链路。它**不**证明真实宿主接受那次 `unpinSession`、也不证明真机触屏（没有 hover）时这颗按钮怎么可达 —— 见「未观测项」。
+
 ## 装插件后的验收顺序
 
 1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿。
@@ -125,6 +146,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 4. 侧边栏会话树最上方应出现「已置顶」，里面是全局所有工作区里被置顶的会话，顺序为最近置顶在前。
 5. 点组头折叠 / 展开；点某一行应切到那个会话（并定位到它所属的工作区高亮）；刷新页面后折叠状态应保持。
 6. 鼠标停在一行上约 0.2 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
+7. 鼠标停在某一行上，行右侧那格时间应换成**一颗图钉**；点它，该会话立刻从这个目录里消失，且在它原生的工作区分组里也不再是置顶（主视图该是哪个会话还是哪个）。
 
 ## 未观测项
 
@@ -139,3 +161,6 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：切语言之后组名与行内文案是不是当场换（`watch(locale)` 只在源码与契约用例里成立）；量法：设置里换成 English，不刷新，看组名是否当场变 `Pinned`。
 - **未观测**：正文正在流式输出（页面持续滚动）时悬停一行，卡片是否稳稳跟着行走而不是闪掉；量法：让一个会话持续输出，同时把鼠标停在一行上观察 10 秒。
 - **未观测**：会话被归档 / 被删除后是否从聚合里消失（`archivedSessionIds` 已用假数据验过，"删会话"那条路径没验过）；量法：归档一个已置顶会话，再删一个已置顶会话。
+- **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
+- **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
+- **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。
