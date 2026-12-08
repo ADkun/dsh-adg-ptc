@@ -1,0 +1,636 @@
+/**
+ * adg-pinned-sessions — 浏览器半边。
+ *
+ * 在侧边栏的会话树最上方加一个「已置顶」目录：把**所有工作区**里被置顶的会话聚到
+ * 一起。组头像工作区分组一样可折叠（折叠状态记在浏览器本地），行点一下就打开那个
+ * 会话，但不能删除 —— 它不是一个真工作区，只是这份置顶集合的一份视图。
+ *
+ * 为什么是 DOM 注入而不是注册一个槽：左侧边栏只有一个 sidebar.workspaces（single）
+ * 槽，由 dsh 自己的 WorkspaceBrowser 独占，槽契约里没有"再插一个分组"的位置。所以
+ * 这里在会话树 [role="tree"] 的第一个子节点位置插一个自建节点，并且只依赖公开契约：
+ * data-sidebar-list-area / data-row-key / role=tree 与主题变量。类名是构建期哈希
+ * （YDXeBa_sessionRow 之类），一次都不碰。
+ *
+ * 数据全是现成的：workspaces.list 的 pinnedSessionIds（最近置顶在前）与
+ * archivedSessionIds、sessions.list 的会话摘要、uiSession.sessionStatus 的
+ * 运行/待处理状态、layout.panelInfo 的当前面板。文案复用 dsh 的 workspace 命名空间，
+ * 相对时间与 dsh 自己的刻度完全一致 —— 所以聚合里与原生行上跳字是同一时刻。
+ *
+ * 行上不写工作区（一列只有 264px，标题与相对时间要位置），可一份"置顶"混着好几个
+ * 工作区，光看标题不知道该去哪找它。所以悬停给一张浮窗：会话标题 / 工作区名 / 工作区
+ * 路径，与 dsh 自己的工作区悬停卡片同款（--dsw-alias-hovercard-bg + --dsw-shadow-lv3 +
+ * 16px 圆角 + 12/16 内边距），并且**只出现在行的右边缘之外** —— 一个会话标题都不压住。
+ * 它是 position:fixed 挂在 body 上的单例节点：放在会话树里会被侧边栏的滚动容器裁掉。
+ */
+window.__ModuleLoader__.load({
+  id: 'adg-pinned-sessions',
+  factory: require => {
+    const module = { exports: {} };
+    const exports = module.exports;
+
+    /** 头部行的 data-row-key：与真工作区行同形，但用的不是任何工作区的 id。 */
+    const GROUP_ROW_KEY = 'workspace:adg-pinned';
+    const SESSION_PREFIX = 'session:';
+    /** 折叠状态存浏览器本地：这是每个用户的界面偏好，不该写进项目的设置文件。 */
+    const COLLAPSED_KEY = 'adg.pinnedSessions.collapsed';
+    const STYLE_TAG = 'adg-pinned-sessions';
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
+    const ICON_PIN = 'dsw-icon-pin-fill-regular';
+    const ICON_ARROW = 'dsw-icon-triangle-right-fill-regular';
+    const MINUTE = 6e4;
+    const HOUR = 36e5;
+    const DAY = 864e5;
+    /** 相对时间自己走的节拍：一分钟一次就够，最小刻度本来就是分钟。 */
+    const TICK_MS = 6e4;
+    const inject = ['workspaces', 'sessions', 'uiWorkspace', 'uiSession', 'layout', 'locale'];
+
+    /**
+     * 相对时间：与 dsh 自己的刻度完全一致（ui-primitives 的同一套阈值），
+     * 所以聚合里的「8分钟」与原生行上的「8分钟」在同一刻跳字。
+     */
+    function relativeTime(at, now) {
+      const diff = Math.max(0, now - (at || 0));
+      if (diff < MINUTE) return { unit: 'now', n: 0 };
+      if (diff < HOUR) return { unit: 'minutes', n: Math.floor(diff / MINUTE) };
+      if (diff < DAY) return { unit: 'hours', n: Math.floor(diff / HOUR) };
+      if (diff < 30 * DAY) return { unit: 'days', n: Math.floor(diff / DAY) };
+      if (diff < 365 * DAY) return { unit: 'months', n: Math.floor(diff / (30 * DAY)) };
+      return { unit: 'years', n: Math.floor(diff / (365 * DAY)) };
+    }
+
+    /**
+     * 聚合成员：置顶集合与会话摘要的交集，剔掉已归档、占位(blank)、子代理起源三种行 ——
+     * 判据与 dsh 自己的侧边栏一致（归档行在默认过滤下不可见、占位行不是真会话、
+     * 子代理会话不进侧边栏）。顺序就是 pinnedSessionIds 的顺序：最近置顶在最上面。
+     */
+    /**
+     * 会话 → 所属工作区：就是 dsh 的 owningGroupKey 那份判定（会话 id 在那个工作区的
+     * sessionIds 里，它就属于那个工作区），只是反过来做成一张表。不在任何工作区里的
+     * 会话（未分组）表里没有它 —— 返回 undefined，由调用方补"未分组"的本地化名字。
+     */
+    function workspaceIndex(snapshot) {
+      const index = new Map();
+      const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
+      for (const item of items) {
+        if (!item || !Array.isArray(item.sessionIds)) continue;
+        const view = { title: String(item.title || ''), path: String(item.path || '') };
+        for (const raw of item.sessionIds) {
+          const key = String(raw);
+          if (!index.has(key)) index.set(key, view);
+        }
+      }
+      return index;
+    }
+
+    function pinnedMembers(list, snapshot) {
+      const out = [];
+      if (!list || !list.byId || !snapshot) return out;
+      const archived = new Set((snapshot.archivedSessionIds || []).map(String));
+      const owners = workspaceIndex(snapshot);
+      const seen = new Set();
+      for (const raw of snapshot.pinnedSessionIds || []) {
+        const id = String(raw);
+        if (seen.has(id) || archived.has(id)) continue;
+        const summary = list.byId[id];
+        if (!summary || summary.blank || summary.origin === 'subagent') continue;
+        seen.add(id);
+        out.push({
+          id,
+          title: summary.displayTitle || summary.title || id,
+          updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
+          workspace: owners.get(id) || null,
+        });
+      }
+      return out;
+    }
+
+    /**
+     * 样式：尺寸与间距全部取自 dsh 自己的主题变量（行高 32、行内边距 12 − 3 的绘制内缩、
+     * 圆角 --dsw-radius-md、分组间距 4、组内行距 2），所以这个目录看起来就是原生分组，
+     * 与主题（深/浅/自定义色）同进同退。颜色只走变量，一个常量色都没有。
+     */
+    const STYLE = `
+.adg-ps-group{margin-bottom:4px}
+.adg-ps-head,.adg-ps-row{display:flex;align-items:center;box-sizing:border-box;height:32px;gap:var(--dsh-sidebar-label-gap,6px);border-radius:var(--dsw-radius-md,12px);border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;padding:0 var(--dsh-sidebar-inline-padding,8px);padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));color:var(--dsw-alias-label-primary);cursor:pointer;-webkit-user-select:none;user-select:none}
+.adg-ps-head:hover,.adg-ps-row:hover,.adg-ps-row[aria-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover)}
+.adg-ps-head:focus-visible,.adg-ps-row:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.adg-ps-slot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;color:var(--dsw-alias-label-tertiary)}
+.adg-ps-chevron{display:none;color:var(--dsw-alias-label-caption)}
+.adg-ps-head:hover .adg-ps-chevron{display:inline-flex}
+.adg-ps-head:hover .adg-ps-folder{display:none}
+.adg-ps-arrow{transition:transform 150ms var(--ds-ease-in-out);transform-box:fill-box;transform-origin:center}
+.adg-ps-head[aria-expanded="true"] .adg-ps-arrow{transform:rotate(90deg)}
+.adg-ps-label,.adg-ps-title{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:20px}
+.adg-ps-meta{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+.adg-ps-rows>*+*{margin-top:2px}
+.adg-ps-rows:empty{display:none}
+/* 悬停浮窗：与 dsh 自己的工作区悬停卡片同款 —— 244 宽（内容 212）、12/16 内边距、
+   16 圆角、lv3 阴影、14/20 标题 + 12/16 副行、8 的行距。pointer-events:none 让它
+   只是"看"，不抢任何指针事件；只往行的右边长，因此永远不压住侧边栏的会话标题。 */
+.adg-ps-tip{position:fixed;top:0;left:0;z-index:100;box-sizing:border-box;width:244px;max-width:244px;padding:12px 16px;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-hovercard-bg,var(--dsw-alias-bg-overlay));box-shadow:var(--dsw-shadow-lv3);color:var(--dsw-alias-label-primary);display:none;flex-direction:column;gap:8px;pointer-events:none;overflow-wrap:anywhere}
+.adg-ps-tip[data-show="true"]{display:flex;animation:adg-ps-tip-in 100ms var(--ds-ease-in-out)}
+@keyframes adg-ps-tip-in{from{opacity:0}to{opacity:1}}
+.adg-ps-tip-title{font-size:14px;line-height:20px}
+.adg-ps-tip-ws{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
+.adg-ps-tip-path{font-size:12px;line-height:16px;color:var(--dsw-alias-label-caption)}
+`;
+
+    /**
+     * 插一次样式，按**引用计数**回收：tag 同时兼作重复求值守卫（同一个页面里可能同时活着
+     * 两个实例 —— HMR、插件重挂、或探针与已装实例并存），谁先卸载都不许把共享的那条
+     * <style> 带走，否则幸存者会瞬间变成一堆无样式方块（浮窗还会失去 position:fixed）。
+     */
+    let styleOwners = 0;
+    function addStyles(doc) {
+      let style = doc.querySelector('style[data-plugin="' + STYLE_TAG + '"]');
+      if (style === null) {
+        style = doc.createElement('style');
+        style.setAttribute('data-plugin', STYLE_TAG);
+        style.textContent = STYLE;
+        (doc.head || doc.documentElement).appendChild(style);
+      }
+      styleOwners += 1;
+      return () => {
+        styleOwners -= 1;
+        if (styleOwners > 0) return;
+        styleOwners = 0;
+        style.remove();
+      };
+    }
+
+    /** 一个 <svg data-icon="..."><use href="#..."></use></svg>；size 与原生一致（folder 16、箭头 14）。 */
+    function makeIcon(doc, id, size, className) {
+      const svg = doc.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('data-icon', id);
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      if (className !== undefined) svg.setAttribute('class', className);
+      const use = doc.createElementNS(SVG_NS, 'use');
+      use.setAttribute('href', '#' + id);
+      svg.appendChild(use);
+      return svg;
+    }
+
+    /**
+     * 把「已置顶」目录挂进侧边栏的会话树。纯呈现：数据由 read() 现取现算（已本地化的
+     * 文本），这里只管建节点、摆放、折叠、点击与自愈。返回 { refresh, dispose }，
+     * 因此可以脱离 cordis 在真机上用假数据驱动（testing-guide 的探针就是这么用的）。
+     */
+    function mount(options) {
+      const doc = options.doc;
+      const win = doc.defaultView;
+      const read = options.read;
+      const openSession = options.openSession;
+      const onToggle = options.onToggle || (() => {});
+      const removeStyles = addStyles(doc);
+      let section = null;
+      let head = null;
+      let rowsBox = null;
+      let label = null;
+      let state = null;
+      let signature = '';
+      let scheduled = false;
+      let disposed = false;
+
+      const observer = typeof win.MutationObserver === 'function'
+        ? new win.MutationObserver(() => { schedule(); })
+        : null;
+      if (observer !== null) observer.observe(doc.body || doc.documentElement, { childList: true, subtree: true });
+      const ticker = typeof win.setInterval === 'function' ? win.setInterval(() => { refresh(); }, TICK_MS) : 0;
+
+      // ── 行上的浮窗：会话标题 / 工作区名 / 工作区路径 ───────────────────────────
+      const TIP_DELAY_MS = 160;
+      /** 浮窗与行、与视口边缘之间的间距（只有一个数：横向贴行、纵向夹进视口都用它）。 */
+      const TIP_GAP = 8;
+      let tip = null;
+      let tipTimer = 0;
+      /** 当前浮窗说的是哪一行（data-row-key）：行被整批重建时靠它把浮窗接回去。 */
+      let tipRowKey = null;
+      /** 最近一次在组内移动时的指针位置：重建后用它判断指针是不是还停在同一行上。 */
+      let pointer = null;
+      /** 最近一次输入是鼠标/触摸（true）还是键盘（false）：点行不该弹卡，Tab 到该弹。 */
+      let byPointer = false;
+
+      function cancelTip() {
+        if (tipTimer === 0) return;
+        win.clearTimeout(tipTimer);
+        tipTimer = 0;
+      }
+
+      /** 单例节点，第一次要用时才建；挂在 body 上，免得被侧边栏的滚动容器裁掉。 */
+      function ensureTip() {
+        if (tip !== null && tip.isConnected) return tip;
+        tip = doc.createElement('div');
+        tip.className = 'adg-ps-tip';
+        tip.setAttribute('role', 'tooltip');
+        tip.setAttribute('data-adg-pinned-tip', '');
+        for (const line of ['title', 'ws', 'path']) {
+          const element = doc.createElement('div');
+          element.className = 'adg-ps-tip-' + line;
+          tip.appendChild(element);
+        }
+        (doc.body || doc.documentElement).appendChild(tip);
+        return tip;
+      }
+
+      function hideTip() {
+        cancelTip();
+        tipRowKey = null;
+        if (tip !== null) tip.setAttribute('data-show', 'false');
+      }
+
+      /**
+       * 摆位只有一条硬规则：整张卡在行的右边缘之外 —— 侧边栏里的会话标题一个都不许压住。
+       * 右边放不下就收窄换行，绝不往左翻；纵向贴住这一行，越界就推进可视区。
+       */
+      function placeTip(rect) {
+        const room = win.innerWidth - rect.right - TIP_GAP * 2;
+        tip.style.maxWidth = Math.max(160, Math.min(244, room)) + 'px';
+        const box = tip.getBoundingClientRect();
+        const top = Math.min(Math.max(rect.top, TIP_GAP), Math.max(TIP_GAP, win.innerHeight - box.height - TIP_GAP));
+        tip.style.left = Math.round(rect.right + TIP_GAP) + 'px';
+        tip.style.top = Math.round(top) + 'px';
+      }
+
+      /** 按 data-row-key 找回那一行：行会被整批重建，节点不保证还是同一个。 */
+      function rowByKey(key) {
+        if (rowsBox === null) return null;
+        for (const child of rowsBox.children) {
+          if (child.getAttribute('data-row-key') === key) return child;
+        }
+        return null;
+      }
+
+      function showTip(rowElement) {
+        cancelTip();
+        const element = ensureTip();
+        const workspace = rowElement.getAttribute('data-adg-workspace') || '';
+        const path = rowElement.getAttribute('data-adg-path') || '';
+        element.children[0].textContent = rowElement.getAttribute('data-adg-session') || '';
+        element.children[1].textContent = workspace;
+        element.children[1].hidden = workspace === '';
+        element.children[2].textContent = path;
+        element.children[2].hidden = path === '';
+        element.setAttribute('data-show', 'true');
+        tipRowKey = rowElement.getAttribute('data-row-key');
+        placeTip(rowElement.getBoundingClientRect());
+      }
+
+      function armTip(rowElement) {
+        cancelTip();
+        tipTimer = win.setTimeout(() => {
+          tipTimer = 0;
+          if (!disposed && rowElement.isConnected) showTip(rowElement);
+        }, TIP_DELAY_MS);
+      }
+
+      /**
+       * 滚动 / 缩放之后卡片的固定坐标会过期。这里不是"收起"，而是**跟着行重新锚定**：
+       * 正文流式输出时页面一直在滚，收起会让卡片在用户还没看完时就消失；侧边栏自己滚动
+       * 时它本来就该跟着行走。只有行滚出视口、或指针已不在这一行上时才收起。
+       * scroll 用 capture：侧边栏自己的滚动不冒泡到 window。
+       */
+      function realignTip() {
+        if (tip === null || tipRowKey === null || tip.getAttribute('data-show') !== 'true') return;
+        const row = rowByKey(tipRowKey);
+        if (row === null) { hideTip(); return; }
+        const rect = row.getBoundingClientRect();
+        const hit = pointer === null ? null : doc.elementFromPoint(pointer.x, pointer.y);
+        const stale = hit !== null && hit.closest('[data-adg-pinned-row]') !== row && doc.activeElement !== row;
+        if (rect.bottom <= 0 || rect.top >= win.innerHeight || stale) { hideTip(); return; }
+        placeTip(rect);
+      }
+      win.addEventListener('scroll', realignTip, true);
+      win.addEventListener('resize', realignTip);
+
+      // 输入模态：pointerdown 一律算指针（点行会顺带把焦点给行，那时不该弹卡），
+      // keydown 一律算键盘（Tab 走进来时就该弹）—— 只记一个布尔，不猜 :focus-visible。
+      const markPointer = () => { byPointer = true; };
+      const markKeyboard = () => { byPointer = false; };
+      doc.addEventListener('pointerdown', markPointer, true);
+      doc.addEventListener('keydown', markKeyboard, true);
+
+      /** 原生工作区分组的行头：我们唯一认得的锚点（不在任何 [data-sidebar-list-area] 里就不认）。 */
+      function anchorHeader() {
+        const candidates = doc.querySelectorAll('[data-sidebar-list-area] [data-row-key^="workspace:"]');
+        for (const element of candidates) {
+          if (element.closest('[data-adg-pinned-group]') !== null) continue;
+          return element;
+        }
+        return null;
+      }
+
+      function buildRow(row) {
+        const element = doc.createElement('div');
+        element.className = 'adg-ps-row';
+        element.setAttribute('role', 'treeitem');
+        element.setAttribute('tabindex', '0');
+        element.setAttribute('data-row-key', SESSION_PREFIX + row.id);
+        element.setAttribute('data-adg-pinned-row', '');
+        element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
+        // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
+        element.setAttribute('data-adg-session', row.title);
+        if (row.workspace) element.setAttribute('data-adg-workspace', row.workspace);
+        if (row.path) element.setAttribute('data-adg-path', row.path);
+        // 读屏器念的名字把行上看得见的（标题 / 状态或时间）和只有悬停才看得见的
+        // （哪个工作区）合在一处 —— 与原生行"状态 标题 时间 已置顶"的念法同一个意思。
+        element.setAttribute(
+          'aria-label',
+          row.workspace ? row.title + ' · ' + row.workspace + ' · ' + row.meta : row.title + ' · ' + row.meta,
+        );
+        const slot = doc.createElement('span');
+        slot.className = 'adg-ps-slot';
+        const title = doc.createElement('span');
+        title.className = 'adg-ps-title';
+        title.textContent = row.title;
+        const meta = doc.createElement('span');
+        meta.className = 'adg-ps-meta';
+        meta.textContent = row.meta;
+        element.append(slot, title, meta);
+        // stopPropagation：我们的节点没有 React fiber，事件冒泡到 React 的根代理后会被
+        // 归到最近的祖先 fiber（工作区分组/树根）上，可能触发它自己的处理。截在自己这里。
+        element.addEventListener('click', event => {
+          event.stopPropagation();
+          if (!disposed) openSession(row.id);
+        });
+        element.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!disposed) openSession(row.id);
+        });
+        element.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+        element.addEventListener('mouseenter', () => { armTip(element); });
+        element.addEventListener('mouseleave', () => { hideTip(); });
+        element.addEventListener('focus', () => { if (!byPointer) showTip(element); });
+        element.addEventListener('blur', () => { hideTip(); });
+        return element;
+      }
+
+      function buildSection() {
+        const box = doc.createElement('div');
+        box.className = 'adg-ps-group';
+        box.setAttribute('data-adg-pinned-group', '');
+
+        head = doc.createElement('div');
+        head.className = 'adg-ps-head';
+        head.setAttribute('role', 'treeitem');
+        head.setAttribute('tabindex', '0');
+        head.setAttribute('data-row-key', GROUP_ROW_KEY);
+        head.setAttribute('aria-expanded', 'true');
+
+        const folder = doc.createElement('span');
+        folder.className = 'adg-ps-slot adg-ps-folder';
+        folder.appendChild(makeIcon(doc, ICON_PIN, 16));
+        const chevron = doc.createElement('span');
+        chevron.className = 'adg-ps-slot adg-ps-chevron';
+        chevron.appendChild(makeIcon(doc, ICON_ARROW, 14, 'adg-ps-arrow'));
+        label = doc.createElement('span');
+        label.className = 'adg-ps-label';
+        head.append(folder, chevron, label);
+        head.addEventListener('click', event => {
+          event.stopPropagation();
+          toggle();
+        });
+        head.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          toggle();
+        });
+        head.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+
+        rowsBox = doc.createElement('div');
+        rowsBox.className = 'adg-ps-rows';
+        box.append(head, rowsBox);
+        box.addEventListener('mousemove', event => { pointer = { x: event.clientX, y: event.clientY }; });
+        return box;
+      }
+
+      function toggle() {
+        if (disposed) return;
+        const expanded = state === null ? true : state.expanded;
+        onToggle(!expanded);
+        refresh();
+      }
+
+      function render(next) {
+        // 行的文案会随相对时间每分钟变一次，签名一变就整批重建；此时鼠标可能还停在
+        // 原来那一行上（不会再有 mouseleave）。所以重建前记下这是哪一行的浮窗，
+        // 重建后若指针 / 焦点仍在那一行，立刻接回去 —— 不然浮窗会每分钟闪一下。
+        const keepTip = tipRowKey;
+        const active = doc.activeElement;
+        const keepKey = active !== null && rowsBox.contains(active) ? active.getAttribute('data-row-key') : null;
+        head.setAttribute('aria-expanded', next.expanded ? 'true' : 'false');
+        label.textContent = next.group;
+        const fragment = doc.createDocumentFragment();
+        if (next.expanded) for (const row of next.rows) fragment.appendChild(buildRow(row));
+        rowsBox.replaceChildren(fragment);
+        if (keepKey !== null) {
+          for (const child of rowsBox.children) {
+            if (child.getAttribute('data-row-key') !== keepKey) continue;
+            child.focus({ preventScroll: true });
+            break;
+          }
+        }
+        if (keepTip !== null) {
+          // 行集合可能刚变过（取消置顶、归档），指针底下也许已经是另一行 —— 命中哪一行
+          // 就接回哪一行；命中不在本组里才收起。不用 :hover：刚 replaceChildren 出来的
+          // 节点要等下一次 hit-test 才认 hover，这里用自己记的位置当场做一次命中测试。
+          const hit = pointer === null ? null : doc.elementFromPoint(pointer.x, pointer.y);
+          const hitRow = hit === null ? null : hit.closest('[data-adg-pinned-row]');
+          const focused = rowByKey(keepTip);
+          const hitTarget = hitRow !== null && rowsBox.contains(hitRow) ? hitRow : null;
+          const focusTarget = focused !== null && doc.activeElement === focused ? focused : null;
+          // 谁在驱动这一轮就听谁的：键盘进来时焦点优先，指针进来时命中优先。
+          const target = byPointer ? hitTarget || focusTarget : focusTarget || hitTarget;
+          if (target === null) hideTip();
+          else showTip(target);
+        }
+      }
+
+      function drop() {
+        hideTip();
+        if (section !== null) section.remove();
+        section = null;
+        head = null;
+        rowsBox = null;
+        label = null;
+        state = null;
+        signature = '';
+      }
+
+      function refresh() {
+        if (disposed) return;
+        const next = read();
+        const anchor = anchorHeader();
+        const tree = anchor === null ? null : anchor.closest('[role="tree"]');
+        // 没有原生工作区分组（rail 收起 / 搜索态 / 扁平模式）或没有置顶会话时，整组不出现。
+        if (tree === null || next.rows.length === 0) {
+          drop();
+          return;
+        }
+        let rebuilt = false;
+        if (section === null) {
+          section = buildSection();
+          rebuilt = true;
+        }
+        if (section.parentNode !== tree || tree.firstElementChild !== section) {
+          tree.insertBefore(section, tree.firstElementChild);
+        }
+        const nextSignature = JSON.stringify(next);
+        state = next;
+        if (!rebuilt && nextSignature === signature) return;
+        signature = nextSignature;
+        render(next);
+      }
+
+      function schedule() {
+        if (scheduled || disposed) return;
+        scheduled = true;
+        const run = () => { scheduled = false; refresh(); };
+        if (typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(run);
+        else setTimeout(run, 16);
+      }
+
+      function dispose() {
+        if (disposed) return;
+        disposed = true;
+        if (observer !== null) observer.disconnect();
+        if (ticker !== 0) win.clearInterval(ticker);
+        win.removeEventListener('scroll', realignTip, true);
+        win.removeEventListener('resize', realignTip);
+        doc.removeEventListener('pointerdown', markPointer, true);
+        doc.removeEventListener('keydown', markKeyboard, true);
+        drop();
+        cancelTip();
+        if (tip !== null) {
+          tip.remove();
+          tip = null;
+        }
+        for (const leftover of doc.querySelectorAll('[data-adg-pinned-group]')) leftover.remove();
+        removeStyles();
+      }
+
+      return { refresh, dispose };
+    }
+
+    /** 折叠状态：读不到（隐私模式禁用存储）就当展开 —— 宁可多显示，不要莫名其妙空着。 */
+    function readCollapsed() {
+      try {
+        return window.localStorage.getItem(COLLAPSED_KEY) === '1';
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function writeCollapsed(collapsed) {
+      try {
+        if (collapsed) window.localStorage.setItem(COLLAPSED_KEY, '1');
+        else window.localStorage.removeItem(COLLAPSED_KEY);
+      } catch (error) {
+        // 存储不可用：折叠只对本次打开有效，刷新后回到展开。
+      }
+    }
+
+    /** 右侧那格文案：待处理 > 进行中 > 已完成 > 相对时间（原生行用圆点表示状态，这里用字）。 */
+    function metaText(row, statuses, now, t) {
+      const status = statuses && typeof statuses.get === 'function' ? statuses.get(row.id) : undefined;
+      const kind = status && status.pendingInteraction ? status.pendingInteraction.kind : undefined;
+      if (kind === 'approval') return t('status.compact.approval');
+      if (kind === 'plan-review') return t('status.compact.planReview');
+      if (kind === 'question') return t('status.compact.answer');
+      if (status && status.running) return t('status.running');
+      if (status && status.completionUnread) return t('status.completed');
+      const ago = relativeTime(row.updatedAt, now);
+      return ago.unit === 'now' ? t('time.now') : t('time.' + ago.unit, { n: ago.n });
+    }
+
+    /** 当前显示在主视图里的会话（与原生行的选中态同源：retainedBy.mainView > 0）。 */
+    function mainViewSessionId(list) {
+      if (!list || !list.byId || !Array.isArray(list.ids)) return null;
+      for (const id of list.ids) {
+        const summary = list.byId[id];
+        if (summary && summary.retainedBy && summary.retainedBy.mainView > 0) return id;
+      }
+      return null;
+    }
+
+    function apply(ctx) {
+      if (typeof document === 'undefined') return;
+      const workspaces = ctx.get('workspaces');
+      const sessions = ctx.get('sessions');
+      const uiSession = ctx.get('uiSession');
+      const layout = ctx.get('layout');
+      const uiWorkspace = ctx.get('uiWorkspace');
+      const locale = ctx.locale;
+      const t = locale.bind('workspace');
+
+      function read() {
+        const snapshot = workspaces.list.getSnapshot();
+        const list = sessions.list.getSnapshot();
+        const statuses = uiSession === undefined ? undefined : uiSession.sessionStatus.getSnapshot();
+        const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
+        const current = panel === null ? mainViewSessionId(list) : null;
+        const now = Date.now();
+        return {
+          group: t('row.pinned'),
+          expanded: !readCollapsed(),
+          rows: pinnedMembers(list, snapshot).map(row => ({
+            id: row.id,
+            title: row.title,
+            selected: row.id === current,
+            meta: metaText(row, statuses, now, t),
+            workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
+            path: row.workspace === null ? '' : row.workspace.path,
+          })),
+        };
+      }
+
+      const view = mount({
+        doc: document,
+        read,
+        openSession: id => { uiWorkspace.openSession(id); },
+        onToggle: expanded => { writeCollapsed(!expanded); },
+      });
+
+      ctx.effect(() => {
+        const stops = [];
+        const watch = source => {
+          if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(() => { view.refresh(); }));
+        };
+        watch(workspaces.list);
+        watch(sessions.list);
+        // 文案是在 read() 时按当前语言取的，所以换语言只要重画一次，不必重启：
+        // 订阅 locale 的 LocaleFace（它就是 ctx.locale，自带 getSnapshot/subscribe）。
+        watch(locale);
+        if (uiSession !== undefined) watch(uiSession.sessionStatus);
+        if (layout !== undefined) watch(layout.panelInfo);
+        const onStorage = event => { if (event.key === COLLAPSED_KEY) view.refresh(); };
+        window.addEventListener('storage', onStorage);
+        view.refresh();
+        return () => {
+          window.removeEventListener('storage', onStorage);
+          for (const stop of stops) stop();
+          view.dispose();
+        };
+      }, 'adg-pinned-sessions: 已置顶目录');
+    }
+
+    exports.apply = apply;
+    exports.inject = inject;
+    exports.mount = mount;
+    exports.name = 'adg-pinned-sessions';
+    exports.pinnedMembers = pinnedMembers;
+    exports.relativeTime = relativeTime;
+    return module.exports;
+  },
+});

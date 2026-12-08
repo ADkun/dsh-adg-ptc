@@ -1,0 +1,125 @@
+/**
+ * 形状与来源契约：这个包的可装载形状，以及"只靠公开契约"这条红线的机检。
+ * 全是文本/结构断言 —— 真机行为在 testing-guide.md 的探针里验。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { loaded } from './load-client.mjs';
+
+const { client, spec } = loaded;
+const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+const clientSource = read('client.js');
+const hostSource = read('index.mjs');
+const patch = read('cordis.patch.yml');
+const pkg = JSON.parse(read('package.json'));
+
+test('浏览器半边：工厂 id 与导出面', () => {
+  assert.equal(spec.id, 'adg-pinned-sessions');
+  assert.equal(client.name, 'adg-pinned-sessions');
+  assert.equal(typeof client.apply, 'function');
+  assert.equal(typeof client.mount, 'function');
+  assert.equal(typeof client.pinnedMembers, 'function');
+  assert.equal(typeof client.relativeTime, 'function');
+  assert.deepEqual(client.inject, ['workspaces', 'sessions', 'uiWorkspace', 'uiSession', 'layout', 'locale']);
+});
+
+test('宿主半边：只有一行空 apply，不注册任何工具', () => {
+  assert.match(hostSource, /export const name = 'adg-pinned-sessions'/);
+  assert.match(hostSource, /export function apply\(\) \{\}/);
+  for (const banned of ['registerTool', 'tools.register', 'inject = [']) {
+    assert.equal(hostSource.includes(banned), false, '宿主半边不该出现 ' + banned);
+  }
+});
+
+test('三个名字一致：包名 / 行 id / 工厂 id', () => {
+  assert.equal(pkg.name, 'adg-pinned-sessions');
+  assert.match(patch, /- id: adg-pinned-sessions/);
+  assert.match(patch, /name: adg-pinned-sessions/);
+  assert.equal(spec.id, pkg.name);
+});
+
+test('包形状：client 半边的入口与装载方式', () => {
+  assert.equal(pkg.type, 'module');
+  assert.equal(pkg.main, './index.mjs');
+  assert.equal(pkg.exports['./client'], './client.js');
+  assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
+  assert.deepEqual(pkg.dsh.client, { platform: 'web', immediately: true, inject: [] });
+  assert.ok(pkg.files.includes('client.js'));
+  assert.ok(pkg.files.includes('cordis.patch.yml'));
+});
+
+test('只靠公开 DOM 契约：不写盘符路径、不 require、不按类名哈希、不用 !important', () => {
+  assert.equal(/[A-Za-z]:\\/.test(clientSource), false, 'client.js 不得出现本机盘符路径');
+  assert.equal(/require\(/.test(clientSource), false, 'client.js 不得 require 任何模块');
+  assert.equal(clientSource.includes('[class*='), false, '禁止按类名片段选元素（类名是构建期哈希）');
+  assert.equal(clientSource.includes('!important'), false, '样式不得靠 !important 压 dsh');
+  for (const contract of ['[data-sidebar-list-area]', '[data-row-key^="workspace:"]', '[role="tree"]']) {
+    assert.ok(clientSource.includes(contract), '必须靠公开契约定位：' + contract);
+  }
+});
+
+test('颜色只走主题变量，样式里没有常量色值', () => {
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(clientSource), false, '样式里不得出现常量色值');
+  assert.ok(clientSource.includes('var(--dsw-alias-interactive-bg-hover)'));
+  assert.ok(clientSource.includes('var(--dsw-radius-md'));
+  assert.ok(clientSource.includes('var(--dsw-alias-hovercard-bg'), '浮窗用 dsh 自己那张悬停卡片的底色令牌');
+});
+
+test('标记属性与类前缀：只碰自己的节点', () => {
+  for (const marker of ['data-adg-pinned-group', 'data-adg-pinned-row', 'data-adg-pinned-tip']) {
+    assert.ok(clientSource.includes(marker), '缺标记属性 ' + marker);
+  }
+  const classes = [...clientSource.matchAll(/adg-ps-[a-z-]+/g)].map(match => match[0]);
+  assert.ok(classes.length > 0);
+  for (const name of classes) assert.match(name, /^adg-ps-/);
+});
+
+test('本插件不注册槽：没有 ctx.slots', () => {
+  assert.equal(clientSource.includes('ctx.slots'), false);
+});
+test('悬停浮窗：挂在 body 上、只往行的右边长、不抢指针事件、不用原生 title', () => {
+  assert.match(clientSource, /\.adg-ps-tip\{[^}]*position:fixed/);
+  assert.match(clientSource, /\.adg-ps-tip\{[^}]*pointer-events:none/);
+  assert.match(clientSource, /\.adg-ps-tip\{[^}]*z-index:100/);
+  assert.match(clientSource, /\.adg-ps-tip\[data-show="true"\]\{display:flex/);
+  assert.match(clientSource, /@keyframes adg-ps-tip-in\{from\{opacity:0\}/, '出场只淡入（100ms，与原生卡片的 fade 同拍）');
+  assert.ok(
+    clientSource.includes('(doc.body || doc.documentElement).appendChild(tip)'),
+    '浮窗必须挂在 body 上：放进会话树会被侧边栏的滚动容器裁掉',
+  );
+  assert.ok(
+    clientSource.includes('rect.right + TIP_GAP'),
+    '浮窗的左边缘只能落在行的右边缘之外 —— 一个会话标题都不许压住',
+  );
+  assert.ok(
+    clientSource.includes('Math.min(244, room)'),
+    '右边放不下时收窄换行，不许往左翻（往左翻就会压住侧边栏）',
+  );
+  assert.equal(
+    clientSource.includes("setAttribute('title'"),
+    false,
+    '不得再用原生 title 提示：与浮窗二选一，两个一起会叠成两个提示',
+  );
+  assert.ok(clientSource.includes('if (tip !== null) {'), '卸载要摘掉浮窗节点');
+});
+test('浮窗的稳定性契约：滚动只重锚不收起、点行不弹卡、换语言即重画、样式按引用计数回收', () => {
+  assert.ok(clientSource.includes('realignTip'), '滚动 / 缩放时要按 data-row-key 把卡片重新锚定，而不是直接收起');
+  assert.equal(
+    /addEventListener\('scroll',\s*hideTip/.test(clientSource),
+    false,
+    '滚动不许直接 hideTip：正文流式输出时一直在滚，卡片会在用户没看完时消失',
+  );
+  assert.ok(
+    clientSource.includes('byPointer') && clientSource.includes("if (!byPointer) showTip(element)"),
+    '点行时浏览器会把焦点给行，focus 里必须按输入模态判一次，否则每次点行都弹卡',
+  );
+  assert.ok(
+    clientSource.includes('watch(locale)'),
+    '文案是 read() 时按当前语言取的，换语言必须订阅 locale 才会立刻重画',
+  );
+  assert.ok(
+    clientSource.includes('styleOwners'),
+    '两个实例同时活着时，先卸载的那个不许把共享 <style> 带走（引用计数）',
+  );
+});

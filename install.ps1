@@ -771,6 +771,57 @@ if ($SkipPackages) {
   }
 }
 
+# ── 2b-11. subplugins/pinned-sessions/ 插件（侧边栏「已置顶」目录）──────────────────────────
+# 与 2b / 2b-1..2b-10 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册任何工具：浏览器半边在侧边栏会话树的最上方插一个「已置顶」目录，把**所有工作区**里
+# 被置顶的会话聚到一起（组头可折叠、行点一下就打开那个会话、不能删除）；宿主半边是空的 ——
+# 置顶集合本来就在宿主的工作区注册表里（workspaces.list 的 pinnedSessionIds），客户端直接读。
+# 漏装的症状是这个目录整块不出现（退回旧样子），不报错。
+$pinSrc = Join-Path $here 'subplugins\pinned-sessions'
+$pinDest = Join-Path $root 'plugins\adg-pinned-sessions'
+$pinNote = ''
+$pinSkipped = $false
+# 4c-23 的断言要用它；在这里初始化，免得某个分支没赋值就被读。
+$pinInProfile = ''
+if ($SkipPackages) {
+  $pinNote = '跳过（-SkipPackages）'
+  $pinSkipped = $true
+} elseif (-not (Test-Path -LiteralPath (Join-Path $pinSrc 'package.json'))) {
+  $pinNote = "未找到 $pinSrc，跳过 subplugins/pinned-sessions/ 插件部署"
+  $pinSkipped = $true
+} else {
+  # 本清单与 subplugins/pinned-sessions/package.json 的 files 字段故意不同：多一个 package.json
+  # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包没有子目录，所以目标目录得自己建
+  # —— 其余 2b-* 块是靠建 lib\ 顺带建出父目录的，本包没有 lib\，漏了这一步就是首次安装直接报
+  # DirectoryNotFoundException（2026-12-08 真发生过）。
+  New-Item -ItemType Directory -Force -Path $pinDest | Out-Null
+  $pinFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $pinCopied = 0
+  $pinMissing = @()
+  foreach ($rel in $pinFiles) {
+    $from = Join-Path $pinSrc $rel
+    if (-not (Test-Path -LiteralPath $from)) { $pinMissing += $rel; continue }
+    $to = Join-Path $pinDest $rel
+    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
+    if ($same) { continue }
+    Copy-Item -Force -LiteralPath $from -Destination $to
+    $pinCopied += 1
+  }
+  # 再按目标目录核一遍：Copy-Item 的失败是**非终止**错误，不核就会落到下面"已是最新"那一支里假装成功。
+  $pinAbsent = @($pinFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $pinDest $_)) })
+  if ($pinMissing.Count -gt 0) {
+    $pinNote = "subplugins/pinned-sessions/ 部署不完整：源里缺 $($pinMissing -join ', ')"
+    $pinSkipped = $true
+  } elseif ($pinAbsent.Count -gt 0) {
+    $pinNote = "subplugins/pinned-sessions/ 部署失败：$pinDest 下缺 $($pinAbsent.Count) 个文件（$($pinAbsent[0])…）"
+    $pinSkipped = $true
+  } elseif ($pinCopied -gt 0) {
+    $pinNote = "subplugins/pinned-sessions/ 插件 -> $pinDest（本次更新 $pinCopied 个文件）"
+  } else {
+    $pinNote = "subplugins/pinned-sessions/ 插件 -> $pinDest（已是最新，无需拷贝）"
+  }
+}
+
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
 # 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下各味道自己的稳定目录。
@@ -1446,6 +1497,56 @@ foreach ($name in $Profiles) {
       $installNotes += "$name : adg-tool-timeout-mgm **没装进 node_modules**（dependencies=$ttmDepLine / dsh.profile.bundles=$ttmListedLine）—— run_code 超时调节不生效"
     }
   }
+
+  # 4c-22. adg-pinned-sessions 插件（侧边栏「已置顶」目录）也装进这个 profile。
+  # 与 4c-8 / 4c-12 / 4c-14 同形（file: 依赖 + reconcile）。漏装的后果：侧边栏最上方不会
+  # 出现那个「已置顶」目录（退回旧样子），不报错 —— 所以同样要如实报告。装了之后还要
+  # **重启 dsh**（客户端半边随 web 包加载）。
+  if ($pinSkipped) {
+    $installNotes += "$name : adg-pinned-sessions 未部署（$pinNote）—— 侧边栏最上方不会有「已置顶」目录"
+  } else {
+    $pinInProfile = Join-Path $profileDir "node_modules\adg-pinned-sessions\package.json"
+    $pinNeedInstall = -not (Test-Path -LiteralPath $pinInProfile)
+    if (-not $pinNeedInstall) {
+      $installNotes += "$name : adg-pinned-sessions 已经在 node_modules 里"
+    } elseif (-not $dshInvoke) {
+      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-pinned-sessions 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$pinDest`""
+    } else {
+      Push-Location $profileDir
+      try {
+        # 同 4a / 4c / 4c-2 / 4c-4 / 4c-6 / 4c-8 / 4c-12：走 cmd /c 收流，否则 PS 5.1 下 pnpm 的 stderr 会变成终止错误。
+        $pinLog = Join-Path $profileDir 'pnpm-adg-pinned-sessions.log'
+        cmd /c "$dshInvoke plugin --profile $name add `"file:$pinDest`" > `"$pinLog`" 2>&1"
+        $pinExit = $LASTEXITCODE
+      } finally { Pop-Location }
+      if (Test-Path -LiteralPath $pinInProfile) {
+        Remove-Item -LiteralPath $pinLog -Force -ErrorAction SilentlyContinue
+        $installNotes += "$name : 已装 adg-pinned-sessions（dsh plugin add exit $pinExit）"
+      } else {
+        $installNotes += "$name : adg-pinned-sessions 没装进 $profileDir（dsh plugin add exit $pinExit）—— 关掉 dsh 后重跑本脚本（日志 $pinLog）"
+        if (Test-Path -LiteralPath $pinLog) { Write-Host (Get-Content -LiteralPath $pinLog -Raw -Encoding UTF8) }
+      }
+    }
+  }
+
+  # 4c-23. 读回来断言 adg-pinned-sessions 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 / 4c-13 一样）。
+  if (-not $pinSkipped) {
+    $pinReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $pinDepLine = @($pinReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-pinned-sessions' }).Count -gt 0
+    $pinListedLine = @($pinReread.dsh.profile.bundles) -contains 'adg-pinned-sessions'
+    $pinPkgName = ''
+    if (Test-Path -LiteralPath $pinInProfile) {
+      $pinPkgName = (Get-Content -LiteralPath $pinInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
+    }
+    if ($pinPkgName -ne 'adg-pinned-sessions') { $pinNeedInstall = $true }
+    if ($pinDepLine -and $pinListedLine -and ($pinPkgName -eq 'adg-pinned-sessions')) {
+      $installNotes += "$name : adg-pinned-sessions 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
+    } elseif ($pinPkgName -eq 'adg-pinned-sessions') {
+      $installNotes += "$name : adg-pinned-sessions 包在位，但 manifest 缺一格（dependencies=$pinDepLine / dsh.profile.bundles=$pinListedLine）—— 手工补上再重启"
+    } else {
+      $installNotes += "$name : adg-pinned-sessions **没装进 node_modules**（dependencies=$pinDepLine / dsh.profile.bundles=$pinListedLine）—— 「已置顶」目录不出现"
+    }
+  }
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1477,7 +1578,8 @@ foreach ($spec in @(
     @{ Pkg = 'adg-turn-bookmarks'; Dest = $tbDest },
     @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest },
     @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest },
-    @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest })) {
+    @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest },
+    @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest })) {
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
   $expected = @()
   foreach ($f in Get-ChildItem -LiteralPath $spec.Dest -Recurse -File) {
@@ -1512,6 +1614,7 @@ Write-Host "  tool-parallel -> $parallelNote（并行执行提示：给**每个*
 Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段：给每个 adg-ptc 的 agent 在自己的 scope 上注册三段同名（harness:identity / harness:source / app:web-surface）空文本 section，覆盖掉平台开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段；不注册工具）"
 Write-Host "  sandbox-notice -> $sandboxNote（去除 run_code 沙箱提示噪声：在全局层监听 tools/post-execute，把 run_code 结果末尾由 PTC 渲染层追加的 'File sandbox enforcement is partial on this host.' 一行剥掉；只剥末尾整行、其它不动；不注册工具）"
 Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在全局层监听 tools/execute，在 run_code 出队前把设置页里的 runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs；不注册工具）"
+Write-Host "  pinned-sessions -> $pinNote（侧边栏「已置顶」目录：在会话树最上方插一个聚合目录，收集所有工作区里被置顶的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话，不能删除；不注册工具、不落盘、不新增路由）"
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
 Write-Host ""
 Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
@@ -1527,6 +1630,7 @@ Write-Host "（adg-turn-bookmarks 插件：同样要重启 dsh 才注册；浏�
 Write-Host "（adg-harness-identity 插件：同样要重启 dsh 才注册 —— section 是在 agent 创建那一刻挂上的，运行中的旧会话不补挂：重启 dsh + 新建对话后系统提示词里开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段三段才都不出现。子代理的 scope 同样会被判定。）"
 Write-Host "（adg-sandbox-notice 插件：同样要重启 dsh 才注册 —— 它监听 tools/post-execute，重启 dsh + 新建对话后跑 run_code 才看得到结果末尾那句被剥掉；运行中的旧会话不补挂。）"
 Write-Host "（adg-tool-timeout-mgm 插件：同样要重启 dsh 才注册 —— 它监听 tools/execute，重启 dsh + 新建对话后，省略 timeoutMs 的 run_code 才按设置页里的秒数执行；运行中的旧会话不补挂。设置页改完即时生效，不需要再重启。）"
+Write-Host "（adg-pinned-sessions 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启之后侧边栏会话树的最上方才会出现「已置顶」目录。它只读、不写：取消置顶仍走原生会话行上的悬停按钮。）"
 if ($packageFailed) {
   Write-Host ""
   Write-Host "注意：至少有一步 pnpm 没成功，$bundleName 可能还没装进 profile（上面的 profile 行里写明了）。" -ForegroundColor Yellow
