@@ -17,7 +17,7 @@
 | 行 id（= 插件模块的 `export const name` = 浏览器工厂 id） | `adg-pinned-sessions` | `cordis.patch.yml` 的 `id:`；`client.js` 的 `__ModuleLoader__.load({ id })` |
 | 组的 `data-row-key` | `workspace:adg-following` | `client.js` 的 `GROUP_ROW_KEY`；故意写成 uuid 形状的假 id，不与真工作区撞名 |
 | 折叠状态的本地键 | `adg.following.collapsed` | `client.js` 的 `COLLAPSED_KEY`；`'1'` = 收起，没有该键 = 展开（旧键 `adg.pinnedSessions.collapsed` 不迁移） |
-| DOM 标记 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / 类前缀 `adg-ps-` | `client.js`；也是卸载时回收的判据 |
+| DOM 标记 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / 行键 `data-adg-key` / 失败态 `data-adg-pin-failed` / 类前缀 `adg-ps-` | `client.js`；也是卸载时回收的判据 |
 | 工具名 | **无**（不注册工具） | 不进 preset 的任何 `allow`，也不进 `delegate` 的 `tools` |
 
 ## 命令
@@ -36,15 +36,17 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 每条一行结论 + 就地理由 + 载体（`[机检]` 给命令与期望判据，`[评]` 给评审判据）。**违反即返工。**
 
 - **R1 不注册任何工具，也不把本插件行写进 `preset/agent.cordis.yml`。** 理由：它只是界面增强，不是能力面；写进 preset 会在子代理 scope 重复挂载，同层重名直接拖垮整个 profile 的插件加载。载体：[机检] `test/contract.test.mjs` 的「宿主半边：只有一行空 apply，不注册任何工具」+ 仓库根 `node tools/check-preset.mjs`（里面没有它就是对的）。
-- **R2 只准用公开 DOM 契约定位：`[data-sidebar-list-area]` / `[data-row-key]` / `[role="tree"]` 与主题变量；禁止按类名（构建期哈希，如 `YDXeBa_sessionRow`）或 `[class*=]` 选元素。** 理由：类名每版都会变，属性名不会；本插件只是往会话树里插自己的节点，不读 dsh 的布局。载体：[机检] 「只靠公开 DOM 契约：不写盘符路径、不 require、不按类名哈希、不用 !important」。
+- **R2 只准用公开 DOM 契约定位：`[data-sidebar-list-area]` / `[data-row-key]` / `[role="tree"]` 与主题变量（`data-row-key` 只用来**找原生行**，自己的节点用 `data-adg-key` —— 见 R11）；禁止按类名（构建期哈希，如 `YDXeBa_sessionRow`）或 `[class*=]` 选元素。** 理由：类名每版都会变，属性名不会；本插件只是往会话树里插自己的节点，不读 dsh 的布局。载体：[机检] 「只靠公开 DOM 契约：不写盘符路径、不 require、不按类名哈希、不用 !important」。
 - **R3 颜色只走主题变量、尺寸只走 `--dsh-sidebar-*` / `--dsw-radius-*`，一个常量色值都不许有。** 理由：深/浅/自定义主题要一起变；写死色值在换主题时就是一块脏斑。载体：[机检] 「颜色只走主题变量，样式里没有常量色值」+ [testing-guide.md](testing-guide.md) 的真机几何读数（与原生行逐项相同）。
-- **R4 写操作只有一对 `pinSession` / `unpinSession`，各自只有一处；判据必须与原生行走**同一个入口**`uiSession.whenAccess(sessionId, action, cb)` 且**照原生分方向问**（已置顶问 `workspace/unpinSession`、未置顶问 `workspace/pinSession`）—— 资源是 session，不是 workspace（自己去 `remoteAccess.source('workspace', …)` 永远 false，拿不到 `whenAccess` 才按本机放开）。不提供删除、不落盘、不新增路由。** 理由：聚合把会话从各自的工作区里搬了出来，「取消置顶」和「钉住」就得在这里能做，否则要留住一个刚跑完的会话得回原生分组找它；权限说不行时按钮**根本不建**，不造点不动的死按钮。删除之所以不做：「不能删除」是本模块的要求本身 —— 它不是真工作区。载体：[机检] `test/contract.test.mjs` 的「图钉：悬停才露出，置顶行上是取消置顶、只因状态进来的行上是置顶」+ [评] 读 `client.js` 的 `pin`（两个方法各一处）与 `apply` 的 `trackPin`。
+- **R4 写操作只有一对 `pinSession` / `unpinSession`，各自只有一处；判据必须与原生行走**同一个入口**`uiSession.whenAccess(sessionId, action, cb)` 且**照原生分方向问**（已置顶问 `workspace/unpinSession`、未置顶问 `workspace/pinSession`）—— 资源是 session，不是 workspace（自己去 `remoteAccess.source('workspace', …)` 永远 false，拿不到 `whenAccess` 才按本机放开）。不提供删除、不落盘、不新增路由。** 理由：聚合把会话从各自的工作区里搬了出来，「取消置顶」和「钉住」就得在这里能做，否则要留住一个刚跑完的会话得回原生分组找它；权限说不行时按钮**根本不建**，不造点不动的死按钮；`whenAccess` 只有在报「没有 remoteAccess 服务」时才按本机放开，其它异常一律按不行处理。被宿主拒掉时那一行要出现可见的失败态（`data-adg-pin-failed`，1.2 秒），不许只留一条 console。删除之所以不做：「不能删除」是本模块的要求本身 —— 它不是真工作区。载体：[机检] `test/contract.test.mjs` 的「图钉：悬停才露出，置顶行上是取消置顶、只因状态进来的行上是置顶」+ [评] 读 `client.js` 的 `pin`（两个方法各一处）与 `apply` 的 `trackPin`。
 - **R5 折叠状态只进 `localStorage`，不写 `adg-settings.json`、不 import 其它插件；组名文案只注册在自己那个 locale 命名空间里（`register('adg-pinned-sessions', {zh, en})`），别去改 dsh 的 `workspace` 词表。** 理由：这是每个用户的界面偏好与私有文案，不是项目配置；跨插件耦合会让键名漂移。载体：[机检] `test/contract.test.mjs` 的「关注：组名走自己的词表…」（源码里没有 `fetch` / 别的包名）+ 读 `client.js` 的 `readCollapsed` / `writeCollapsed`。
 - **R6 承载动作的那几个键必须 `stopPropagation()`：`click` / `contextmenu` 一律截，`keydown` 只截 Enter / Space（行上真正做事的两个键）。其余键照常冒泡。** 理由：注入的节点没有 React fiber，事件冒泡到 React 的根代理后会被归到**最近的祖先 fiber**（工作区分组 / 树根）上，可能触发它自己的处理；但把 `keydown` 全截会把 Ctrl+K 这类全局快捷键在行获得焦点时掐死。行上的处理器靠 `event.target !== element` 放行按钮上的键，所以**按钮自己不许再挂 `keydown`**。载体：[机检] `test/contract.test.mjs` 的「按钮不自己截 keydown」+ [评] 读 `client.js` 的 `buildRow` / `buildSection`。
 - **R7 卸载必须回收：断开观察器 / 定时器 / `scroll` 与 `resize` 监听、移除 `storage` 监听、删掉自己插的 `<style>`、清掉全部 `[data-adg-follow-group]`，并把挂在 `document.body` 上的浮窗节点也摘掉。** 理由：不回收就会在宿主 DOM 上留孤儿节点与孤儿样式，插件卸了目录还挂着。载体：[评] 读 `client.js` 的 `dispose()` + [testing-guide.md](testing-guide.md) 的「dispose 读数」。
 - **R8 不写死本机绝对路径。** 理由：源码出现盘符路径就换了机器跑不了（落点由安装脚本按环境变量解析）。载体：[机检] 「不写盘符路径」用例。
 - **R9 悬停浮窗只准往行的右边长：左边缘 = 行的右边缘 + 8，右边不够就收窄换行，绝不往左翻；且必须 `position:fixed` 挂在 `document.body` 上、`pointer-events:none`、不用原生 `title` 属性。** 理由：往左翻就会盖住侧边栏里的会话标题（用户点名要求不许挡）；放进会话树会被侧边栏的滚动容器裁掉；原生 `title` 与本浮窗同时存在会叠出两个提示。载体：[机检] `test/contract.test.mjs` 的「悬停浮窗：挂在 body 上、只往行的右边长、不抢指针事件、不用原生 title」+ [testing-guide.md](testing-guide.md) 的浮窗真机读数（`left 280 = 行右 272 + 8`）。
-- **R10 一个会话最多出现一行，且只在「在 `pinnedSessionIds` 里」或「状态不是 idle」时出现；剔除规则照抄原生（归档 / `blank` / `origin==='subagent'` / 摘要缺失）。无状态表时只有置顶段，不许猜。** 理由：关注里出现的行必须与各自工作区分组里出现的行一一对应，多一行、少一行都会让用户以为会话丢了；拿不到状态时凭空补一个「已完成」是编造。载体：[机检] `test/members.test.mjs` 的「关注成员：」全组用例（含「无状态表只剩置顶」）。
+- **R10 一个会话最多出现一行，且只在「在 `pinnedSessionIds` 里」或「状态不是 idle」时出现；剔除规则照抄原生（归档 / `blank` / `origin==='subagent'` / 摘要缺失），唯一的例外是归档 —— 原生按 `archivedFilter` 三档显示，而那个状态在侧边栏的组件内 store 里、插件读不到，所以**归档一律不进关注**（有意不同，写在 design 的「成员规则」里）。待处理只认 `approval` / `plan-review` / `question` 三种 kind（开放字符串的白名单）。无状态表时只有置顶段，不许猜。** 理由：关注里出现的行必须与各自工作区分组里出现的行一一对应，多一行、少一行都会让用户以为会话丢了；拿不到状态时凭空补一个「已完成」是编造。载体：[机检] `test/members.test.mjs` 的「关注成员：」全组用例（含「无状态表只剩置顶」）。
+
+- **R11 自己的节点不写 `data-row-key`，行键只写在 `data-adg-key` 上。** 理由：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被 `cloneNode(true)` 成「离场覆盖层」淡出；我们的组永远不在那个集合里（`session:<id>` 还会与原生行同键相撞）。载体：[机检] `test/contract.test.mjs` 的「自己的行键不叫 data-row-key」。
 
 ## 跨模块路由
 
@@ -55,8 +57,8 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改行右侧那格文案（待处理标签 / 相对时间） | `client.js` 的 `metaText` 与 `relativeTime` | dsh 的 `workspace` 命名空间键表（`status.compact.*` / `time.*`） |
 | 改外观（尺寸、间距、hover） | `client.js` 的 `STYLE` | [testing-guide.md](testing-guide.md) 的「真机读数」 |
 | 改插入点 / 自愈 / 折叠 | `client.js` 的 `anchorHeader` / `refresh` / `toggle` | [design.md](design.md) 的「视图与自愈」 |
-| 改那颗图钉（两个方向 / 权限 / 失败处理） | `client.js` 的 `buildRow` 里那颗 `button.adg-ps-pin`、`apply` 的 `trackPin` / `pinAllowed` / `pinKey` / `pin` | [design.md](design.md) 的「行右侧那颗图钉：两个方向」+ [testing-guide.md](testing-guide.md) 的图钉读数 |
-| 改悬停浮窗的内容 / 摆位 / 时机 | `client.js` 的 `showTip` / `placeTip` / `realignTip` / `armTip` / `STYLE` 的 `.adg-ps-tip` | [design.md](design.md) 的「浮窗：这一行属于哪个工作区」+ [testing-guide.md](testing-guide.md) 的浮窗读数 |
+| 改那颗图钉（两个方向 / 字形 / 权限 / 失败处理） | `client.js` 的 `buildRow` 里那颗 `button.adg-ps-pin`、`apply` 的 `trackPin` / `pinAllowed` / `pinKey` / `pin` / `markFailed` | [design.md](design.md) 的「行右侧那颗图钉：两个方向」+ [testing-guide.md](testing-guide.md) 的图钉读数 |
+| 改悬停浮窗的内容 / 摆位 / 时机（延迟与原生同为 800ms） | `client.js` 的 `showTip` / `placeTip` / `realignTip` / `armTip` / `TIP_DELAY_MS` / `STYLE` 的 `.adg-ps-tip` | [design.md](design.md) 的「浮窗：这一行属于哪个工作区」+ [testing-guide.md](testing-guide.md) 的浮窗读数 |
 | 改装载方式 | `install.ps1` 的 2b-11 / 4c-22 / 4c-23 步 | `subplugins/turn-bookmarks/AGENTS.md` 的「生效方式」（同一种装法） |
 
 ## 文档（真相与判据）

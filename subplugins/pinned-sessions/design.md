@@ -37,13 +37,13 @@ last_reviewed: 2026-12-08
 | 需要什么 | 从哪来 | 用法 |
 |---|---|---|
 | 谁被置顶、顺序 | `ctx.get('workspaces').list` 的 `pinnedSessionIds` | **最近置顶在前**，直接按它的顺序渲染 |
-| 谁被归档 | 同上 `archivedSessionIds` | 归档行在 dsh 的默认过滤下本来就不可见，这里同样剔除 |
-| 会话标题 / 时间 / 是否占位 / 来源 | `ctx.get('sessions').list` 的 `byId[id]` | `displayTitle` → `title` → id；`blank`、`origin==='subagent'` 剔除 |
+| 谁被归档 | 同上 `archivedSessionIds` | **一律剔除**（与原生 `archivedFilter` 的三种取值无关 —— 理由见下面「成员规则」里那段） |
+| 会话标题 / 时间 / 是否占位 / 来源 | `ctx.get('sessions').list` 的 `byId[id]` | 只取持久标题 `title`（`trim`），缺失时由 `read()` 换成 `t('session.untitled')`；`blank`、`origin==='subagent'` 剔除。**不用 `displayTitle`**：它会退到目录名再退到 uuid，而原生行显示的是「未命名」 |
 | 谁此刻有事 / 是什么事 | `ctx.get('uiSession').sessionStatus`（`getSnapshot()` 是 `Map<sessionId, {running, pendingInteraction, completionUnread}>`） | 与原生行左侧那颗状态点**同源**。它是**全量**的：`ui-session` 对 `sessions.list` 里每个会话都维护 `running`（`reconcileStatus`），所以别的项目目录里在跑的会话这里也看得见 —— 这正是「关注」能成立的前提 |
 | 当前显示在主视图的会话 | `ctx.get('layout').panelInfo` 的 `activePanelId` + `retainedBy.mainView > 0` | `activePanelId === null` 时才有选中态（与原生一致：面板打开时侧边栏不点亮） |
 | 打开会话 | `ctx.get('uiWorkspace').openSession(id)` | 与原生行同一个入口 |
 | 置顶 / 取消置顶 | `ctx.get('uiWorkspace').pinSession(id)` / `unpinSession(id)`；权限 `ctx.get('uiSession').whenAccess(sessionId, action, …)`，`action` 是 `workspace/pinSession` 或 `workspace/unpinSession` | 与原生 `useSessionAccess` **同一个入口**；并**照原生的写法分方向问**（已置顶问 unpin、未置顶问 pin）。这两条动作挂在 **session** 资源上（`source('workspace', …)` 永远是 false） |
-| 组名文案 | `ctx.locale.bind('adg-pinned-sessions')` | 「关注」这个词 dsh 的词表里没有（那边只有 `row.pinned`），所以自己注册一份 `{zh:'关注', en:'Following'}`；回退链都落在 en，八种语言都不至于显示成键名 |
+| 组名文案 | `ctx.locale.bind('adg-pinned-sessions')` | 「关注」这个词 dsh 的词表里没有（那边只有 `row.pinned`），所以自己注册一份**八语言**的词表（zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo）。重复注册会抛（两实例并存时），那时退回 dsh 的 `row.pinned` 当组名 |
 | 其余文案 | `ctx.locale.bind('workspace')` | 复用 dsh 的 8 种语言：`status.*` / `status.compact.*` / `time.*` / `group.ungrouped` / `menu.pinSession` / `menu.unpinSession` |
 
 ## 成员规则（`followMembers`，纯函数）
@@ -54,6 +54,8 @@ last_reviewed: 2026-12-08
 2. **活跃段**：`sessions.list.byId` 里除置顶段已收的之外、状态不是 idle 的会话。排序 = 等待答复（0）> 运行中（1）> 未读完成（2）→ 同一档按 `updatedAt` 倒序 → 再同就按 id 升序（保证同一份输入永远同一份输出）。这个先后与原生 `Rows.tsx` 的 `sessionStatuses` 同口径（`pending > running > completed > idle`），所以同一批会话在关注里和在各自工作区分组里的相对先后不会互相打脸。
 
 **两段共用的剔除**：已归档、`blank`（占位会话）、`origin === 'subagent'`（子代理会话本来就不进侧边栏）、`sessions.list.byId` 里找不到的 id（别的 profile 或已删除）。这些不是新发明的规则，是 dsh 侧边栏自己的过滤口径；照抄它，关注里出现的行才与原生分组里出现的行**一一对应**。
+
+**一处有意不照抄：归档**。原生那三个可见性档位（`default` / `show` / `only`，`tree.ts` 的 `sessionVisible`）由侧边栏自己的组件内 store 管（`stores.ts` 的 `archivedFilter`，`WorkspaceBrowser` 的 `useStore`），**不在任何客户端服务上** —— 插件读不到它。于是这里做了取舍：归档会话一律不进关注。理由是「关注」回答的是「此刻该看什么」，归档的会话用户已经主动收起来了，让它重新冒到最上面反而是反效果；代价是用户把过滤切到「显示已归档」时，那一档会话只在各自的工作区分组里看得见。这条是**有意的不同**，不是漏读。
 
 **没有状态表时只有置顶段**：拿不到 `uiSession`（服务缺席）就只剩置顶 —— 宁可少显示，不猜。
 
@@ -67,28 +69,31 @@ last_reviewed: 2026-12-08
 
 ```text
 div.adg-ps-group[data-adg-follow-group]
-├─ div.adg-ps-head[role=treeitem][data-row-key="workspace:adg-following"][aria-expanded][tabindex=0]
+├─ div.adg-ps-head[role=treeitem][data-adg-key="workspace:adg-following"][aria-expanded][tabindex=0]
 │  ├─ span.adg-ps-slot.adg-ps-folder   → <svg data-icon="dsw-icon-eye-outline-regular">
 │  ├─ span.adg-ps-slot.adg-ps-chevron  → <svg data-icon="dsw-icon-triangle-right-fill-regular" class="adg-ps-arrow">
 │  └─ span.adg-ps-label                → 「关注」
 └─ div.adg-ps-rows
-   └─ div.adg-ps-row[role=treeitem][data-row-key="session:<id>"][aria-selected][tabindex=0][data-adg-follow-row]
+   └─ div.adg-ps-row[role=treeitem][data-adg-key="session:<id>"][aria-selected][tabindex=0][data-adg-follow-row]
       ├─ span.adg-ps-slot（16px 的行首格：空闲时留空，只为让标题与原生会话标题对齐；有状态时画圆点 / 转环）
       ├─ span.adg-ps-title
-      ├─ span.adg-ps-meta                          → 待处理标签 / 相对时间（静止时可见）
-      └─ button.adg-ps-pin[data-action] → <svg data-icon="dsw-icon-pin-fill-regular" 14×14>（悬停 / 键盘聚焦才出现；没有权限时这颗按钮根本不建）
+      ├─ span.adg-ps-resting                        → 静止时可见的那条带（与原生 .rowResting 同形，带内 gap 6）
+      │  ├─ span.adg-ps-badge                      → 待处理时的紧凑标签（没有就 hidden）
+      │  ├─ span.adg-ps-time                       → 相对时间（有待处理标签时 hidden）
+      │  └─ span.adg-ps-pinned[role=img]           → 置顶行的常显实心钉（16×20），只在置顶行上建
+      └─ button.adg-ps-pin[data-action] → <svg data-icon> 14×14（悬停 / 键盘聚焦才出现；没有权限时这颗按钮根本不建；字形随方向：pin-outline / pin-fill）
 ```
 
 行上还挂三份给浮窗用的事实（`data-adg-session` / `data-adg-workspace` / `data-adg-path`），以及一句合成给读屏器的 `aria-label`（「标题 · 工作区 · 状态或时间」）。这三份事实挂在行上而不是浮窗里，是因为行会被整批重建 —— 重建之后不必再喂浮窗一次。
 
 - 图标取 dsh 自己的 sprite（`<use href="#dsw-icon-...">`）：folder 位用**眼睛**（「关注」就是「盯着」），hover 时换成三角箭头并旋转 90° —— 与原生分组头的行为、尺寸（16 / 14）完全一致。
-- 头部与行的 `data-row-key` 都按原生形状写（`workspace:` / `session:`），所以无障碍树读起来与原生行同形（`treeitem 「关注」 [expanded]`、`treeitem 「标题 4分钟」`）。
-- 点击 / Enter / Space 都在本节点处理，并 `stopPropagation()`（见 AGENTS.md R6）。
+- 头部与行的**行键写在自己的 `data-adg-key` 上**（值仍照原生的形状：`workspace:` / `session:`），所以无障碍树读起来与原生行同形（`treeitem 「关注」 [expanded]`、`treeitem 「标题 4分钟」`）。**故意不叫 `data-row-key`**：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被克隆一份当「离场覆盖层」淡出 —— 我们的组永远不在那个集合里，用同名属性就会被它整块复制；`session:<id>` 还会与原生行同键相撞。
+- 点击 / Enter / Space 都在本节点处理，并 `stopPropagation()`（见 AGENTS.md R6）；带 Ctrl / ⌘ / Alt / Shift 的组合键不算本行的动作（原生 `Rows` 同样跳过），照常冒泡。
 - 没有 `draggable`，也没有右键菜单：既不能拖走，也不能删。
 
 ## 折叠
 
-- 默认展开；`localStorage` 的 `adg.following.collapsed = '1'` 表示收起（读写都包 `try/catch`：隐私模式禁用存储时退化为「本次打开有效」）。旧键 `adg.pinnedSessions.collapsed` 不迁移：组的含义变了，回到默认展开是更合理的结果。
+- 默认展开；`localStorage` 的 `adg.following.collapsed = '1'` 表示收起。**存储不可用时靠内存里那份兜底**：读失败当展开；写失败也先改内存值 —— 只靠存储的话，写失败会让「点组头」当场什么都不发生（点了没反应比记得住更糟）。旧键 `adg.pinnedSessions.collapsed` 不迁移：组的含义变了，回到默认展开是更合理的结果。
 - 收起时 `rows` 容器**清空**（不是 `hidden`）：无障碍树里不留幽灵行，也不用处理「隐藏元素的焦点」。
 - 头部 `aria-expanded` 是唯一真相，箭头方向由 CSS 从它派生（`.adg-ps-head[aria-expanded="true"] .adg-ps-arrow`），不另存一份状态。
 - 键盘：头部 Enter / Space 切换；行 Enter / Space 打开会话。
@@ -98,14 +103,20 @@ div.adg-ps-group[data-adg-follow-group]
 
 | 状态 | 画什么 | 颜色 | 原生对照 |
 |---|---|---|---|
-| 待处理（`pendingInteraction` 有值） | 10px 的实心圆点 | `--dsw-alias-state-warn-primary`（黄） | `StateDot` 的 `warning` |
+| 待处理（`pendingInteraction.kind` 在白名单里） | 10px 的实心圆点 | `--dsw-alias-state-warn-primary`（黄） | `StateDot` 的 `warning` |
 | 运行中 | 14px 的转环（24 视框、两条 r=9.5 的弧、stroke 2：轨道 opacity .25 + 12/150 的弧） | `--dsw-alias-label-tertiary` | `StateDot` 的 `ongoing` |
 | 输出结束、还没打开过（`completionUnread`） | 10px 的实心圆点 | `--dsw-alias-state-success-primary`（绿） | `StateDot` 的 `done` |
 | 其余（idle） | 什么都不画，留空 | — | 原生也是 `state !== 'idle'` 才画 |
 
-排序是 `pendingInteraction` > `running` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。
+排序是 `pendingInteraction` > `running` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。这张 kind→文案的**白名单就是判据**（与原生 `tree.ts` 的 `sessionStatuses` 同一张）：`kind` 本身是开放字符串，将来多出一种交互类型时，凭空认领会造出一行「排在最上面、却既没点也没标签」的行 —— 所以不认识的 kind 一律当没发生。
 
-**右侧那格因此不用字重复状态**：只剩「待处理给紧凑标签（`status.compact.*`，原生也这么写）、其余给相对时间」。
+**右侧那一格不用字重复状态**：待处理时写紧凑标签（`status.compact.*`，原生也这么写），其余写相对时间 —— 两者是**替代关系**，不是并排（与原生 `trailingLabel ?? timeLabel(...)` 一样）。实现上仍是两个节点（`.adg-ps-badge` / `.adg-ps-time`），因为触屏要**只藏时间、留下标签**（原生 `Rows.module.css` 的 `hover:none` 分支就只藏 `.timestamp`）；合成一段就做不到这件事。
+
+## 置顶行上那颗常显的钉
+
+置顶行除了排在前面，右侧还挂着一颗**静止常显**的实心图钉（16×20 的框、`--dsw-alias-label-caption`，与原生 `PinnedIndicator` 同值）。
+
+没有它，「这个会话是我钉住的（不会再走）」与「它此刻又有状态了」在界面上完全分不开 —— 用户钉住一个刚跑完的会话，看到的唯一变化只是它挪到了上面；下次再看到它，只能靠位置猜。所以这颗钉是需求③的可见落点，不是装饰。它对读屏器是 `role="img"` + `aria-label`（「已置顶」），行上的合成 `aria-label` 里也会念一次。
 
 几何与节奏都照原生抄（1.5s 一圈、`stroke-dasharray` 12→24→12 的呼吸），并带 `prefers-reduced-motion` 分支（不转、弧停在 18/150）。指示器本身 `aria-hidden`，状态由行的 `aria-label` 念出来（`标题 · 工作区 · 状态 · 时间`），读屏不会听到两遍。
 
@@ -115,11 +126,11 @@ div.adg-ps-group[data-adg-follow-group]
 
 | 项 | 做法 | 为什么 |
 |---|---|---|
-| 形态 | `button.adg-ps-pin`：24×24 的点击框 + `margin:-4px` 把视觉缩到 16、`--dsw-radius-xs` 圆角、实心图钉 14px、`--dsw-alias-label-tertiary`（hover 转 primary）；`data-action` 记着这次是 `workspace/pinSession` 还是 `workspace/unpinSession` | 与原生会话行的 hover 按钮同一个控件规格（`.iconButton` + 14px 实心图钉）；用户看到的是同一颗图钉，两个方向靠读屏名区分 |
+| 形态 | `button.adg-ps-pin`：24×24 的点击框 + `margin:-4px` 把视觉缩到 16、`--dsw-radius-xs` 圆角、14px 图钉、`--dsw-alias-label-tertiary`（hover 转 primary）；`data-action` 记着这次是 `workspace/pinSession` 还是 `workspace/unpinSession`，**字形也跟着方向走**（与原生 `PinSession` 一致：可置顶是空心钉 `pin-outline`、已置顶是实心钉 `pin-fill`） | 与原生会话行的 hover 按钮同一个控件规格（`.iconButton` + 14px 实心图钉）；用户看到的是同一颗图钉，两个方向靠读屏名区分 |
 | 时机 | 静止时 `display:none`；行 `:hover` / 行 `:focus-visible` / 图钉自己 `:focus-visible` 时才出现，同一时刻行右侧那格**时间让给按钮** —— 但只有这一行真有按钮时（`:has(.adg-ps-pin)`）才让，否则时间不许消失 | 原生那排 hover 按钮就是这个节奏（静止是时间，指针一进换按钮）。用 `:focus-visible` 而不是 `:focus-within` —— 鼠标点完行不会把图钉留在那里；`:has()` 那条单独成规则，不被支持时只废掉它自己；`@media (hover:none)` 里按钮常显、时间让位，与原生行的退化同款 |
-| 权限 | 与原生同一条资源权限，走**同一个入口** `uiSession.whenAccess(sessionId, action, …)`，并且**照原生分方向问**（`PinSession.tsx` 的 `allowed` 就是 `pinned ? 'workspace/unpinSession' : 'workspace/pinSession'`）：授权期间回调生效（记「可以」），撤销时回调被拆掉（记「不行」），两个方向都会重画。按「会话 + 动作」记账，行换了方向就摘掉旧登记 | 不造死按钮：权限说不行时这颗按钮**不建**。资源是 **session** 不是 workspace（两条动作都挂在 session 资源上，拿 workspace 的 id 去查永远 false）；入口必须是 `whenAccess`，`remoteAccess.source()` 是资源 kind 拥有者自己用的，第三方查会判错 kind |
+| 权限 | 与原生同一条资源权限，走**同一个入口** `uiSession.whenAccess(sessionId, action, …)`，并且**照原生分方向问**（`PinSession.tsx` 的 `allowed` 就是 `pinned ? 'workspace/unpinSession' : 'workspace/pinSession'`）：授权期间回调生效（记「可以」），撤销时回调被拆掉（记「不行」），两个方向都会重画。按「会话 + 动作」记账，行换了方向就摘掉旧登记。`whenAccess` **抛错**时按错误分两类：报的是「没有 remoteAccess 服务」就是「本机使用」，放开；别的异常说明判定本身坏了，按**不行**处理（不建按钮） | 不造死按钮：权限说不行时这颗按钮**不建**。资源是 **session** 不是 workspace（两条动作都挂在 session 资源上，拿 workspace 的 id 去查永远 false）；入口必须是 `whenAccess`，`remoteAccess.source()` 是资源 kind 拥有者自己用的，第三方查会判错 kind |
 | 行为 | `click` 里 `preventDefault` + `stopPropagation`，先收浮窗再调对应的那一个方法；行上的 `click` 仍是「打开会话」 | 两件事不能共用一个手势；`stopPropagation` 还挡住冒泡到 React 根代理（见 AGENTS.md R6） |
-| 失败 | `.catch` 里一条 `console.warn`，行留在原地（**不做** toast —— 原生会弹 `pinFailed` / `unpinFailed`，这里只进控制台） | 被宿主拒掉时不该静默假装成功，也不该把异常抛到事件循环外；行还在＝用户看得见它没生效 |
+| 失败 | `.catch` 里一条 `console.warn` **加行上的可见失败态**（`data-adg-pin-failed`，1.2 秒错误色）；行留在原地 | 被宿主拒掉时不该静默假装成功。dsh 没有对插件开放的 toast 服务（原生那条 `pinFailed` 弹窗在 `navigation` 内部），所以回应只能落在那一行上；异常也不许抛到事件循环外 |
 | 之后 | 不做乐观更新：宿主改了 `pinnedSessionIds` → `workspaces.list` 通知 → 重画（钉住的挪进置顶段；取消置顶的**如果此刻还有状态就留在活跃段**，否则消失） | 与「在原生行上置顶 / 取消置顶」走同一条链路，不另造一份本地状态 |
 
 键盘：Tab 到行 → 图钉跟着出现；再 Tab 到图钉 → Enter / Space 归这颗按钮（行上的 `keydown` 看到 `event.target !== element` 就放行，不再当成「打开会话」）。
@@ -144,9 +155,9 @@ div.adg-ps-group[data-adg-follow-group]
 - `z-index: 100`（与原生卡片同层）；`pointer-events: none` —— 它只是「看」，不抢行上的点击与拖拽。
 - 退化情形：窗口窄到「行右 + 160」已经出了屏幕时（侧边栏本身就占了近整个窗口），宁可卡片被裁在屏幕外，也不往左翻去压侧边栏 —— 这条与「不挡会话标题」是同一个取舍，不是遗漏。
 
-**时机与输入模态**：`mouseenter` 后 160ms 出现（防扫过时乱闪），`mouseleave` 立刻收起；键盘 Tab 到行上立刻出现、失焦收起。`focus` 要按输入模态判一次 —— **点行**时浏览器也会把焦点给行，那时不该弹卡（用户要的是打开会话，不是看卡片），所以只在最近一次输入是键盘时才在 `focus` 里弹。出场只淡入 100ms，与原生卡片的 `--dsh-hover-preview-fade` 同拍。
+**时机与输入模态**：`mouseenter` 后 **800ms** 出现（与原生 HoverCard 的 `openDelayMs={800}` 同拍 —— 比它快就是在一列行上乱闪），`mouseleave` 立刻收起；键盘 Tab 到行上立刻出现、失焦收起。`focus` 要按输入模态判一次 —— **点行**时浏览器也会把焦点给行，那时不该弹卡（用户要的是打开会话，不是看卡片），所以只在最近一次输入是键盘时才在 `focus` 里弹。出场只淡入 100ms，与原生卡片的 `--dsh-hover-preview-fade` 同拍。
 
-**滚动不是收起而是重锚**：正文流式输出时页面一直在滚，一滚就收会让卡片在用户还没看完时消失；而侧边栏自己滚动时卡片本来就该跟着行走。所以滚动 / 缩放后按 `data-row-key` 找回那一行、重算 left/top 贴回去；只有行滚出视口、或指针已不在这一行上时才收起。
+**滚动不是收起而是重锚**：正文流式输出时页面一直在滚，一滚就收会让卡片在用户还没看完时消失；而侧边栏自己滚动时卡片本来就该跟着行走。所以滚动 / 缩放后按自己的行键找回那一行、重算 left/top 贴回去；只有行滚出视口、或指针已不在这一行上时才收起。
 
 **重建不闪**：相对时间那格每分钟会改一次签名，签名一变整批行就重建 —— 此时鼠标还停在同一行上，但不会再有 `mouseleave`。所以重建前记下「浮窗说的是哪一行」，重建后拿**最近一次组内 `mousemove` 的位置**做一次 `document.elementFromPoint` 命中测试（不用 `:hover`：刚 `replaceChildren` 出来的节点要等下一次 hit-test 才认 hover），命中**哪一行**就接回哪一行（行集合可能刚变过：置顶、取消置顶、状态进来又走掉）；键盘驱动时焦点优先，指针驱动时命中优先；命中不在本组里才收起。
 
@@ -186,7 +197,8 @@ div.adg-ps-group[data-adg-follow-group]
 - 每次刷新读一遍状态并算一份 `JSON.stringify` 签名，签名不变**不动 DOM**（重渲染的抖动与焦点丢失都由此避免）。签名里含「那一格文案」，所以时间格子按分钟自己走；另有一个 60 秒定时器兜住「整页静止」的情况。
 - 签名是**整行**的（含行首那颗指示器的状态）：跑完 / 被提问那一刻行首换样，签名跟着变，所以状态切换一定重画，不会因为「标题和时间都没变」而漏掉。
 - 那条 `<style>` 带引用计数：页面里可能同时活着两个实例（HMR / 插件重挂 / 探针），谁先卸载都不许把共享样式带走 —— 否则幸存者会瞬间变成无样式方块，浮窗还会丢掉 `position:fixed`，变成 `body` 末尾一根常驻、可点的 div。
-- 重建行时记住聚焦行的 `data-row-key` 再恢复焦点（在按钮上的还回那颗按钮），防止 Tab 到某行时被一次刷新踢回文档开头。
+- 重建行时记住聚焦行的行键（`data-adg-key`）再恢复焦点（在按钮上的还回那颗按钮），防止 Tab 到某行时被一次刷新踢回文档开头。
+- **代价**：观察范围是 `body` 子树、刷新是整份重算（一次性读全部会话摘要，不按行做增量），因为「整棵树被换掉」这件事只会在祖先上体现出来 —— 收窄到会话树容器就会漏掉那次重挂载。流式输出时 DOM 变化很密，rAF 节流保证了每帧最多一次；若将来实测代价明显，先收的是「只读签名相关字段」而不是观察范围。**未观测**：这条开销没量过；量法：一个会话持续输出时录 10 秒 Performance，看 `refresh` 占比。
 
 ## 明知不做的事（都是取舍，不是遗漏）
 
@@ -200,10 +212,11 @@ div.adg-ps-group[data-adg-follow-group]
 ## 不变量
 
 - **I1** 只能是侧边栏会话树的**第一个子节点**；没有原生工作区分组时不出现（不是为了省事，而是那时用户看不到任何工作区目录，凭空多一个「关注」会失去参照）。
-- **I2** 写操作只有一对：`uiWorkspace.pinSession(id)` 与 `uiWorkspace.unpinSession(id)`（没有路由、没有 `fetch`、不落盘），且只在对应方向的权限允许时那颗按钮才存在。
+- **I2** 写操作只有一对：`uiWorkspace.pinSession(id)` 与 `uiWorkspace.unpinSession(id)`（没有路由、没有 `fetch`、不落盘），且只在对应方向的权限允许时那颗按钮才存在；被拒时那一行必须出现可见的失败态（不许只剩一条 console）。
 - **I3** 卸载后 DOM 与样式零残留（`[data-adg-follow-group]`、`[data-adg-follow-tip]` 与自己的 `<style>` 都必须消失）。
 - **I4** 一个会话最多出现一行；出现即代表它**此刻**在 `pinnedSessionIds` 里，或它此刻的状态不是 idle。
 - **I5** 浮窗的左边缘**永不小于**行的右边缘（不遮挡侧边栏任何一个会话标题），且卸载后节点与样式一起消失。
-- **I6** 图钉只在悬停 / 键盘聚焦时可见，点它**只**做置顶或取消置顶（不打开会话）；权限不允许时它不存在，而不是存在但点不动 —— 连带地，那一行悬停时**不换**时间（`:has` 守卫）。
+- **I6** 图钉只在悬停 / 键盘聚焦时可见，点它**只**做置顶或取消置顶（不打开会话）；权限不允许时它不存在，而不是存在但点不动 —— 连带地，那一行悬停时右侧整条静止带（标签 / 时间 / 常显钉）都**不换**掉（`:has` 守卫）；触屏上只藏时间、保留待处理标签。
 - **I7** 重建不许把键盘用户甩到 `body`：焦点在哪一行就还回哪一行（在按钮上的还回按钮），那一行没了就落到原位置那一行，再不行回组头。
 - **I8** 组的内容只由「置顶集合 + 状态表 + 会话目录」三份数据决定，没有任何本地副本：状态一变、置顶一变，下一次通知就重画；插件自己不写、不缓存、不乐观更新。
+- **I9** 自己的节点**不写 `data-row-key`**（行键在 `data-adg-key` 上）：dsh 的 `AnimatedRows` 用那个属性建 FLIP 位置表并克隆「不在本次集合里」的键，同键还会与原生行相撞。

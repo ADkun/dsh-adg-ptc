@@ -45,17 +45,18 @@ test('关注成员：已归档 / 占位 / 子代理 / 摘要缺失 / 重复 id �
   assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['a']);
 });
 
-test('关注成员：标题取 displayTitle，逐级退到 title、id', () => {
+test('关注成员：标题只取持久标题，缺失时留空（由上层本地化成「未命名」）', () => {
   const list = {
     ids: ['a', 'b', 'c'],
     byId: {
       a: summary('a'),
-      b: summary('b', { displayTitle: undefined }),
-      c: summary('c', { displayTitle: '', title: '' }),
+      b: summary('b', { title: '  留白两边  ' }),
+      c: summary('c', { title: undefined, displayTitle: '文件夹名不该出现' }),
     },
   };
   const snapshot = { pinnedSessionIds: ['a', 'b', 'c'], archivedSessionIds: [] };
-  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.title), ['display:a', 'title:b', 'c']);
+  // displayTitle 会退到目录名、再退到 uuid，都不是原生行显示的东西；原生是 title || 未命名。
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.title), ['title:a', '留白两边', '']);
 });
 
 test('关注成员：空/缺字段的输入不抛错，只给空数组', () => {
@@ -184,6 +185,26 @@ test('statusRank：待处理 0 / 运行中 1 / 未读完成 2 / idle 与空值 n
   for (const kind of ['approval', 'plan-review', 'question']) {
     assert.equal(client.statusRank({ pendingInteraction: { kind } }), 0);
   }
+})
+
+test('statusRank：不在白名单里的 kind 不算待处理（将来的新交互类型不许凭空排到最上面）', () => {
+  // 原生 tree.ts 的 sessionStatuses 只认 approval / plan-review / question 三种；kind 本身是
+  // 开放字符串（declaration merging 能加新值），认领一个不认识的 kind 会造出一行「排最上面、
+  // 又没点又没标签」的行。
+  assert.equal(client.statusRank({ pendingInteraction: { kind: 'permission-escalation' } }), null);
+  assert.equal(
+    client.statusRank({ pendingInteraction: { kind: 'permission-escalation' }, running: true }),
+    1,
+    '不认识的 kind 不影响 running 这一档',
+  );
+  assert.equal(
+    client.statusRank({ pendingInteraction: { kind: 'permission-escalation' }, completionUnread: true }),
+    2,
+  );
+  assert.equal(client.statusRank({ pendingInteraction: {} }), null, 'kind 缺失也不算待处理');
+  // 画面上同理：不认识的 kind 不画黄点、也不给紧凑标签。
+  const t = key => key;
+  assert.equal(client.statusOf({ pendingInteraction: { kind: 'permission-escalation' } }, t), null);
 });
 
 test('relativeTime：与 dsh 的刻度逐档一致（边界值）', () => {

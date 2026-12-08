@@ -31,7 +31,13 @@ window.__ModuleLoader__.load({
     const module = { exports: {} };
     const exports = module.exports;
 
-    /** 头部行的 data-row-key：与真工作区行同形，但用的不是任何工作区的 id。 */
+    /**
+     * 我们自己的行键：**故意不叫 data-row-key** —— dsh 的 AnimatedRows 用
+     * `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，把不在它这次渲染集合里的键
+     * 克隆一份当「离场覆盖层」淡出；我们的组永远不在它的集合里，用同名属性会被它整块复制。
+     * 只写自己的属性，dsh 的 data-row-key 留给它自己的行。
+     */
+    const KEY_ATTR = 'data-adg-key';
     const GROUP_ROW_KEY = 'workspace:adg-following';
     const SESSION_PREFIX = 'session:';
     /** 折叠状态存浏览器本地：这是每个用户的界面偏好，不该写进项目的设置文件。 */
@@ -40,11 +46,22 @@ window.__ModuleLoader__.load({
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
     const ICON_FOLLOW = 'dsw-icon-eye-outline-regular';
-    const ICON_PIN = 'dsw-icon-pin-fill-regular';
+    /** 与原生 PinSession 同一对字形：已置顶是实心钉，可置顶是空心钉。 */
+    const ICON_PIN_FILL = 'dsw-icon-pin-fill-regular';
+    const ICON_PIN_OUTLINE = 'dsw-icon-pin-outline-regular';
     const ICON_ARROW = 'dsw-icon-triangle-right-fill-regular';
     /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
     const LOCALE_NS = 'adg-pinned-sessions';
-    const DICT = { zh: { group: '关注' }, en: { group: 'Following' } };
+    const DICT = {
+      zh: { group: '关注' },
+      en: { group: 'Following' },
+      ja: { group: 'フォロー中' },
+      es: { group: 'Siguiendo' },
+      fr: { group: 'Suivi' },
+      de: { group: 'Gefolgt' },
+      ru: { group: 'Отслеживаемые' },
+      pt: { group: 'Seguindo' },
+    };
     /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
     const ACTION_PIN = 'workspace/pinSession';
     const ACTION_UNPIN = 'workspace/unpinSession';
@@ -97,10 +114,26 @@ window.__ModuleLoader__.load({
       return statuses.get(id);
     }
 
+    /**
+     * 待处理的三种 kind（与原生 tree.ts 的 sessionStatuses 同一张白名单）→ 各自的读屏文案。
+     * 不在这张表里的 kind 一律不算待处理：`SessionPendingInteractionBase.kind` 是开放字符串
+     * （将来的新交互类型由 declaration merging 贡献），凭空认领会让一行排到最上面却既画不出
+     * 点、也没有标签。
+     */
+    const PENDING = {
+      approval: 'status.waitingApproval',
+      'plan-review': 'status.planReview',
+      question: 'status.waitingAnswer',
+    };
+    function pendingKind(status) {
+      const kind = status && status.pendingInteraction ? status.pendingInteraction.kind : undefined;
+      return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(PENDING, kind) ? kind : null;
+    }
+
     /** 状态档位：等待答复 0、运行中 1、未读完成 2、其余（idle）null —— 与原生同一套先后。 */
     function statusRank(status) {
       if (!status) return null;
-      if (status.pendingInteraction) return 0;
+      if (pendingKind(status) !== null) return 0;
       if (status.running) return 1;
       if (status.completionUnread) return 2;
       return null;
@@ -128,7 +161,7 @@ window.__ModuleLoader__.load({
       };
       const rowOf = (id, summary, pinned) => ({
         id,
-        title: summary.displayTitle || summary.title || id,
+        title: (summary.title || '').trim(),
         updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
         workspace: owners.get(id) || null,
         pinned,
@@ -177,20 +210,27 @@ window.__ModuleLoader__.load({
 .adg-ps-arrow{transition:transform 150ms var(--ds-ease-in-out);transform-box:fill-box;transform-origin:center}
 .adg-ps-head[aria-expanded="true"] .adg-ps-arrow{transform:rotate(90deg)}
 .adg-ps-label,.adg-ps-title{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:20px}
-.adg-ps-meta{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+/* 行右半：与原生 .rowResting 同形的一条固定带（带内 gap 6），悬停时整条让位给那颗图钉。 */
+.adg-ps-resting{flex:none;display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-label-tertiary)}
+.adg-ps-badge,.adg-ps-time{flex:none;font-size:10px;line-height:16px}
+/* 置顶行那颗静止常显的钉：16×20 的框，颜色走 caption（与原生 .pinIndicator 同值）。 */
+.adg-ps-pinned{display:inline-flex;flex:none;width:16px;height:20px;align-items:center;justify-content:center;color:var(--dsw-alias-label-caption)}
 /* 那颗图钉（置顶 / 取消置顶两个方向）：与原生会话行的 hover 按钮同一套尺寸（24×24 的点击框、-4 的负边距
    把视觉缩到 16、--dsw-radius-xs 的圆角、tertiary 的图标色）。静止时不占位、不显示。 */
 .adg-ps-pin{display:none;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;cursor:pointer;color:var(--dsw-alias-label-tertiary)}
 /* 悬停的节奏与原生一致：静止时右侧那格是时间，指针一进就把那格让给按钮。键盘走进来时
    同样要露出来（:focus-visible 只有键盘才命中，鼠标点完行不会把图钉留在那里）。 */
-.adg-ps-row:hover:has(.adg-ps-pin) .adg-ps-meta,.adg-ps-row:focus-visible:has(.adg-ps-pin) .adg-ps-meta{display:none}
+.adg-ps-row:hover:has(.adg-ps-pin) .adg-ps-resting,.adg-ps-row:focus-visible:has(.adg-ps-pin) .adg-ps-resting{display:none}
 .adg-ps-row:hover .adg-ps-pin,.adg-ps-row:focus-visible .adg-ps-pin{display:inline-flex}
 /* :has() 单列一条：它不被支持时只会让这一条失效，不会连累上面那条 hover 规则整条作废。 */
 .adg-ps-row:has(.adg-ps-pin:focus-visible) .adg-ps-pin{display:inline-flex}
 /* 没有 hover 的设备（触屏）上不存在"悬停才露"这回事：与原生行同款退化 —— 按钮常显、时间让位。
    :has 守卫是为了"不该有按钮的那一行"：那时时间必须还在，否则右边只剩一个空洞。 */
-@media (hover:none){.adg-ps-row:has(.adg-ps-pin) .adg-ps-pin{display:inline-flex}.adg-ps-row:has(.adg-ps-pin) .adg-ps-meta{display:none}}
+/* 触屏：与原生同款 —— 只藏时间，**待处理标签留着**；有图钉时那颗静止钉让位给动作按钮。 */
+@media (hover:none){.adg-ps-row:has(.adg-ps-pin) .adg-ps-pin{display:inline-flex}.adg-ps-row:has(.adg-ps-pin) .adg-ps-time,.adg-ps-row:has(.adg-ps-pin) .adg-ps-pinned{display:none}}
 @media (hover:hover){.adg-ps-pin:hover{color:var(--dsw-alias-label-primary)}}
+/* 写失败的行：那一行短暂染成错误色（原生那条 toast 拿不到，就在这里就地回应）。 */
+.adg-ps-row[data-adg-pin-failed] .adg-ps-pin,.adg-ps-row[data-adg-pin-failed] .adg-ps-badge{color:var(--dsw-alias-state-error-primary)}
 .adg-ps-pin:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 /* 行首那颗状态指示：与 dsh 原生会话行同一套 —— 运行中是 14px 的转环（轨道 25% 不透明、
    12/150 的弧、1.5s 一圈），待处理与"停在你没看的会话里"是 10px 的实心圆点，其余留空。 */
@@ -206,6 +246,9 @@ window.__ModuleLoader__.load({
 @keyframes adg-ps-spin{to{transform:rotate(360deg)}}
 @keyframes adg-ps-dash{0%{stroke-dasharray:12 150;stroke-dashoffset:0}50%{stroke-dasharray:24 150;stroke-dashoffset:-6}100%{stroke-dasharray:12 150;stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.adg-ps-spin-motion,.adg-ps-spin-arc{animation:none}.adg-ps-spin-arc{stroke-dasharray:18 150;stroke-dashoffset:-3}}
+/* 原生是 .groupSection > * + *{margin-top:2px}，管的是「组头 → 第一行」与行与行；
+   我们的组不是 .groupSection，所以这两处各自补上（少了第一条，组头与第一行会矮 2px）。 */
+.adg-ps-rows{margin-top:2px}
 .adg-ps-rows>*+*{margin-top:2px}
 .adg-ps-rows:empty{display:none}
 /* 悬停浮窗：与 dsh 自己的工作区悬停卡片同款 —— 244 宽（内容 212）、12/16 内边距、
@@ -285,12 +328,14 @@ window.__ModuleLoader__.load({
       const ticker = typeof win.setInterval === 'function' ? win.setInterval(() => { refresh(); }, TICK_MS) : 0;
 
       // ── 行上的浮窗：会话标题 / 工作区名 / 工作区路径 ───────────────────────────
-      const TIP_DELAY_MS = 160;
+      // 与原生卡片同一个延迟（Rows.tsx 的 HoverCard 是 openDelayMs={800}）：比它快就是在
+      // 一列行上乱闪，而慢一点点没有任何代价 —— 用户本来就是「停下来看一眼」。
+      const TIP_DELAY_MS = 800;
       /** 浮窗与行、与视口边缘之间的间距（只有一个数：横向贴行、纵向夹进视口都用它）。 */
       const TIP_GAP = 8;
       let tip = null;
       let tipTimer = 0;
-      /** 当前浮窗说的是哪一行（data-row-key）：行被整批重建时靠它把浮窗接回去。 */
+      /** 当前浮窗说的是哪一行（自己的 KEY_ATTR）：行被整批重建时靠它把浮窗接回去。 */
       let tipRowKey = null;
       /** 最近一次在组内移动时的指针位置：重建后用它判断指针是不是还停在同一行上。 */
       let pointer = null;
@@ -338,11 +383,11 @@ window.__ModuleLoader__.load({
         tip.style.top = Math.round(top) + 'px';
       }
 
-      /** 按 data-row-key 找回那一行：行会被整批重建，节点不保证还是同一个。 */
+      /** 按自己的键找回那一行：行会被整批重建，节点不保证还是同一个。 */
       function rowByKey(key) {
         if (rowsBox === null) return null;
         for (const child of rowsBox.children) {
-          if (child.getAttribute('data-row-key') === key) return child;
+          if (child.getAttribute(KEY_ATTR) === key) return child;
         }
         return null;
       }
@@ -358,7 +403,7 @@ window.__ModuleLoader__.load({
         element.children[2].textContent = path;
         element.children[2].hidden = path === '';
         element.setAttribute('data-show', 'true');
-        tipRowKey = rowElement.getAttribute('data-row-key');
+        tipRowKey = rowElement.getAttribute(KEY_ATTR);
         placeTip(rowElement.getBoundingClientRect());
       }
 
@@ -437,12 +482,22 @@ window.__ModuleLoader__.load({
         return svg;
       }
 
+      /**
+       * 写失败时在那一行上留 1.2 秒的错误色 + 一个 aria-live 的提示：dsh 没有对插件开放的
+       * toast 服务（原生那条 toast 在 navigation 内部），把失败压在 console 里等于没回应。
+       */
+      function markFailed(hostElement) {
+        if (!hostElement || !hostElement.isConnected) return;
+        hostElement.setAttribute('data-adg-pin-failed', '');
+        win.setTimeout(() => { if (hostElement.isConnected) hostElement.removeAttribute('data-adg-pin-failed'); }, 1200);
+      }
+
       function buildRow(row) {
         const element = doc.createElement('div');
         element.className = 'adg-ps-row';
         element.setAttribute('role', 'treeitem');
         element.setAttribute('tabindex', '0');
-        element.setAttribute('data-row-key', SESSION_PREFIX + row.id);
+        element.setAttribute(KEY_ATTR, SESSION_PREFIX + row.id);
         element.setAttribute('data-adg-follow-row', '');
         element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
         // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
@@ -452,9 +507,11 @@ window.__ModuleLoader__.load({
         // 读屏器念的名字把行上看得见的（标题 / 状态或时间）和只有悬停才看得见的
         // （哪个工作区）合在一处 —— 与原生行"状态 标题 时间 已置顶"的念法同一个意思。
         const spoken = [row.title];
+        if (row.pinned) spoken.push(row.pinnedLabel);
         if (row.workspace) spoken.push(row.workspace);
         if (row.statusLabel) spoken.push(row.statusLabel);
-        spoken.push(row.meta);
+        // 待处理时右侧写的是标签不是时间，读屏也只念一遍。
+        spoken.push(row.badge !== '' ? row.badge : row.meta);
         element.setAttribute('aria-label', spoken.join(' · '));
         const slot = doc.createElement('span');
         slot.className = 'adg-ps-slot';
@@ -464,10 +521,30 @@ window.__ModuleLoader__.load({
         const title = doc.createElement('span');
         title.className = 'adg-ps-title';
         title.textContent = row.title;
-        const meta = doc.createElement('span');
-        meta.className = 'adg-ps-meta';
-        meta.textContent = row.meta;
-        element.append(slot, title, meta);
+        // 行右半与原生同形：一条固定的 resting 带（悬停时整条让位给那颗图钉）。
+        const resting = doc.createElement('span');
+        resting.className = 'adg-ps-resting';
+        const badge = doc.createElement('span');
+        badge.className = 'adg-ps-badge';
+        badge.textContent = row.badge;
+        if (row.badge === '') badge.hidden = true;
+        const time = doc.createElement('span');
+        time.className = 'adg-ps-time';
+        time.textContent = row.meta;
+        // 与原生一致：待处理时那一格写的是紧凑标签，时间让位（不是两段并排）。
+        if (row.badge !== '') time.hidden = true;
+        resting.append(badge, time);
+        // 置顶行另有一颗**静止常显**的实心钉（原生 Rows 的 PinnedIndicator 就是这个）：
+        // 「钉住了」这件事必须在行上看得见，否则用户没法把它和「它又有状态了」区分开。
+        if (row.pinned) {
+          const marked = doc.createElement('span');
+          marked.className = 'adg-ps-pinned';
+          marked.setAttribute('role', 'img');
+          marked.setAttribute('aria-label', row.pinnedLabel);
+          marked.appendChild(makeIcon(doc, ICON_PIN_FILL, 14));
+          resting.appendChild(marked);
+        }
+        element.append(slot, title, resting);
         // 那颗图钉：置顶行上是「取消置顶」，只因状态进来的行上是「置顶」（点了就钉住，不再
         // 随状态消失）。只在悬停 / 键盘聚焦时露出来（见 STYLE 里那几条 hover 规则）。
         // 它是 <button> 而不是"再点一次行"：点行是打开会话，两件事不能共用一个手势。
@@ -478,13 +555,15 @@ window.__ModuleLoader__.load({
           button.className = 'adg-ps-pin';
           button.setAttribute('data-action', action);
           button.setAttribute('aria-label', row.pinLabel);
-          button.appendChild(makeIcon(doc, ICON_PIN, 14));
+          // 方向必须从字形上看得出来：原生是「已置顶→实心钉、可置顶→空心钉」。
+          button.appendChild(makeIcon(doc, action === ACTION_UNPIN ? ICON_PIN_FILL : ICON_PIN_OUTLINE, 14));
           button.addEventListener('click', event => {
             event.preventDefault();
             event.stopPropagation();
             if (disposed) return;
             hideTip();
-            pin(row.id, action);
+            // 把行节点一并交出去：写失败时要在这一行上给个看得见的回应。
+            pin(row.id, action, element);
           });
           // 这里不挂 keydown：行上的处理器看到 event.target !== element 就放行，Enter / Space
           // 由浏览器合成一次 click 交给这颗按钮。全截 keydown 会把 Ctrl+K 这类全局快捷键掐死。
@@ -497,8 +576,10 @@ window.__ModuleLoader__.load({
           if (!disposed) openSession(row.id);
         });
         element.addEventListener('keydown', event => {
-          // 焦点在行里那颗图钉上时，Enter / Space 属于那颗按钮，不是"打开这个会话"。
+          // 焦点在行里那颗图钉上时，Enter / Space 属于那颗按钮，不是「打开这个会话」。
           if (event.target !== element) return;
+          // 带修饰键的组合不是本行的动作（原生 Rows 同样跳过）：Ctrl/⌘+Enter 之类要能照常冒泡。
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
           event.stopPropagation();
@@ -524,7 +605,7 @@ window.__ModuleLoader__.load({
         head.className = 'adg-ps-head';
         head.setAttribute('role', 'treeitem');
         head.setAttribute('tabindex', '0');
-        head.setAttribute('data-row-key', GROUP_ROW_KEY);
+        head.setAttribute(KEY_ATTR, GROUP_ROW_KEY);
         head.setAttribute('aria-expanded', 'true');
 
         const folder = doc.createElement('span');
@@ -570,11 +651,11 @@ window.__ModuleLoader__.load({
         // 原来那一行上（不会再有 mouseleave）。所以重建前记下这是哪一行的浮窗，
         // 重建后若指针 / 焦点仍在那一行，立刻接回去 —— 不然浮窗会每分钟闪一下。
         const keepTip = tipRowKey;
-        // 焦点可能落在行上，也可能落在行里那颗图钉上（那颗按钮没有 data-row-key）—— 都按
+        // 焦点可能落在行上，也可能落在行里那颗图钉上（那颗按钮不带行键）—— 都按
         // "它所在的行"记账，重建后再原样还回去：落在按钮上的还回按钮，落在行上的还回行。
         const active = doc.activeElement;
         const activeRow = active !== null && rowsBox.contains(active) ? active.closest('[data-adg-follow-row]') : null;
-        const keepKey = activeRow === null ? null : activeRow.getAttribute('data-row-key');
+        const keepKey = activeRow === null ? null : activeRow.getAttribute(KEY_ATTR);
         const keepPin = activeRow !== null && active !== null && active.closest('.adg-ps-pin') !== null;
         const keepIndex = activeRow === null ? -1 : Array.prototype.indexOf.call(rowsBox.children, activeRow);
         head.setAttribute('aria-expanded', next.expanded ? 'true' : 'false');
@@ -582,7 +663,7 @@ window.__ModuleLoader__.load({
         const fragment = doc.createDocumentFragment();
         if (next.expanded) for (const row of next.rows) fragment.appendChild(buildRow(row));
         rowsBox.replaceChildren(fragment);
-        if (keepKey !== null || keepIndex >= 0) {
+        if (activeRow !== null) {
           // 取消置顶会把这一行整行拿走 —— 那时按原位置落回同一高度的那一行，行也没了才回组头。
           const same = keepKey === null ? null : rowByKey(keepKey);
           const atIndex = keepIndex >= 0 && keepIndex < rowsBox.children.length ? rowsBox.children[keepIndex] : null;
@@ -672,21 +753,41 @@ window.__ModuleLoader__.load({
       return { refresh, dispose };
     }
 
-    /** 折叠状态：读不到（隐私模式禁用存储）就当展开 —— 宁可多显示，不要莫名其妙空着。 */
-    function readCollapsed() {
+    /**
+     * 折叠状态：内存里先留一份（`null` = 还没读过存储）。读不到（隐私模式禁用存储）就当
+     * 展开 —— 宁可多显示，不要莫名其妙空着；而**写**失败时仍然改这份内存值，这样折叠
+     * 至少对本次打开有效（只靠存储的话，写失败会让「点组头」当场什么都不发生）。
+     */
+    let collapsedMemory = null;
+
+    function storage() {
       try {
-        return window.localStorage.getItem(COLLAPSED_KEY) === '1';
+        return typeof window === 'undefined' ? null : window.localStorage;
       } catch (error) {
-        return false;
+        return null;
       }
     }
 
+    function readCollapsed() {
+      if (collapsedMemory !== null) return collapsedMemory;
+      const store = storage();
+      let value = false;
+      if (store !== null) {
+        try { value = store.getItem(COLLAPSED_KEY) === '1'; } catch (error) { value = false; }
+      }
+      collapsedMemory = value;
+      return value;
+    }
+
     function writeCollapsed(collapsed) {
+      collapsedMemory = collapsed;
+      const store = storage();
+      if (store === null) return;
       try {
-        if (collapsed) window.localStorage.setItem(COLLAPSED_KEY, '1');
-        else window.localStorage.removeItem(COLLAPSED_KEY);
+        if (collapsed) store.setItem(COLLAPSED_KEY, '1');
+        else store.removeItem(COLLAPSED_KEY);
       } catch (error) {
-        // 存储不可用：折叠只对本次打开有效，刷新后回到展开。
+        // 存储不可用：折叠只对本次打开有效（内存值已经改过，所以点得动）。
       }
     }
 
@@ -696,24 +797,25 @@ window.__ModuleLoader__.load({
      */
     function statusOf(status, t) {
       if (!status) return null;
-      const kind = status.pendingInteraction ? status.pendingInteraction.kind : undefined;
-      if (kind === 'approval') return { state: 'warning', label: t('status.waitingApproval') };
-      if (kind === 'plan-review') return { state: 'warning', label: t('status.planReview') };
-      if (kind === 'question') return { state: 'warning', label: t('status.waitingAnswer') };
+      const kind = pendingKind(status);
+      if (kind !== null) return { state: 'warning', label: t(PENDING[kind]) };
       if (status.running) return { state: 'ongoing', label: t('status.running') };
       if (status.completionUnread) return { state: 'done', label: t('status.completed') };
       return null;
     }
 
     /**
-     * 右侧那格文案：待处理给紧凑标签（原生也这么写），其余一律相对时间 ——
-     * 运行中 / 待处理 / 已完成这三种状态本身由行首那颗指示器表达，不再用字重复一遍。
+     * 右侧那一格其实是两段（原生也是两段，只是一直只填其中一段）：待处理时填紧凑标签，
+     * 其余填相对时间。分开建节点是为了触屏 —— 没有 hover 的设备上原生只藏时间、**保留**
+     * 待处理标签（Rows.module.css 里那条 :has(.timestamp)），合成一段就做不到。
      */
-    function metaText(row, status, now, t) {
-      const kind = status && status.pendingInteraction ? status.pendingInteraction.kind : undefined;
-      if (kind === 'approval') return t('status.compact.approval');
-      if (kind === 'plan-review') return t('status.compact.planReview');
-      if (kind === 'question') return t('status.compact.answer');
+    function badgeText(status, t) {
+      const kind = pendingKind(status);
+      if (kind === null) return '';
+      return t('status.compact.' + (kind === 'question' ? 'answer' : kind === 'plan-review' ? 'planReview' : 'approval'));
+    }
+
+    function timeText(row, now, t) {
       const ago = relativeTime(row.updatedAt, now);
       return ago.unit === 'now' ? t('time.now') : t('time.' + ago.unit, { n: ago.n });
     }
@@ -739,7 +841,17 @@ window.__ModuleLoader__.load({
       const t = locale.bind('workspace');
       // 组名不在 dsh 的词表里（那边只有 row.pinned），自己注册一份；绑定的是同一个 LocaleFace。
       const own = locale.bind(LOCALE_NS);
-      ctx.effect(() => locale.register(LOCALE_NS, DICT), 'adg-pinned-sessions: 文案');
+      // 同一页面里可能同时活着两个实例（HMR / 重挂 / 探针），而 locale 对重复的 (ns, locale)
+      // 是抛错的（"already has locale"）—— 那时退回 dsh 词表的 row.pinned 当组名，不让整组挂掉。
+      let ownGroup = () => own('group');
+      ctx.effect(() => {
+        try {
+          return locale.register(LOCALE_NS, DICT);
+        } catch (error) {
+          ownGroup = () => t('row.pinned');
+          return undefined;
+        }
+      }, 'adg-pinned-sessions: 文案');
       const stops = [];
       let view = null;
       let repaintTimer = 0;
@@ -781,8 +893,16 @@ window.__ModuleLoader__.load({
           });
           pinStops.set(key, stop);
         } catch (error) {
-          // 服务在、但拿不到 access 判定：按放开处理，别让一个权限查询把整组渲染废掉。
-          pinAllowed.set(key, true);
+          // `whenAccess` 抛 "requires the remoteAccess service" 时就是「本机没有远程访问服务」，
+          // 与「本机使用」同义 —— 放开。别的异常意味着判定本身坏了：这时按**不行**处理（不建按钮），
+          // 而不是造一颗点了没反应的死按钮。
+          const text = String((error && error.message) || error || '');
+          if (/remoteAccess/i.test(text)) {
+            pinAllowed.set(key, true);
+          } else {
+            pinAllowed.set(key, false);
+            console.warn('adg-pinned-sessions: whenAccess failed for ' + key, error);
+          }
         }
       }
 
@@ -809,7 +929,7 @@ window.__ModuleLoader__.load({
         for (const row of members) wanted.add(pinKey(row.id, row.pinned ? ACTION_UNPIN : ACTION_PIN));
         forgetPin(wanted);
         return {
-          group: own('group'),
+          group: ownGroup(),
           expanded: !readCollapsed(),
           rows: members.map(row => {
             const action = row.pinned ? ACTION_UNPIN : ACTION_PIN;
@@ -818,9 +938,12 @@ window.__ModuleLoader__.load({
             const indicator = statusOf(status, t);
             return {
               id: row.id,
-              title: row.title,
+              title: row.title === '' ? t('session.untitled') : row.title,
               selected: row.id === current,
-              meta: metaText(row, status, now, t),
+              pinned: row.pinned,
+              pinnedLabel: t('row.pinned'),
+              badge: badgeText(status, t),
+              meta: timeText(row, now, t),
               status: indicator === null ? null : indicator.state,
               statusLabel: indicator === null ? null : indicator.label,
               workspace: row.workspace === null ? t('group.ungrouped') : row.workspace.title,
@@ -838,10 +961,11 @@ window.__ModuleLoader__.load({
         openSession: id => { uiWorkspace.openSession(id); },
         // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时只记一条 warn：
         // 行还在那儿，用户看得见它没生效（原生那边会弹自己的 toast）。
-        pin: (id, action) => {
+        pin: (id, action, hostElement) => {
           const call = action === ACTION_UNPIN ? uiWorkspace.unpinSession(id) : uiWorkspace.pinSession(id);
-          call.catch(reason => {
+          Promise.resolve(call).catch(reason => {
             console.warn('adg-pinned-sessions: ' + action + ' rejected', reason);
+            markFailed(hostElement);
           });
         },
         onToggle: expanded => { writeCollapsed(!expanded); },

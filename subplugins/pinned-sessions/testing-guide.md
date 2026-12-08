@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 30 个用例
+cd subplugins/pinned-sessions && node --test test                        # 34 个用例
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -28,7 +28,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 无状态表 | 只剩置顶段，不凭空补状态 |
 | `statusRank` | 待处理 0 / 运行中 1 / 未读完成 2 / 其余 `null`（含 `undefined`、全 false、待处理压过未读） |
 | 剔除五种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现 |
-| 标题链 | `displayTitle` → `title` → `id`（空串按没有算） |
+| 标题口径 | 只取**持久标题**并去首尾空白；缺失时留空串，由 `apply` 的 `read()` 换成 `t('session.untitled')`（未命名）—— 与原生 `sessionTitle` + `Rows.tsx` 的 `title \|\| t('session.untitled')` 一致。**不用 `displayTitle`**：它会退到目录名、再退到 uuid，都不是原生行显示的东西 |
 | 坏输入 | `undefined` / 缺字段 → 空数组，不抛错 |
 | 状态三态 | `statusOf` 的排序（待处理 > 运行中 > 已完成）、三种 `kind` 各自的 label、`running` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
 | 工作区归属 | 行的 `workspace` = 该会话所属工作区的 `{title, path}`；不在任何工作区的会话是 `null`；置顶段顺序仍只由 `pinnedSessionIds` 决定 |
@@ -48,10 +48,13 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 只靠公开契约 | 源码里没有盘符路径、没有 `require(`、没有 `[class*=`、没有 `!important`；且确实用 `[data-sidebar-list-area]` / `[data-row-key^="workspace:"]` / `[role="tree"]` 定位 |
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
 | 只碰自己的节点 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` 都在；类名一律 `adg-ps-` 前缀 |
+| 自己的行键 | 行键写在 `data-adg-key` 上，源码里**没有** `setAttribute('data-row-key'`；`data-row-key` 只出现在 `anchorHeader` 找原生行的那条选择器里（否则会被 `AnimatedRows` 当离场行克隆） |
+| 浮窗延迟同拍 | `TIP_DELAY_MS = 800`，与原生 `openDelayMs={800}` 同值 |
+| 折叠兜底 | `readCollapsed` / `writeCollapsed` 走 `storage()`（无 `window` 或 `localStorage` 抛错都退到模块级内存），存储不可用时点折叠仍然有效；`.adg-ps-rows` 有 `margin-top:2px`（原生 `.groupSection > * + *` 那 2px） |
 | 不注册槽 | 源码里没有 `ctx.slots` |
-| 行首状态指示 | 转环用 `viewBox="0 0 24 24"`、`stroke-dasharray:12 150`、`animation:adg-ps-spin 1.5s linear infinite`；圆点 10×10、`::after` `inset:20%`；颜色只走 `--dsw-alias-state-success-primary` / `--dsw-alias-state-warn-primary`；两处 `aria-hidden`；有 `prefers-reduced-motion` 分支 |
-| 图钉：两个方向 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` / `:focus-visible` 时出现；时间让位那条带 `:has(.adg-ps-pin)` 守卫（没按钮的行不许把时间藏掉）；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`data-action` 由 `row.pinned ? ACTION_UNPIN : ACTION_PIN` 决定，两个方法各只出现一处并带 `.catch`；权限走 `face.whenAccess(sessionId, action, () =>` **按方向问**，源码里没有 `remoteAccess.source(` / `source('workspace'`；拿不到 `whenAccess` 时放开 |
-| 关注：组名走自己的词表 | `LOCALE_NS` + `DICT`（`{zh:'关注', en:'Following'}`）注册在自己那个命名空间、且 `group: own('group')`；不再借 dsh 的 `t('row.pinned')`；`GROUP_ROW_KEY` 是 `workspace:adg-following`、折叠键是 `adg.following.collapsed`；`read()` 走 `followMembers(list, snapshot, statuses)` |
+| 行首状态指示 | 待处理只认 `approval` / `plan-review` / `question` 三种 kind（白名单之外当没发生）；转环用 `viewBox="0 0 24 24"`、`stroke-dasharray:12 150`、`animation:adg-ps-spin 1.5s linear infinite`；圆点 10×10、`::after` `inset:20%`；颜色只走 `--dsw-alias-state-success-primary` / `--dsw-alias-state-warn-primary`；两处 `aria-hidden`；有 `prefers-reduced-motion` 分支 |
+| 图钉：两个方向 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` / `:focus-visible` 时出现；让位的是整条 `.adg-ps-resting`（标签 / 时间 / 常显钉），带 `:has(.adg-ps-pin)` 守卫；触屏分支只藏 `.adg-ps-time` 与 `.adg-ps-pinned`、**保留** `.adg-ps-badge`；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`data-action` 由 `row.pinned ? ACTION_UNPIN : ACTION_PIN` 决定、字形随方向（`ACTION_UNPIN ? ICON_PIN_FILL : ICON_PIN_OUTLINE`）；两个方法各只出现一处并带 `Promise.resolve(call).catch(`，失败时 `markFailed(hostElement)` 打 `data-adg-pin-failed`；权限走 `face.whenAccess(sessionId, action, () =>` **按方向问**，源码里没有 `remoteAccess.source(` / `source('workspace'`；拿不到 `whenAccess` 时放开，报的不是 remoteAccess 就按拒绝 |
+| 关注：组名走自己的词表 | `LOCALE_NS` + `DICT`（八语言：zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo）注册在自己那个命名空间、且 `group: ownGroup()`；注册被重复求值时退到 `() => t('row.pinned')` 而不是整块挂掉；不再直接借 dsh 的 `t('row.pinned')` 当组名；`GROUP_ROW_KEY` 是 `workspace:adg-following`、折叠键是 `adg.following.collapsed`；`read()` 走 `followMembers(list, snapshot, statuses)` |
 | 悬停浮窗 | `.adg-ps-tip` 是 `position:fixed` + `pointer-events:none` + `z-index:100`；挂在 `document.body` 上；左边缘取 `rect.right + TIP_GAP`；放不下时 `Math.min(244, room)` 收窄；出场只 `opacity` 淡入 100ms；源码里**没有** `setAttribute('title'`；`dispose` 里摘掉浮窗 |
 
 ## 已在真机 DOM 上验证（2026-12-08，页面 `http://127.0.0.1:3080`，深色主题）
@@ -113,7 +116,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 是否压到侧边栏 | `tip.left(280) >= row.right(272)` = `true` | — |
 | 是否出屏 | 四边都在视口内 | — |
 | 指针 | `pointer-events: none` | 原生卡片可点（`role=button`，点一下复制） |
-| 延迟 | `mouseenter` 后 40ms 还没出现，160ms 后出现 | 原生也有 `--dsh-hover-preview-fade: 100ms` |
+| 延迟 | `mouseenter` 后 40ms 还没出现，160ms 后出现（**那一次是 160ms；现已改成 800ms，与原生 `openDelayMs={800}` 同拍，读数见下方「修复后复测」**） | 原生 `openDelayMs={800}`，出场淡入 `--dsh-hover-preview-fade: 100ms` |
 | 重建不闪 | 连做三次「改文案 + `refresh()`」整批重建：`data-show` 始终 `true`，内容不丢（重建后按记录的指针位置做 `elementFromPoint` 命中测试，命中同一行就立刻接回） | — |
 | 重建时指针在另一行 | 把指针位置改到第二行再重建：卡片换成第二行的内容（命中哪行接回哪行，而不是收起） | — |
 | 键盘优先 | 键盘驱动（先 `keydown` 再 `focus` 到第二行）后重建：即使指针坐标还停在第一行，卡片仍跟着焦点留在第二行 | — |
@@ -124,7 +127,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 切行 | 对第二行 `mouseenter`：内容换成第二行；未分组那行没有路径 → 路径行 `hidden` | — |
 | 窄容器 | 行右已到容器右边缘（900px 容器、行宽占满）时卡片收窄到 160 宽、`left` 仍是 908（= 行右 + 8），**不往左翻**（宁可出屏也不压侧边栏，见 design.md 的「退化情形」） | — |
 | 收起 | `mouseleave` 后 `data-show="false"` | — |
-| 行上的数据 | `data-adg-workspace` / `data-adg-path` 与传入一致；未分组那行没有 `data-adg-path`；`aria-label` = 「标题 · 工作区 · 状态」；**没有** `title` 属性 | 原生行没有这一层（卡片由 React 生成） |
+| 行上的数据 | `data-adg-workspace` / `data-adg-path` 与传入一致；未分组那行没有 `data-adg-path`；`aria-label` = 「标题 · [已置顶] · 工作区 · 状态 · 时间」；**没有** `title` 属性 | 原生行没有这一层（卡片由 React 生成） |
 | dispose | 组 0 / 行 0 / 浮窗 0 / `style[data-plugin]` 0 | — |
 
 **这段证明的是 `mount` 层的浮窗**：内容、几何、位置契约、延迟与收起、重建不闪、切行、窄容器收窄、卸载回收。它**不**证明「装进 profile 之后，悬停真实置顶行会出一张写着真实工作区名的卡片」—— 那要重启 dsh 之后才看得到（见「未观测项」）。
@@ -137,7 +140,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 项 | 读数 |
 |---|---|
 | 结构 | 3 行、**2 颗**按钮（第三行没有取消置顶权限 → 按钮根本不建） |
-| 静止 | 按钮 `display:none`；时间格 `display:block`；图标 `dsw-icon-pin-fill-regular` 14×14；`border-radius:4px`（`--dsw-radius-xs`）；颜色 `rgb(173,178,184)`（= `--dsw-alias-label-tertiary`） |
+| 静止 | 按钮 `display:none`；时间格 `display:block`；图标 `dsw-icon-pin-fill-regular` 14×14（那一版两个方向都用实心钉，现在分方向，见「修复后复测」）；`border-radius:4px`（`--dsw-radius-xs`）；颜色 `rgb(173,178,184)`（= `--dsw-alias-label-tertiary`） |
 | 悬停（真指针落在行上） | 按钮 `display:flex`、24×24 点击框（`x 330..354`，行右 361 —— `margin:-4px` 把视觉收到 16）；同一时刻时间格 `display:none` |
 | 点它 | `unpin` 收到该行 id、`open` 仍为空（没顺带打开会话）；浮窗 `data-show` 变 `false` |
 | apply 层：权限给 | 假 `uiSession.whenAccess(id, 'workspace/unpinSession', cb)` 立刻执行 `cb`（登记 `a\|workspace/unpinSession`、`b\|workspace/unpinSession`）→ 2 行 **2 颗**按钮 |
@@ -151,16 +154,33 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 
 **这段证明的是 `mount` + `apply` 两层的按钮**：出现时机、尺寸与颜色、点击只走置顶那一个动作、权限闸门与行消失链路。它**不**证明真实宿主接受那次写操作、也不证明真机触屏（没有 hover）时这颗按钮怎么可达 —— 见「未观测项」。
 
+## 已在真机 DOM 上验证（修复后复测：行键 / 常显钉 / 静止带 / 字形 / 延迟）
+
+评审挖出「置顶行与活动行分不开」「图钉两个方向都画实心」「注入节点占用 `data-row-key`」等问题后重测的一轮。做法同上：页面内嵌隔离 iframe + 假数据驱动同一份 `client.js`（真装的那份插件还在跑，两者会互抢树首）。
+
+| 项 | 读数 |
+|---|---|
+| 自己的行键 | 组头 `data-adg-key = workspace:adg-following`、`data-row-key = null`；四行 `data-adg-key` 依次 `session:p / b / a / c`，`data-row-key` 全 `null` |
+| 置顶行常显钉 | 置顶行有 `span.adg-ps-pinned`（`#dsw-icon-pin-fill-regular`、16×20）；非置顶行没有这个节点 |
+| 图钉字形 | 置顶行 `#dsw-icon-pin-fill-regular`（取消置顶）、活动行 `#dsw-icon-pin-outline-regular`（置顶） |
+| 静止带 | `resting` 的 `gap` 为 `6px`；待处理行 `badge='Approval'`、`badgeHidden=false`、`time='3 minutes'` 但 `timeHidden=true`（带宽 48）；置顶行 `badgeHidden=true`、`time='34 minutes'`、`timeHidden=false`（带宽 82） |
+| 读屏串 | `pinned row · pinned · plugins · 34 minutes` / `approval row · work · waiting · Approval`（时间不再与标签重复念） |
+| 点图钉 | 点活动行图钉 → `pin` 收到 `b:workspace/pinSession:adg-ps-row`（第三个参数是行节点，供失败态染色），`openSession` 一次都没被调用 |
+| 浮窗延迟 | `mouseenter` 后 400ms 无节点、1000ms 时 `data-show="true"`（800ms 成立） |
+| 组头到第一行 | `.adg-ps-rows` 的 `margin-top = 2px` |
+| 卸载 | `dispose` 后 组 0 / 浮窗 0 / `style[data-plugin]` 0 |
+
+**仍未观测**：失败态（`data-adg-pin-failed` 染红 1.2 秒）没有真机触发过；量法：把 `uiWorkspace.unpinSession` 临时换成 `() => Promise.reject(new Error('x'))` 点一次图钉，看那一行是否红一下再复原。
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（30 个用例）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（34 个用例）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 输出结束未读）；两者都没有时整组不出现。
 5. 让一个没置顶的会话跑起来 / 给它一个答复 / 让它输出结束后别打开 —— 它应出现在「关注」的活跃段；点开它（或答复它）之后它的状态消失，那一行就自己离开。
 6. 点组头折叠 / 展开；点某一行应切到那个会话（并定位到它所属的工作区高亮）；刷新页面后折叠状态应保持。
-7. 鼠标停在一行上约 0.2 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
-8. 鼠标停在某一行上，行右侧那格时间应换成**一颗图钉**：置顶行点它是取消置顶（那一行立刻从置顶段消失，若此刻还有状态就落到活跃段），只因状态进来的行点它是置顶（它挪进置顶段，此后状态消失也不走）；两种情况下原生工作区分组里的置顶块都应同步变化，主视图该是哪个会话还是哪个。
+7. 鼠标停在一行上约 0.8 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
+8. 鼠标停在某一行上，行右侧那组「标签 / 时间 / 常显钉」应整条换成**一颗图钉**（置顶行是实心钉、活动行是空心钉）：置顶行点它是取消置顶（那一行立刻从置顶段消失，若此刻还有状态就落到活跃段），只因状态进来的行点它是置顶（它挪进置顶段，此后状态消失也不走）；两种情况下原生工作区分组里的置顶块都应同步变化，主视图该是哪个会话还是哪个。
 
 ## 未观测项
 
@@ -174,7 +194,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：刷新整个页面后折叠状态是否保持（`localStorage` 读路径已用假 `apply` 验过，"真刷新"没验过）；量法：收起 → F5 → 看它是不是还收着。
 - **未观测**：装进 profile 之后，悬停真实置顶行是否真的出卡片、卡片里的工作区名与路径是否就是这个会话所在工作区的真值（假数据只证明了「给什么画什么」）；量法：悬停三行不同工作区的会话，把卡片里的名字 / 路径与左侧对应分组头、以及该分组头自己的悬停卡片逐一对上。
 - **未观测**：真实窗口拖窄到「侧边栏 + 244」放不下时卡片的行为（收窄逻辑已在 320px 宽的隔离 iframe 里验到「收窄到 160 且 `left` 仍是行右 + 8」，但真窗口变窄时侧边栏自己也会收窄，两者叠加没量过）；量法：把窗口宽度调到约 600px 再悬停一行，看 `tip.left` 是否仍 ≥ 行右、路径是否换行。
-- **未观测**：切语言之后组名与行内文案是不是当场换（`watch(locale)` 只在源码与契约用例里成立）；量法：设置里换成 English，不刷新，看组名是否当场变 `Pinned`。
+- **未观测**：切语言之后组名与行内文案是不是当场换（`watch(locale)` 只在源码与契约用例里成立）；量法：设置里换成 English，不刷新，看组名是否当场变 `Following`。
 - **未观测**：正文正在流式输出（页面持续滚动）时悬停一行，卡片是否稳稳跟着行走而不是闪掉；量法：让一个会话持续输出，同时把鼠标停在一行上观察 10 秒。
 - **未观测**：会话被归档 / 被删除后是否从聚合里消失（`archivedSessionIds` 已用假数据验过，"删会话"那条路径没验过）；量法：归档一个置顶会话，再删一个置顶会话。
 - **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
@@ -182,3 +202,5 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：`prefers-reduced-motion` 下停转这一支只在样式表里，没在真实系统设置下看过。量法：Windows「设置 → 辅助功能 → 视觉效果 → 动画效果」关掉后刷新页面，看转环是否静止。
 - **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
 - **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。
+- **未观测**：切分组模式 / 扁平视图时，`AnimatedRows` 是否还会把我们的组当成「离场行」克隆一份淡出（行键已从 `data-row-key` 挪到 `data-adg-key`，理论上不会再进它的位置表）；量法：连续切几次分组与扁平视图，看有没有第二个「关注」组短暂出现又消失。
+- **未观测**：`MutationObserver` 挂在 `body` 子树 + 每帧全量读的开销（流式输出时 DOM 每秒变几十次）；量法：一个会话持续输出时录 10 秒 Performance，看 `refresh` 与回调的占用；若明显，先收到的优化是把观察范围收窄到会话树所在的容器。

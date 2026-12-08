@@ -152,20 +152,38 @@ test('图钉：悬停才露出，置顶行上是取消置顶、只因状态进�
   // （否则右侧只剩一个空洞，而原生行在"没有那颗按钮"时是留着时间的）。
   assert.match(
     clientSource,
-    /\.adg-ps-row:hover:has\(\.adg-ps-pin\) \.adg-ps-meta[^{]*\{display:none\}/,
-    '悬停时把那格时间让给按钮 —— 但那行真有按钮时才算',
+    /\.adg-ps-row:hover:has\(\.adg-ps-pin\) \.adg-ps-resting[^{]*\{display:none\}/,
+    '悬停时把右侧那条静止带（标签 / 时间 / 常显钉）让给按钮 —— 但那行真有按钮时才算',
   );
   assert.equal(
-    /\.adg-ps-row:hover \.adg-ps-meta\{/.test(clientSource),
+    /\.adg-ps-row:hover \.adg-ps-resting\{/.test(clientSource),
     false,
-    '不许无条件藏时间',
+    '不许无条件藏静止带',
   );
+  // 方向必须从字形上看得出来：原生是「已置顶→实心钉、可置顶→空心钉」。
+  assert.ok(
+    clientSource.includes("action === ACTION_UNPIN ? ICON_PIN_FILL : ICON_PIN_OUTLINE"),
+    '两个方向的图钉用两个字形（实心 / 空心），与原生 PinSession 一致',
+  );
+  // 置顶行另有一颗静止常显的钉：没有它，「钉住了」与「它又有状态了」在界面上分不开。
+  assert.ok(clientSource.includes("marked.className = 'adg-ps-pinned'"), '置顶行有一颗常显的图钉标记');
+  assert.ok(clientSource.includes("marked.setAttribute('role', 'img')"), '那颗标记对读屏器是一个图，不是一个装饰');
+  // 触屏：只藏时间，待处理标签留着（与原生 Rows.module.css 的 hover:none 分支同款）。
+  assert.match(clientSource, /\.adg-ps-row:has\(\.adg-ps-pin\) \.adg-ps-time,/, '触屏只藏时间');
+  assert.equal(
+    /\.adg-ps-row:has\(\.adg-ps-pin\) \.adg-ps-badge/.test(clientSource),
+    false,
+    '触屏不许把待处理标签一起藏掉',
+  );
+  // 写失败的回应：错误色 + 行上的失败态属性（dsh 没有对插件开放的 toast 服务）。
+  assert.ok(clientSource.includes("setAttribute('data-adg-pin-failed'"), '写失败时行上有可见的失败态');
+  assert.match(clientSource, /Promise\.resolve\(call\)\.catch\(/, '被宿主拒掉时接住它，不许把异常冒到事件循环外');
   // 两个方向都走原生那一对动作，且只有这两处写入口。
   assert.ok(clientSource.includes("const ACTION_PIN = 'workspace/pinSession'"));
   assert.ok(clientSource.includes("const ACTION_UNPIN = 'workspace/unpinSession'"));
   assert.match(clientSource, /action === ACTION_UNPIN \? uiWorkspace\.unpinSession\(id\) : uiWorkspace\.pinSession\(id\)/,
     '置顶与取消置顶各走各的原生方法，不许自己拼动作名');
-  assert.match(clientSource, /call\.catch\(/, '被宿主拒掉时只记 warn，不许把异常冒到事件循环外');
+  assert.ok(clientSource.includes('markFailed(hostElement)'), '写失败时把那一行交给失败态处理');
   assert.ok(clientSource.includes("button.setAttribute('data-action', action)"), '按钮上记着自己这次是哪个动作');
   assert.ok(clientSource.includes("t(action === ACTION_UNPIN ? 'menu.unpinSession' : 'menu.pinSession')"),
     '按钮文案用 dsh 自己的词表（八语言都在），不自造');
@@ -192,13 +210,48 @@ test('图钉：悬停才露出，置顶行上是取消置顶、只因状态进�
 
 test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的会话」，行按置顶与否决定图钉方向', () => {
   assert.ok(clientSource.includes("const LOCALE_NS = 'adg-pinned-sessions'"));
-  assert.ok(clientSource.includes("const DICT = { zh: { group: '关注' }, en: { group: 'Following' } }"));
-  assert.ok(clientSource.includes("locale.register(LOCALE_NS, DICT)"), '组名自己注册，不往 dsh 的词表里塞');
-  assert.ok(clientSource.includes("group: own('group')"), '组头文案取自己的词表');
-  assert.equal(clientSource.includes("t('row.pinned')"), false, '不再借 dsh 的「已置顶」当组名');
+  // 八种语言都要有（dsh 自己的词表就是八份），否则回退链会落到 en，中文用户切到日文会看到英文。
+  for (const [locale, word] of [
+    ['zh', '关注'], ['en', 'Following'], ['ja', 'フォロー中'], ['es', 'Siguiendo'],
+    ['fr', 'Suivi'], ['de', 'Gefolgt'], ['ru', 'Отслеживаемые'], ['pt', 'Seguindo'],
+  ]) {
+    assert.ok(clientSource.includes(locale + ': { group: ' + "'" + word + "' }"), '词表缺 ' + locale);
+  }
+  assert.ok(clientSource.includes('locale.register(LOCALE_NS, DICT)'), '组名自己注册，不往 dsh 的词表里塞');
+  assert.ok(clientSource.includes('group: ownGroup(),'), '组头文案取自己的词表');
+  // 两实例并存时重复注册会抛（locale 对同 ns+locale 抛 already has locale）：那才退回 dsh 的 row.pinned。
+  assert.ok(clientSource.includes("ownGroup = () => t('row.pinned')"), '重复注册失败时退回 dsh 词表兜底');
+  assert.match(clientSource, /try \{\s*return locale\.register\(LOCALE_NS, DICT\)/, '注册要接住重复注册的异常');
   // 组与行的内部标识、折叠键都跟着改名：旧的「pinned」只留在包名与类前缀里。
   assert.ok(clientSource.includes("const GROUP_ROW_KEY = 'workspace:adg-following'"));
   assert.ok(clientSource.includes("const COLLAPSED_KEY = 'adg.following.collapsed'"));
   assert.ok(clientSource.includes('const members = followMembers(list, snapshot, statuses)'));
   assert.match(clientSource, /const action = row\.pinned \? ACTION_UNPIN : ACTION_PIN/);
+});
+
+test('自己的行键不叫 data-row-key：dsh 的 AnimatedRows 会把它当自己的行复制出去', () => {
+  // AnimatedRows.readPositions() 用 querySelectorAll('[data-row-key]') 建 FLIP 位置表，凡是
+  // 不在它这次渲染集合里的键，它会把节点克隆一份当「离场覆盖层」淡出；我们的组永远不在
+  // 那个集合里，用同名属性就会被整块复制（真装配才看得见，所以用文本契约钉住）。
+  assert.ok(clientSource.includes("const KEY_ATTR = 'data-adg-key'"));
+  assert.ok(clientSource.includes('element.setAttribute(KEY_ATTR, SESSION_PREFIX + row.id)'), '行的键用自己的属性');
+  assert.ok(clientSource.includes('head.setAttribute(KEY_ATTR, GROUP_ROW_KEY)'), '组头的键用自己的属性');
+  assert.equal(
+    clientSource.includes("setAttribute('data-row-key'"),
+    false,
+    '一个自己的节点都不许写 data-row-key',
+  );
+  // 但找原生行仍然只认 dsh 的公开属性（那是我们唯一的锚点）。
+  assert.ok(clientSource.includes('[data-sidebar-list-area] [data-row-key^="workspace:"]'), '锚点仍用原生的 data-row-key');
+});
+
+test('浮窗延迟与原生同拍（800ms），键盘用户仍立刻看到', () => {
+  assert.ok(clientSource.includes('const TIP_DELAY_MS = 800'), '延迟与原生 HoverCard 的 openDelayMs 一致');
+  assert.equal(clientSource.includes('const TIP_DELAY_MS = 160'), false, '不再比原生快五倍');
+});
+
+test('折叠在存储不可用时仍然有效（内存兜底），组头到第一行也补上那 2px', () => {
+  assert.ok(clientSource.includes('let collapsedMemory = null'), '折叠态有一份内存副本');
+  assert.ok(clientSource.includes('collapsedMemory = collapsed;'), '写失败也先改内存值，点组头不许当场没反应');
+  assert.ok(clientSource.includes('.adg-ps-rows{margin-top:2px}'), '原生 .groupSection > * + * 管的那 2px 由我们补');
 });
