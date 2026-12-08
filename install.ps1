@@ -1630,7 +1630,7 @@ Write-Host "（adg-turn-bookmarks 插件：同样要重启 dsh 才注册；浏�
 Write-Host "（adg-harness-identity 插件：同样要重启 dsh 才注册 —— section 是在 agent 创建那一刻挂上的，运行中的旧会话不补挂：重启 dsh + 新建对话后系统提示词里开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段三段才都不出现。子代理的 scope 同样会被判定。）"
 Write-Host "（adg-sandbox-notice 插件：同样要重启 dsh 才注册 —— 它监听 tools/post-execute，重启 dsh + 新建对话后跑 run_code 才看得到结果末尾那句被剥掉；运行中的旧会话不补挂。）"
 Write-Host "（adg-tool-timeout-mgm 插件：同样要重启 dsh 才注册 —— 它监听 tools/execute，重启 dsh + 新建对话后，省略 timeoutMs 的 run_code 才按设置页里的秒数执行；运行中的旧会话不补挂。设置页改完即时生效，不需要再重启。）"
-Write-Host "（adg-pinned-sessions 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启之后侧边栏会话树的最上方才会出现「已置顶」目录。它只写置顶这一对（pinSession / unpinSession，权限与原生走同一个 whenAccess 入口），不删除、不落盘、不新增路由。）"
+Write-Host "（adg-pinned-sessions 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启之后侧边栏会话树的最上方才会出现「关注」目录。它只写置顶这一对（pinSession / unpinSession，权限与原生走同一个 whenAccess 入口），不删除、不落盘、不新增路由。）"
 if ($packageFailed) {
   Write-Host ""
   Write-Host "注意：至少有一步 pnpm 没成功，$bundleName 可能还没装进 profile（上面的 profile 行里写明了）。" -ForegroundColor Yellow
