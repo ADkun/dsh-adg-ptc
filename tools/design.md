@@ -106,6 +106,8 @@ last_reviewed: 2026-10-05
 | save-token | `dsh-plugin-save-token` | `save_token_expand` | 不写 | `save-token` |
 | compaction-weave | `dsh-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` | 不写 | `weave` |
 
+**`dsh-adg-compact` 是纯运行期组，不进构建期味道表**：它在自己的 `cordis.patch.yml` 里就把 `compaction-basic.auto` 设为 `false` 并 `disabled` 掉 `tool-result-pruner`，所以 adg-ptc 不为它生成味道目录（`INJECTION_GROUPS` / `GROUP_ORDER` 仍是三组）；它的四个工具名 `fold` / `unfold` / `recall` / `budget` 由运行期 `CONTEXT_TOOL_GROUPS` 按 profile 探测注入。
+
 `--with-billion-context` / `--with-save-token` / `--with-compaction-weave` 旗标与对应味道目录名保留兼容：它们决定生成哪一种味道目录、以及 bili 味道是否写 `auto:false`，**不再决定提示词里的工具名**。味道键按 `GROUP_ORDER` 把命中的记号用 `+` 连起来（空集 = `plain`），稳定目录名 = `dsh-adg-ptc` 加这些记号（`+` 换成 `-`）；两者都是推导结果，别手抄：`node tools/resolve-flavor.mjs --list` 逐行给出。
 
 **味道键**按 `GROUP_ORDER` 把命中的记号用 `+` 连起来（空集 = `plain`），**稳定目录名** = `dsh-adg-ptc` 加这些记号（`+` 换成 `-`）。两者都是推导结果，别手抄：`node tools/resolve-flavor.mjs --list` 逐行给出"味道键 / 稳定目录名 / gen 旗标"。

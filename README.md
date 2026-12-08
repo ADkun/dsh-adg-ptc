@@ -98,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 
 ## 上下文工具提示：运行期动态生成
 
-有**三个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以 Adg 的调度者必须知道「这次委派要把哪些名字一并写进 `delegate` 的 `tools`」。
+有**四个可选的外部插件**会往全局工具层注册工具，而它们给模型看的指令与通知只看自己的配置、不看这个请求到底有没有那些工具 —— 所以 Adg 的调度者必须知道「这次委派要把哪些名字一并写进 `delegate` 的 `tools`」。
 
 **这份列表不再由安装期写死。** `subplugins/context-tools/`（包名 `adg-context-tools`）在**每次组装系统提示词时**读取当前 profile 的 `package.json`（`dsh.profile.bundles`）与相关包自己的 patch 文件，按 `lib/catalog.mjs` 的映射表把已安装插件的工具名拼成同一句说明；一个都没装时整句不出现。装上/卸下插件后最迟一个很短的时间窗（默认 1.5 秒）就刷新，**不需要重新生成、也不需要重启 dsh**。映射表只有一份：新增一个相关插件只加一条 `{ key, package, tools }`。
 
@@ -107,6 +107,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `billion-context` | `billion-context` | `compress` / `decompress` / `search_context` / `acp_status`（`acp_cache` 是纯诊断，故意不收） |
 | `save-token` | `dsh-plugin-save-token` | `save_token_expand` |
 | `compaction-weave` | `dsh-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` |
+| `dsh-adg-compact` | `dsh-adg-compact` | `fold` / `unfold` / `recall` / `budget` |
 
 安装期现在只保留一个**与工具列表无关**的差异：挂了 billion-context 的 profile 会给 preset realm 的 `compaction-basic` 注入 `config.auto: false`（否则 bili 与 dsh 自带自动压缩会抢同一段历史）。因此安装脚本仍按 bili/非 bili 生成两种 bundle；`--save-token` / `--compaction-weave` 旗标与对应目录名保留兼容，但它们不再影响系统提示词里的工具名列表。生成物里若出现旧的「本会话的上下文工具」说明，`tools/check-bundle-flavor.mjs` 会判错。
 

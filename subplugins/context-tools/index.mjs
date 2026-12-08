@@ -1,7 +1,7 @@
 // adg-context-tools 的 cordis 插件入口。
 //
 // 作用：在**每次组装系统提示词时**，实时探测当前 profile 装了哪些相关插件
-// （billion-context / save-token / compaction-weave，映射见 lib/catalog.mjs），把它们的
+// （billion-context / save-token / compaction-weave / dsh-adg-compact，映射见 lib/catalog.mjs），把它们的
 // 全局工具名并入同一句「用 delegate 派子代理时，必须把这几个名字一并写进 tools」的说明。
 //
 // 为什么不是安装时写死：安装期生成的 persona 只能表达「生成那一刻装了什么」，之后用户

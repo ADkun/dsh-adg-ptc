@@ -25,6 +25,11 @@ export const CONTEXT_TOOL_GROUPS = Object.freeze([
     package: 'dsh-compaction-weave',
     tools: Object.freeze(['context_compact', 'history_list', 'history_search', 'history_read']),
   }),
+  Object.freeze({
+    key: 'dsh-adg-compact',
+    package: 'dsh-adg-compact',
+    tools: Object.freeze(['fold', 'unfold', 'recall', 'budget']),
+  }),
 ]);
 
 /** 本说明只注入 Adg PTC preset 的 agent（调度者与它派出的子代理同属这个 preset）。 */

@@ -15,6 +15,7 @@
 | billion-context | `billion-context` | compress / decompress / search_context / acp_status |
 | save-token | `dsh-plugin-save-token` | save_token_expand |
 | compaction-weave | `dsh-compaction-weave` | context_compact / history_list / history_search / history_read |
+| dsh-adg-compact | `dsh-adg-compact` | fold / unfold / recall / budget |
 
 新增插件只加一条，探测、拼接、测试都会自动覆盖到。
 

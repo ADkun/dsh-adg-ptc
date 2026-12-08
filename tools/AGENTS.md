@@ -48,7 +48,7 @@ node tools/resolve-flavor.mjs --list                                            
 
 ## 上下文工具组（运行期动态，唯一映射表）
 
-**上下文工具名只能由运行期插件 `adg-context-tools` 按当前 profile 已装插件动态生成，禁止手写进 `preset/agent.cordis.yml`，也禁止在生成物里写死。** 映射表唯一源是 `subplugins/context-tools/lib/catalog.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context → `compress` / `decompress` / `search_context` / `acp_status`；save-token → `save_token_expand`；compaction-weave → `context_compact` / `history_list` / `history_search` / `history_read`）。`tools/flavors.mjs` 从这里转导出，构建期只决定味道目录与 bili 的 `compaction-basic.auto=false`，不再决定提示词里的工具名。装/卸相关插件后，下一次系统提示词组装即按探测结果更新；不要试图在安装脚本里固化名单。
+**上下文工具名只能由运行期插件 `adg-context-tools` 按当前 profile 已装插件动态生成，禁止手写进 `preset/agent.cordis.yml`，也禁止在生成物里写死。** 映射表唯一源是 `subplugins/context-tools/lib/catalog.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context → `compress` / `decompress` / `search_context` / `acp_status`；save-token → `save_token_expand`；compaction-weave → `context_compact` / `history_list` / `history_search` / `history_read`；dsh-adg-compact → `fold` / `unfold` / `recall` / `budget`）。`tools/flavors.mjs` 从这里转导出，构建期只决定味道目录与 bili 的 `compaction-basic.auto=false`，不再决定提示词里的工具名。装/卸相关插件后，下一次系统提示词组装即按探测结果更新；不要试图在安装脚本里固化名单。
 
 **改三个旋钮插件的版本 / 包名 / 键集 → 同步 `FACTORY_DEFAULTS` 与 `EXPECTED_ROWS` 的 `name` / `allowedKeys`，并重跑 `node tools/check-preset.mjs`**。`EXPECTED_ROWS` 里每行的 `name` 是期望包名、`allowedKeys` 是该插件 `config:` 认的全部键，`FACTORY_DEFAULTS` 记的是它该有的出厂值。不同步的后果两边都是缺陷：**合法配置被拦下**，或**整行挂载失败被放过**。来源：`@deepseek-ai/dsh-*` 的包名会随 dsh 升级改名，插件也会加删键。载体：[机检] 改完跑 `node tools/check-preset.mjs` ⇒ **exit 0**（ERROR 必须为 0），且报告里委派行清单非空、旋钮生效值行与插件的出厂默认值一致。
 
