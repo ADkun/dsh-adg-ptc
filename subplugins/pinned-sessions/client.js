@@ -115,6 +115,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * `running` 与原生同一条回落链：状态表里没写（`undefined`）就看会话摘要自己的 `running`
+     * —— 原生的树节点是 `running: status?.running ?? s.running`。少了这一跳，宿主还没推到状态表
+     * 的那一刻，一个真在跑的会话在关注里会既没有转环、也可能根本不进来。
+     * 子代理在跑（原生那一档 `runningSubagentCount > 0`）**故意不算**：本插件的「有状态」只认
+     * 会话自己的三种（等答复 / 在跑 / 未读完成），子代理的进度在它自己的会话里看（见 design.md）。
+     */
+    function effectiveStatus(status, summary) {
+      const base = status || {};
+      const running = base.running === undefined
+        ? (summary !== undefined && summary !== null && summary.running === true)
+        : base.running === true;
+      return {
+        running,
+        pendingInteraction: base.pendingInteraction,
+        completionUnread: base.completionUnread === true,
+      };
+    }
+
+    /**
      * 待处理的三种 kind（与原生 tree.ts 的 sessionStatuses 同一张白名单）→ 各自的读屏文案。
      * 不在这张表里的 kind 一律不算待处理：`SessionPendingInteractionBase.kind` 是开放字符串
      * （将来的新交互类型由 declaration merging 贡献），凭空认领会让一行排到最上面却既画不出
@@ -180,7 +199,7 @@ window.__ModuleLoader__.load({
       for (const id of Object.keys(list.byId)) {
         const summary = usable(id);
         if (summary === null) continue;
-        const rank = statusRank(statusFor(statuses, id));
+        const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary));
         if (rank === null) continue;
         seen.add(id);
         active.push({ rank, row: rowOf(id, summary, false) });
@@ -201,7 +220,9 @@ window.__ModuleLoader__.load({
     const STYLE = `
 .adg-ps-group{margin-bottom:4px}
 .adg-ps-head,.adg-ps-row{display:flex;align-items:center;box-sizing:border-box;height:32px;gap:var(--dsh-sidebar-label-gap,6px);border-radius:var(--dsw-radius-md,12px);border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;padding:0 var(--dsh-sidebar-inline-padding,8px);padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));color:var(--dsw-alias-label-primary);cursor:pointer;-webkit-user-select:none;user-select:none}
-.adg-ps-head:hover,.adg-ps-row:hover,.adg-ps-row[aria-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover)}
+/* 悬停底色与原生一样门控在 hover:hover 里：触屏没有真 hover，不门控就会「点一下粘住一行」。 */
+@media (hover:hover){.adg-ps-head:hover,.adg-ps-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}
+.adg-ps-row[aria-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover)}
 .adg-ps-head:focus-visible,.adg-ps-row:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .adg-ps-slot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;color:var(--dsw-alias-label-tertiary)}
 .adg-ps-chevron{display:none;color:var(--dsw-alias-label-caption)}
@@ -213,6 +234,7 @@ window.__ModuleLoader__.load({
 /* 行右半：与原生 .rowResting 同形的一条固定带（带内 gap 6），悬停时整条让位给那颗图钉。 */
 .adg-ps-resting{flex:none;display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-label-tertiary)}
 .adg-ps-badge,.adg-ps-time{flex:none;font-size:10px;line-height:16px}
+.adg-ps-time{margin-inline-end:-1px}
 /* 置顶行那颗静止常显的钉：16×20 的框，颜色走 caption（与原生 .pinIndicator 同值）。 */
 .adg-ps-pinned{display:inline-flex;flex:none;width:16px;height:20px;align-items:center;justify-content:center;color:var(--dsw-alias-label-caption)}
 /* 那颗图钉（置顶 / 取消置顶两个方向）：与原生会话行的 hover 按钮同一套尺寸（24×24 的点击框、-4 的负边距
@@ -281,6 +303,11 @@ window.__ModuleLoader__.load({
         styleOwners -= 1;
         if (styleOwners > 0) return;
         styleOwners = 0;
+        // 还有别的模块副本活着时，它那份计数是 1、看不到这里归零 —— 所以再按 DOM 判一次：
+        // 树上还留着任何我们自己的节点（组头 / 行 / 浮窗）就说明样式仍有人在用，不许删。
+        const stillMine = doc.querySelector('[data-adg-follow-group]') !== null
+          || doc.querySelector('[data-adg-follow-tip]') !== null;
+        if (stillMine) return;
         style.remove();
       };
     }
@@ -300,12 +327,35 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 写失败时在那一行上留 1.2 秒的错误色（图钉与标签染 error 色）：dsh 没有对插件开放的
+     * toast 服务（原生那条 toast 在 navigation 内部），把失败压在 console 里等于没回应。
+     * 只改颜色、不加 live region —— 往行里塞提示会挤动那条 264px 的布局。
+     * 定义在**工厂作用域**：`mount` 里建行要用、`apply` 的写失败回调也要用（原先写在 mount 里，
+     * apply 那份是跨作用域的 —— 那条 catch 一跑就 ReferenceError，失败态等于没有）。
+     */
+    function markFailed(hostElement) {
+      if (!hostElement || hostElement.isConnected !== true) return;
+      const view = hostElement.ownerDocument && hostElement.ownerDocument.defaultView;
+      const later = view && typeof view.setTimeout === 'function'
+        ? (fn, ms) => view.setTimeout(fn, ms)
+        : (fn, ms) => setTimeout(fn, ms);
+      hostElement.setAttribute('data-adg-pin-failed', '');
+      later(() => { if (hostElement.isConnected) hostElement.removeAttribute('data-adg-pin-failed'); }, 1200);
+    }
+
+    /**
      * 把「关注」目录挂进侧边栏的会话树。纯呈现：数据由 read() 现取现算（已本地化的
      * 文本），这里只管建节点、摆放、折叠、点击与自愈。返回 { refresh, dispose }，
      * 因此可以脱离 cordis 在真机上用假数据驱动（testing-guide 的探针就是这么用的）。
      */
+    let mountSeq = 0;
+
     function mount(options) {
       const doc = options.doc;
+      // 每个实例一个记号：卸载时只收**自己**插的那一份，不许把别的实例（HMR / 探针 / 重挂）
+      // 的组一起摘掉 —— 那会让幸存者当场消失到下一次 refresh。
+      mountSeq += 1;
+      const owner = String(mountSeq);
       const win = doc.defaultView;
       const read = options.read;
       const openSession = options.openSession;
@@ -397,7 +447,7 @@ window.__ModuleLoader__.load({
         const element = ensureTip();
         const workspace = rowElement.getAttribute('data-adg-workspace') || '';
         const path = rowElement.getAttribute('data-adg-path') || '';
-        element.children[0].textContent = rowElement.getAttribute('data-adg-session') || '';
+        element.children[0].textContent = rowElement.getAttribute('data-adg-title') || '';
         element.children[1].textContent = workspace;
         element.children[1].hidden = workspace === '';
         element.children[2].textContent = path;
@@ -482,15 +532,6 @@ window.__ModuleLoader__.load({
         return svg;
       }
 
-      /**
-       * 写失败时在那一行上留 1.2 秒的错误色 + 一个 aria-live 的提示：dsh 没有对插件开放的
-       * toast 服务（原生那条 toast 在 navigation 内部），把失败压在 console 里等于没回应。
-       */
-      function markFailed(hostElement) {
-        if (!hostElement || !hostElement.isConnected) return;
-        hostElement.setAttribute('data-adg-pin-failed', '');
-        win.setTimeout(() => { if (hostElement.isConnected) hostElement.removeAttribute('data-adg-pin-failed'); }, 1200);
-      }
 
       function buildRow(row) {
         const element = doc.createElement('div');
@@ -501,7 +542,7 @@ window.__ModuleLoader__.load({
         element.setAttribute('data-adg-follow-row', '');
         element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
         // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
-        element.setAttribute('data-adg-session', row.title);
+        element.setAttribute('data-adg-title', row.title);
         if (row.workspace) element.setAttribute('data-adg-workspace', row.workspace);
         if (row.path) element.setAttribute('data-adg-path', row.path);
         // 读屏器念的名字把行上看得见的（标题 / 状态或时间）和只有悬停才看得见的
@@ -597,9 +638,11 @@ window.__ModuleLoader__.load({
       }
 
       function buildSection() {
+        // 「这个组是谁的」用属性记在自己身上：卸载时按它回收，不碰别人的。
         const box = doc.createElement('div');
         box.className = 'adg-ps-group';
         box.setAttribute('data-adg-follow-group', '');
+        box.setAttribute('data-adg-follow-owner', owner);
 
         head = doc.createElement('div');
         head.className = 'adg-ps-head';
@@ -703,7 +746,7 @@ window.__ModuleLoader__.load({
         const next = read();
         const anchor = anchorHeader();
         const tree = anchor === null ? null : anchor.closest('[role="tree"]');
-        // 没有原生工作区分组（rail 收起 / 搜索态 / 扁平模式）或没有置顶会话时，整组不出现。
+        // 没有原生工作区分组（rail 收起 / 搜索态 / 扁平模式）或一个成员都没有时，整组不出现。
         if (tree === null || next.rows.length === 0) {
           drop();
           return;
@@ -746,7 +789,7 @@ window.__ModuleLoader__.load({
           tip.remove();
           tip = null;
         }
-        for (const leftover of doc.querySelectorAll('[data-adg-follow-group]')) leftover.remove();
+        for (const leftover of doc.querySelectorAll('[data-adg-follow-owner="' + owner + '"]')) leftover.remove();
         removeStyles();
       }
 
@@ -934,7 +977,7 @@ window.__ModuleLoader__.load({
           rows: members.map(row => {
             const action = row.pinned ? ACTION_UNPIN : ACTION_PIN;
             trackPin(row.id, action);
-            const status = statusFor(statuses, row.id);
+            const status = effectiveStatus(statusFor(statuses, row.id), list.byId[row.id]);
             const indicator = statusOf(status, t);
             return {
               id: row.id,
@@ -959,8 +1002,8 @@ window.__ModuleLoader__.load({
         doc: document,
         read,
         openSession: id => { uiWorkspace.openSession(id); },
-        // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时只记一条 warn：
-        // 行还在那儿，用户看得见它没生效（原生那边会弹自己的 toast）。
+        // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时：记一条 warn +
+        // 在那一行上留 1.2 秒错误色（原生那边会弹自己的 toast，插件没有那个服务）。
         pin: (id, action, hostElement) => {
           const call = action === ACTION_UNPIN ? uiWorkspace.unpinSession(id) : uiWorkspace.pinSession(id);
           Promise.resolve(call).catch(reason => {
@@ -1000,6 +1043,7 @@ window.__ModuleLoader__.load({
     exports.followMembers = followMembers;
     exports.statusRank = statusRank;
     exports.statusOf = statusOf;
+    exports.effectiveStatus = effectiveStatus;
     exports.relativeTime = relativeTime;
     return module.exports;
   },

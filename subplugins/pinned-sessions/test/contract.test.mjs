@@ -255,3 +255,14 @@ test('折叠在存储不可用时仍然有效（内存兜底），组头到第�
   assert.ok(clientSource.includes('collapsedMemory = collapsed;'), '写失败也先改内存值，点组头不许当场没反应');
   assert.ok(clientSource.includes('.adg-ps-rows{margin-top:2px}'), '原生 .groupSection > * + * 管的那 2px 由我们补');
 });
+
+test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间与原生同值 -1px、组带自己的实例记号', () => {
+  // 触屏没有真 hover：不门控的话点一下就会把那一行「粘」成 hover 底色（原生在 @media (hover:hover) 里）。
+  assert.match(clientSource, /@media \(hover:hover\)\{\.adg-ps-head:hover,\.adg-ps-row:hover\{/);
+  assert.match(clientSource, /\.adg-ps-row\[aria-selected="true"\]\{background-color/);
+  // 原生 .time 有 margin-inline-end:-1px；少了它右侧时间比原生靠右 1px。
+  assert.match(clientSource, /\.adg-ps-time\{margin-inline-end:-1px\}/);
+  // 卸载只收自己那一份：组上带实例记号，别的实例（HMR / 探针）还在用就不许连带摘掉。
+  assert.match(clientSource, /data-adg-follow-owner/);
+  assert.match(clientSource, /querySelectorAll\('\[data-adg-follow-owner="' \+ owner \+ '"\]'\)/);
+});

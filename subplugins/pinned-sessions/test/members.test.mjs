@@ -175,6 +175,17 @@ test('关注成员：拿不到状态表（没有 uiSession 服务）时只剩置
   assert.deepEqual(client.followMembers(list, snapshot, new Map()).map(row => row.id), ['a']);
 });
 
+test('effectiveStatus：状态表没写 running 时回落到会话摘要自己的 running', () => {
+  // 原生 tree.ts 是 `running: status?.running ?? s.running`；少了这一跳，宿主还没推状态表的那一刻，
+  // 一个真在跑的会话在关注里既没有转环、也可能根本不进来。
+  assert.equal(client.effectiveStatus(undefined, { running: true }).running, true);
+  assert.equal(client.effectiveStatus({ running: undefined }, { running: true }).running, true);
+  assert.equal(client.effectiveStatus({ running: false }, { running: true }).running, false);
+  assert.equal(client.effectiveStatus(undefined, { running: false }).running, false);
+  assert.equal(client.effectiveStatus(undefined, undefined).running, false);
+  assert.equal(client.effectiveStatus({ completionUnread: true }, undefined).completionUnread, true);
+  assert.equal(client.effectiveStatus({ completionUnread: undefined }, undefined).completionUnread, false);
+});
 test('statusRank：待处理 0 / 运行中 1 / 未读完成 2 / idle 与空值 null', () => {
   assert.equal(client.statusRank(undefined), null);
   assert.equal(client.statusRank({ running: false, completionUnread: false }), null);

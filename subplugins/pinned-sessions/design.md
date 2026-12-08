@@ -30,7 +30,7 @@ last_reviewed: 2026-12-08
 | `[role="tree"]` | 插入点：把整组插成这棵树的**第一个子节点** |
 | 主题变量（`--dsh-sidebar-*` / `--dsw-*`） | 尺寸、间距、颜色，跟主题一起变 |
 
-类名（`YDXeBa_sessionRow` 之类）是构建期哈希，**一个都不碰**；dsh 自己的 `key` 语义也不碰 —— 我们的头部用 `workspace:adg-following` 这个**不存在的 uuid 形状**，不会与真工作区撞名。
+类名（`YDXeBa_sessionRow` 之类）是构建期哈希，**一个都不碰**；dsh 自己的 `key` 语义也不碰 —— 我们的头部用 `workspace:adg-following` 这个**保留的假 id**（`<前缀>:adg-following`），不会与真工作区撞名。
 
 ## 数据来源（全部现成，不新造一份）
 
@@ -84,7 +84,7 @@ div.adg-ps-group[data-adg-follow-group]
       └─ button.adg-ps-pin[data-action] → <svg data-icon> 14×14（悬停 / 键盘聚焦才出现；没有权限时这颗按钮根本不建；字形随方向：pin-outline / pin-fill）
 ```
 
-行上还挂三份给浮窗用的事实（`data-adg-session` / `data-adg-workspace` / `data-adg-path`），以及一句合成给读屏器的 `aria-label`（「标题 · 工作区 · 状态或时间」）。这三份事实挂在行上而不是浮窗里，是因为行会被整批重建 —— 重建之后不必再喂浮窗一次。
+行上还挂三份给浮窗用的事实（`data-adg-title` / `data-adg-workspace` / `data-adg-path`），以及一句合成给读屏器的 `aria-label`（「标题 · 工作区 · 状态或时间」）。这三份事实挂在行上而不是浮窗里，是因为行会被整批重建 —— 重建之后不必再喂浮窗一次。
 
 - 图标取 dsh 自己的 sprite（`<use href="#dsw-icon-...">`）：folder 位用**眼睛**（「关注」就是「盯着」），hover 时换成三角箭头并旋转 90° —— 与原生分组头的行为、尺寸（16 / 14）完全一致。
 - 头部与行的**行键写在自己的 `data-adg-key` 上**（值仍照原生的形状：`workspace:` / `session:`），所以无障碍树读起来与原生行同形（`treeitem 「关注」 [expanded]`、`treeitem 「标题 4分钟」`）。**故意不叫 `data-row-key`**：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被克隆一份当「离场覆盖层」淡出 —— 我们的组永远不在那个集合里，用同名属性就会被它整块复制；`session:<id>` 还会与原生行同键相撞。
@@ -196,7 +196,7 @@ div.adg-ps-group[data-adg-follow-group]
 - `MutationObserver(document.body, {childList, subtree})` + `requestAnimationFrame` 节流：切 rail、切分组/扁平模式、打开面板导致整棵树重挂载时，下一次刷新把它插回去。探针已证明插进去的节点能跨 React 重渲染存活，但**整树替换**会带走它，所以自愈不能省。
 - 每次刷新读一遍状态并算一份 `JSON.stringify` 签名，签名不变**不动 DOM**（重渲染的抖动与焦点丢失都由此避免）。签名里含「那一格文案」，所以时间格子按分钟自己走；另有一个 60 秒定时器兜住「整页静止」的情况。
 - 签名是**整行**的（含行首那颗指示器的状态）：跑完 / 被提问那一刻行首换样，签名跟着变，所以状态切换一定重画，不会因为「标题和时间都没变」而漏掉。
-- 那条 `<style>` 带引用计数：页面里可能同时活着两个实例（HMR / 插件重挂 / 探针），谁先卸载都不许把共享样式带走 —— 否则幸存者会瞬间变成无样式方块，浮窗还会丢掉 `position:fixed`，变成 `body` 末尾一根常驻、可点的 div。
+- 那条 `<style>` 带引用计数，**卸载也只收自己那一份**：每个 `mount` 实例在组上写 `data-adg-follow-owner`，`dispose` 只清带自己记号的节点；删样式前再按 DOM 判一次（树上还有组或浮窗就说明别的模块副本还在用）。页面里可能同时活着两个实例（HMR / 插件重挂 / 探针），**多收**和**少收**都是缺陷：少收留下孤儿节点，多收会让幸存者瞬间变成无样式方块、浮窗还会丢掉 `position:fixed` 变成 `body` 末尾一根常驻、可点的 div。
 - 重建行时记住聚焦行的行键（`data-adg-key`）再恢复焦点（在按钮上的还回那颗按钮），防止 Tab 到某行时被一次刷新踢回文档开头。
 - **代价**：观察范围是 `body` 子树、刷新是整份重算（一次性读全部会话摘要，不按行做增量），因为「整棵树被换掉」这件事只会在祖先上体现出来 —— 收窄到会话树容器就会漏掉那次重挂载。流式输出时 DOM 变化很密，rAF 节流保证了每帧最多一次；若将来实测代价明显，先收的是「只读签名相关字段」而不是观察范围。**未观测**：这条开销没量过；量法：一个会话持续输出时录 10 秒 Performance，看 `refresh` 占比。
 

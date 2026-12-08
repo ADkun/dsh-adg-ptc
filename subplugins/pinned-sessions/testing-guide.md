@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 34 个用例
+cd subplugins/pinned-sessions && node --test test                        # 41 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -170,10 +170,22 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 组头到第一行 | `.adg-ps-rows` 的 `margin-top = 2px` |
 | 卸载 | `dispose` 后 组 0 / 浮窗 0 / `style[data-plugin]` 0 |
 
-**仍未观测**：失败态（`data-adg-pin-failed` 染红 1.2 秒）没有真机触发过；量法：把 `uiWorkspace.unpinSession` 临时换成 `() => Promise.reject(new Error('x'))` 点一次图钉，看那一行是否红一下再复原。
+**仍未观测**：失败态在**真宿主**上被拒时的表现（执行层用例已用假 `pinSession` 返回 reject 证过「行上会出现 `data-adg-pin-failed`」；没证的是真 `workspace/unpinSession` 在受限 peer 上返回什么、要等多久）；量法：两个窗口一个 owner 一个受限 peer，在受限那边点图钉，看那一行是否红一下再复原。
+## 用例总表：执行层（`test/runtime.test.mjs`，真跑 `apply()`）
+
+这一组存在的理由很具体：契约用例全是对源码做文本匹配，抓不到「函数定义在 `mount` 里、却在 `apply` 里调用」这类**跨作用域**缺陷 —— 写失败路径就死在过一次（`markFailed` 曾在 `mount` 体内，`apply` 的 `catch` 一跑就 `ReferenceError`，失败态等于没有，而当时 34 个文本用例全绿）。做法：`node:vm` 把 `client.js` 放进独立上下文，配一套约 200 行的极简 DOM 替身（元素树、属性、`querySelector(All)` 的几种选择器、`isConnected`、`elementFromPoint`、`localStorage`、假定时器），再用假 ctx 调 `apply`。
+
+| 用例 | 判据 |
+|---|---|
+| 组与行建出来 | `role=tree` 的首个子节点就是我们的组；两行的 `data-adg-key` 是 `session:p` / `session:b`；行上**没有** `data-row-key` |
+| 写失败有回应 | 假 `pinSession` 返回 rejected → 点那颗图钉后，行上出现 `data-adg-pin-failed`；同时 `unpinSession` 一次都没被调用（方向没串） |
+| 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 自己那条 `style` 0；两个实例共用一条 `<style>` 时，先卸载的那个不许把样式带走（幸存者的组与样式都还在），都走了才删 |
+| 空组不出现 | 没有置顶也没有有状态的会话 → 树上什么都不插 |
+
+**这一段证明的是「代码能跑通、跨作用域没错」**：它仍用假服务与假 DOM，不证明真机布局与真宿主响应。
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（34 个用例）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（41 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 输出结束未读）；两者都没有时整组不出现。

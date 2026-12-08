@@ -1,0 +1,385 @@
+// 执行层用例：把 client.js 放进 node:vm 里真跑一遍 apply()，配一套极简 DOM 替身。
+// 之所以要有这一层：契约用例只是对源码做文本 grep，抓不到「函数定义在 mount 里、却在 apply 里调用」
+// 这类跨作用域缺陷 —— 那正是 9d1e01e 之前那条写失败路径的死因（运行时 ReferenceError）。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const SOURCE = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+
+// ── 选择器：只支持本插件真正用到的那几种（tag[attr="v"]、[attr]、[attr^="v"]、.class、后代） ──
+function parseSimple(text) {
+  const out = { tag: null, attrs: [], classes: [] };
+  let rest = text.trim();
+  const tag = /^[a-z][a-z0-9-]*/i.exec(rest);
+  if (tag) { out.tag = tag[0].toLowerCase(); rest = rest.slice(tag[0].length); }
+  for (;;) {
+    let m = /^\[([a-z0-9-]+)(?:([\^=])=?"?([^\]"]*)"?)?\]/i.exec(rest);
+    if (m) {
+      out.attrs.push({ name: m[1], op: m[2] || null, value: m[3] === undefined ? null : m[3] });
+      rest = rest.slice(m[0].length);
+      continue;
+    }
+    m = /^\.([A-Za-z0-9_-]+)/.exec(rest);
+    if (m) { out.classes.push(m[1]); rest = rest.slice(m[0].length); continue; }
+    break;
+  }
+  return out;
+}
+
+function matchesSimple(el, simple) {
+  if (simple.tag !== null && el.tagName !== simple.tag) return false;
+  for (const attr of simple.attrs) {
+    const value = el.getAttribute(attr.name);
+    if (value === null) return false;
+    if (attr.op === '^' && !String(value).startsWith(attr.value)) return false;
+    if (attr.op === '=' && String(value) !== attr.value) return false;
+  }
+  for (const cls of simple.classes) {
+    if (!String(el.className).split(/\s+/).includes(cls)) return false;
+  }
+  return true;
+}
+
+function matchesSelector(el, selector) {
+  const parts = selector.trim().split(/\s+(?![^\[]*\])/);
+  if (!matchesSimple(el, parseSimple(parts[parts.length - 1]))) return false;
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    const simple = parseSimple(parts[i]);
+    let node = el.parentNode;
+    let found = false;
+    while (node && node.nodeType === 1) {
+      if (matchesSimple(node, simple)) { found = true; break; }
+      node = node.parentNode;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+function walk(root, visit) {
+  for (const child of root.childNodes) {
+    if (child.nodeType === 1) { visit(child); walk(child, visit); }
+  }
+}
+
+class Element {
+  constructor(tagName, ownerDocument) {
+    this.nodeType = 1;
+    this.tagName = String(tagName).toLowerCase();
+    this.ownerDocument = ownerDocument;
+    this.attributes = new Map();
+    this.childNodes = [];
+    this.parentNode = null;
+    this.className = '';
+    this.style = {};
+    this.listeners = new Map();
+    this.textContent = '';
+    this.hidden = false;
+    this.focused = false;
+  }
+  get children() { return this.childNodes.filter(node => node.nodeType === 1); }
+  get firstElementChild() { return this.children[0] || null; }
+  get isConnected() { let node = this; while (node.parentNode) node = node.parentNode; return node === this.ownerDocument; }
+  setAttribute(name, value) { this.attributes.set(String(name), String(value)); }
+  getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
+  removeAttribute(name) { this.attributes.delete(name); }
+  hasAttribute(name) { return this.attributes.has(name); }
+  appendChild(node) {
+    if (node.nodeType === 11) { for (const child of [...node.childNodes]) this.appendChild(child); return node; }
+    if (node.parentNode) node.parentNode.removeChild(node);
+    node.parentNode = this;
+    this.childNodes.push(node);
+    return node;
+  }
+  append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? this.ownerDocument.createTextNode(node) : node); }
+  insertBefore(node, ref) {
+    if (ref === null || ref === undefined) return this.appendChild(node);
+    if (node.parentNode) node.parentNode.removeChild(node);
+    const at = this.childNodes.indexOf(ref);
+    node.parentNode = this;
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, node);
+    return node;
+  }
+  removeChild(node) {
+    const at = this.childNodes.indexOf(node);
+    if (at >= 0) this.childNodes.splice(at, 1);
+    node.parentNode = null;
+    return node;
+  }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  replaceChildren(...nodes) {
+    for (const child of [...this.childNodes]) this.removeChild(child);
+    for (const node of nodes) this.appendChild(node);
+  }
+  contains(node) { let cur = node; while (cur) { if (cur === this) return true; cur = cur.parentNode; } return false; }
+  closest(selector) { let node = this; while (node && node.nodeType === 1) { if (matchesSelector(node, selector)) return node; node = node.parentNode; } return null; }
+  matches(selector) { return matchesSelector(this, selector); }
+  querySelectorAll(selector) {
+    const found = [];
+    walk(this, element => { if (matchesSelector(element, selector)) found.push(element); });
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 200, bottom: 32, width: 200, height: 32 }; }
+  focus() { this.ownerDocument.activeElement = this; this.focused = true; }
+  addEventListener(type, handler) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(handler);
+  }
+  removeEventListener(type, handler) {
+    const list = this.listeners.get(type) || [];
+    const at = list.indexOf(handler);
+    if (at >= 0) list.splice(at, 1);
+  }
+  dispatch(type, event) {
+    const payload = { target: this, currentTarget: this, preventDefault() {}, stopPropagation() {}, ...event };
+    for (const handler of this.listeners.get(type) || []) handler(payload);
+    return payload;
+  }
+  click() { return this.dispatch('click', {}); }
+}
+
+function createDom() {
+  const document = {
+    nodeType: 9,
+    activeElement: null,
+    listeners: new Map(),
+    createElement(tag) { return new Element(tag, document); },
+    createElementNS(_ns, tag) { return new Element(tag, document); },
+    createTextNode(text) { const node = new Element('#text', document); node.nodeType = 3; node.textContent = text; return node; },
+    createDocumentFragment() { const node = new Element('#fragment', document); node.nodeType = 11; return node; },
+    querySelectorAll(selector) { return document.documentElement.querySelectorAll(selector); },
+    querySelector(selector) { return document.documentElement.querySelector(selector); },
+    elementFromPoint() { return null; },
+    addEventListener(type, handler) {
+      if (!document.listeners.has(type)) document.listeners.set(type, []);
+      document.listeners.get(type).push(handler);
+    },
+    removeEventListener(type, handler) {
+      const list = document.listeners.get(type) || [];
+      const at = list.indexOf(handler);
+      if (at >= 0) list.splice(at, 1);
+    },
+  };
+  document.documentElement = document.createElement('html');
+  document.head = document.createElement('head');
+  document.body = document.createElement('body');
+  document.documentElement.appendChild(document.head);
+  document.documentElement.appendChild(document.body);
+  // documentElement 自己也得挂到 document 上，否则 isConnected 一路走到 html 就到头了（恒 false）。
+  document.documentElement.parentNode = document;
+
+  const timers = new Map();
+  let timerId = 0;
+  const window = {
+    document,
+    innerWidth: 1280,
+    innerHeight: 800,
+    listeners: new Map(),
+    localStorage: {
+      store: new Map(),
+      getItem(key) { return this.store.has(key) ? this.store.get(key) : null; },
+      setItem(key, value) { this.store.set(key, String(value)); },
+      removeItem(key) { this.store.delete(key); },
+    },
+    setTimeout(handler) { timerId += 1; timers.set(timerId, handler); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
+    setInterval() { timerId += 1; return timerId; },
+    clearInterval(id) { timers.delete(id); },
+    requestAnimationFrame(handler) { timerId += 1; timers.set(timerId, handler); return timerId; },
+    addEventListener(type, handler) {
+      if (!window.listeners.has(type)) window.listeners.set(type, []);
+      window.listeners.get(type).push(handler);
+    },
+    removeEventListener(type, handler) {
+      const list = window.listeners.get(type) || [];
+      const at = list.indexOf(handler);
+      if (at >= 0) list.splice(at, 1);
+    },
+  };
+  document.defaultView = window;
+  return { document, window, timers, flush: () => { for (const handler of [...timers.values()]) handler(0); } };
+}
+
+function loadClient(document, window) {
+  const context = vm.createContext({ window, document, console, setTimeout: window.setTimeout, Date, Map, Set, JSON, Promise, String, Object, Array, Math, Number });
+  let spec = null;
+  window.__ModuleLoader__ = { load(received) { spec = received; } };
+  vm.runInContext(SOURCE, context, { filename: 'client.js' });
+  assert.ok(spec, '__ModuleLoader__.load 没被调用');
+  const module = { exports: {} };
+  spec.factory(() => { throw new Error('本插件不 require 任何模块'); });
+  return { spec, exports: spec.factory === undefined ? null : (() => { const m = { exports: {} }; return m.exports; })() };
+}
+
+// 上面那行只是占位：真正的导出要从 factory 的返回值里取。
+function loadExports(document, window) {
+  const context = vm.createContext({ window, document, console, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout, Date, Map, Set, JSON, Promise, String, Object, Array, Math, Number, console });
+  let spec = null;
+  window.__ModuleLoader__ = { load(received) { spec = received; } };
+  vm.runInContext(SOURCE, context, { filename: 'client.js' });
+  assert.ok(spec && typeof spec.factory === 'function', '__ModuleLoader__.load 没被调用');
+  return spec.factory(() => { throw new Error('本插件不 require 任何模块'); });
+}
+
+function seedSessionTree(document) {
+  const area = document.createElement('div');
+  area.setAttribute('data-sidebar-list-area', '');
+  document.body.appendChild(area);
+  const tree = document.createElement('div');
+  tree.setAttribute('role', 'tree');
+  area.appendChild(tree);
+  const native = document.createElement('div');
+  native.setAttribute('data-row-key', 'workspace:w1');
+  tree.appendChild(native);
+  return { area, tree, native };
+}
+
+function observable(value) {
+  return {
+    value,
+    getSnapshot() { return value; },
+    subscribe() { return () => {}; },
+    push(next) { value = next; },
+  };
+}
+
+function makeContext({ snapshot, list, statuses, pinSession, unpinSession }) {
+  const effects = [];
+  const services = {
+    workspaces: { list: observable(snapshot) },
+    sessions: { list: observable(list) },
+    uiSession: {
+      sessionStatus: observable(statuses),
+      whenAccess(_id, _action, callback) { return callback() || (() => {}); },
+    },
+    layout: { panelInfo: observable({ activePanelId: null }) },
+    uiWorkspace: {
+      openSession() {},
+      pinSession,
+      unpinSession,
+    },
+  };
+  const ctx = {
+    get(name) { return services[name]; },
+    locale: {
+      bind() { return key => 'T:' + key; },
+      register() { return () => {}; },
+    },
+    effect(callback) {
+      const dispose = callback();
+      effects.push(typeof dispose === 'function' ? dispose : () => {});
+      return () => {};
+    },
+  };
+  return { ctx, disposeAll: () => { for (const dispose of effects.reverse()) dispose(); } };
+}
+
+const BASE_LIST = {
+  ids: ['p', 'b'],
+  byId: {
+    p: { id: 'p', title: 'pinned one', updatedAt: 2000, running: false },
+    b: { id: 'b', title: 'busy one', updatedAt: 1000, running: false },
+  },
+};
+const BASE_SNAPSHOT = { items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ['p', 'b'] }], pinnedSessionIds: ['p'], archivedSessionIds: [] };
+
+test('执行层：真跑 apply() —— 组与行都建出来，且行键是 data-adg-key', () => {
+  const { document, window } = createDom();
+  const { area, tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true, completionUnread: false, pendingInteraction: undefined }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+
+  client.apply(ctx);
+
+  const group = tree.querySelector('[data-adg-follow-group]');
+  assert.ok(group, '组没插进会话树');
+  assert.equal(tree.firstElementChild, group, '组不在会话树最上方');
+  const rows = group.querySelectorAll('[data-adg-follow-row]');
+  assert.deepEqual(rows.map(row => row.getAttribute('data-adg-key')), ['session:p', 'session:b']);
+  assert.equal(rows[0].getAttribute('data-row-key'), null, '行上不许写 data-row-key');
+  disposeAll();
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 0);
+});
+
+test('执行层：置顶被宿主拒绝 → 那一行出现失败态（不是静默 warn）', async () => {
+  const { document, window } = createDom();
+  seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true, completionUnread: false, pendingInteraction: undefined }]]);
+  const rejected = [];
+  const { ctx, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list: BASE_LIST,
+    statuses,
+    pinSession: () => Promise.reject(new Error('denied by host')),
+    unpinSession: () => { rejected.push('unpin'); return Promise.resolve(); },
+  });
+
+  client.apply(ctx);
+  const rowNode = document.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.ok(rowNode, '活动行没建出来');
+  const pin = rowNode.querySelector('.adg-ps-pin');
+  assert.ok(pin, '活动行没有图钉按钮');
+  pin.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  const row = document.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.equal(row.getAttribute('data-adg-pin-failed'), '', '失败态没画到行上');
+  assert.deepEqual(rejected, [], '置顶方向不该去调 unpinSession');
+  disposeAll();
+});
+
+test('执行层：dispose 之后组、浮窗与自己的 style 全部回收', () => {
+  const { document, window } = createDom();
+  const { area } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map();
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+
+  client.apply(ctx);
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1);
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 1);
+
+  disposeAll();
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 0, '组没回收');
+  assert.equal(document.querySelectorAll('[data-adg-follow-tip]').length, 0, '浮窗没回收');
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0, '最后一个实例卸载后样式要回收');
+});
+
+test('执行层：两个实例共用一个 style —— 先卸载的那个不许把样式带走', () => {
+  const { document, window } = createDom();
+  const { area } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const first = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses: new Map(), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  const second = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses: new Map(), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+
+  client.apply(first.ctx);
+  client.apply(second.ctx);
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '同一份源码只插一条 style');
+
+  first.disposeAll();
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '幸存者还在用，样式不许删');
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 1, '幸存者的组还在');
+  second.disposeAll();
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0, '都走了才回收');
+});
+
+test('执行层：组里一个成员都没有时整组不出现', () => {
+  const { document, window } = createDom();
+  const { area } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const { ctx, disposeAll } = makeContext({
+    snapshot: { items: [], pinnedSessionIds: [], archivedSessionIds: [] },
+    list: { ids: [], byId: {} },
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 0);
+  disposeAll();
+});
