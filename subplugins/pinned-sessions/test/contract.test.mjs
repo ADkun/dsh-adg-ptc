@@ -105,7 +105,7 @@ test('悬停浮窗：挂在 body 上、只往行的右边长、不抢指针事�
   assert.ok(clientSource.includes('if (tip !== null) {'), '卸载要摘掉浮窗节点');
 });
 test('浮窗的稳定性契约：滚动只重锚不收起、点行不弹卡、换语言即重画、样式按引用计数回收', () => {
-  assert.ok(clientSource.includes('realignTip'), '滚动 / 缩放时要按 data-row-key 把卡片重新锚定，而不是直接收起');
+  assert.ok(clientSource.includes('realignTip'), '滚动 / 缩放时要按自己的行键（data-adg-key）把卡片重新锚定，而不是直接收起');
   assert.equal(
     /addEventListener\('scroll',\s*hideTip/.test(clientSource),
     false,
@@ -123,6 +123,15 @@ test('浮窗的稳定性契约：滚动只重锚不收起、点行不弹卡、�
     clientSource.includes('styleOwners'),
     '两个实例同时活着时，先卸载的那个不许把共享 <style> 带走（引用计数）',
   );
+  assert.ok(clientSource.includes('styles.ensure()'), '样式被别的副本带走后，下一轮 refresh 要补回来');
+});
+
+test('浮窗文字只用悬停卡片那一族令牌（底色是深色的，正文标签族在浅色主题下读不出来）', () => {
+  // 底色两种主题都是 --dsw-alias-hovercard-bg（深色），而 --dsw-alias-label-primary 在浅色主题里
+  // 是近黑（对比度 1.4:1）。原生悬停卡片用的是 hovercard-label-* 那一族，这里必须跟它同源。
+  assert.match(clientSource, /\.adg-ps-tip\{[^}]*color:var\(--dsw-alias-hovercard-label-primary/, '标题用 hovercard-label-primary');
+  assert.match(clientSource, /\.adg-ps-tip-ws\{[^}]*var\(--dsw-alias-hovercard-label-secondary/, '工作区名用 hovercard-label-secondary');
+  assert.match(clientSource, /\.adg-ps-tip-path\{[^}]*var\(--dsw-alias-hovercard-label-tertiary/, '路径用 hovercard-label-tertiary');
 });
 
 test('行首状态指示：转环 / 圆点与原生同一套几何，颜色只走 state 令牌', () => {
@@ -265,4 +274,7 @@ test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间�
   // 卸载只收自己那一份：组上带实例记号，别的实例（HMR / 探针）还在用就不许连带摘掉。
   assert.match(clientSource, /data-adg-follow-owner/);
   assert.match(clientSource, /querySelectorAll\('\[data-adg-follow-owner="' \+ owner \+ '"\]'\)/);
+  // 记号必须是全局唯一的：两份模块副本各有自己的自增计数器，撞号就等于「先卸载的摘掉幸存者的组」。
+  assert.ok(clientSource.includes('randomUUID'), '实例记号要么用 randomUUID，要么用时间戳 + 随机串');
+  assert.equal(/mountSeq/.test(clientSource), false, '不许再用模块级自增计数器当实例记号');
 });

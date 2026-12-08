@@ -39,6 +39,8 @@ test('关注成员：已归档 / 占位 / 子代理 / 摘要缺失 / 重复 id �
       a: summary('a'),
       b: summary('b', { blank: true }),
       c: summary('c', { origin: 'subagent' }),
+      // d 有摘要、只是被归档：把它放进 byId，归档那条判据才会真的被执行（否则先被「摘要缺失」拦掉）
+      d: summary('d'),
     },
   };
   const snapshot = { pinnedSessionIds: ['a', 'b', 'c', 'missing', 'a', 'd'], archivedSessionIds: ['d'] };
@@ -157,9 +159,35 @@ test('关注成员：活跃行同样要过那一道筛（归档 / 占位 / 子�
     c: { running: true },
     gone: { running: true },
   });
-  assert.deepEqual(client.followMembers(list, { pinnedSessionIds: [], archivedSessionIds: ['gone'] }, statuses).map(row => row.id), ['a']);
+  // gone 有摘要、只是被归档 —— 归档那条判据必须自己拦住它，不能靠「摘要缺失」凑巧拦住。
+  const withSummary = { ids: ['a', 'b', 'c'], byId: { ...list.byId, gone: summary('gone') } };
+  assert.deepEqual(client.followMembers(withSummary, { pinnedSessionIds: [], archivedSessionIds: ['gone'] }, statuses).map(row => row.id), ['a']);
 });
 
+test('关注成员：归档一律不进关注 —— 置顶的归档会话也不进（唯一有意不照抄原生的一条）', () => {
+  // 原生按 archivedFilter 三档显示归档会话，而那个状态在侧边栏的组件内 store 里、插件读不到，
+  // 所以本插件一律剔除。这条语义只有专门放一个「有摘要的归档置顶会话」才测得到。
+  const list = { ids: ['p', 'q'], byId: { p: summary('p'), q: summary('q') } };
+  const snapshot = { pinnedSessionIds: ['p', 'q'], archivedSessionIds: ['q'] };
+  assert.deepEqual(client.followMembers(list, snapshot).map(row => row.id), ['p']);
+});
+
+test('关注成员：归档且正在跑的会话也不进活跃段', () => {
+  const list = { ids: ['a', 'b'], byId: { a: summary('a'), b: summary('b') } };
+  const statuses = statusMap({ a: { running: true }, b: { pendingInteraction: { kind: 'question' } } });
+  assert.deepEqual(
+    client.followMembers(list, { pinnedSessionIds: [], archivedSessionIds: ['a'] }, statuses).map(row => row.id),
+    ['b'],
+  );
+});
+
+test('关注成员：只存在于 byId、不在 ids 里的行不进活跃段（原生根本不画它们）', () => {
+  // SessionListState 的 byId 里还有「只作保留用」的行（注释：only `ids` expresses Host-list membership）。
+  // 从 byId 捞人会让关注里冒出一条在各自工作区分组里找不到对应行的会话。
+  const list = { ids: ['a'], byId: { a: summary('a'), ghost: summary('ghost') } };
+  const statuses = statusMap({ a: { running: true }, ghost: { pendingInteraction: { kind: 'approval' } } });
+  assert.deepEqual(client.followMembers(list, { pinnedSessionIds: [] }, statuses).map(row => row.id), ['a']);
+});
 test('关注成员：置顶且正在跑的会话只出现一次，算在置顶那一档', () => {
   const list = { ids: ['a', 'b'], byId: { a: summary('a'), b: summary('b') } };
   const statuses = statusMap({ a: { running: true }, b: { completionUnread: true } });

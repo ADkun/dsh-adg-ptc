@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 41 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 46 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -27,7 +27,8 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 置顶且在跑的只出现一次 | 算置顶那一档，不在活跃段重复 |
 | 无状态表 | 只剩置顶段，不凭空补状态 |
 | `statusRank` | 待处理 0 / 运行中 1 / 未读完成 2 / 其余 `null`（含 `undefined`、全 false、待处理压过未读） |
-| 剔除五种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现 |
+| 剔除五种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现；归档那一条专门用**有摘要的**归档会话钉（否则会先被「摘要缺失」拦掉，归档判据等于没测）：置顶的归档会话不进、归档且正在跑的也不进活跃段 |
+| 成员只看 `ids` | 只存在于 `byId`、不在 `ids` 里的行（原生不画它们）即使有状态也不进活跃段 |
 | 标题口径 | 只取**持久标题**并去首尾空白；缺失时留空串，由 `apply` 的 `read()` 换成 `t('session.untitled')`（未命名）—— 与原生 `sessionTitle` + `Rows.tsx` 的 `title \|\| t('session.untitled')` 一致。**不用 `displayTitle`**：它会退到目录名、再退到 uuid，都不是原生行显示的东西 |
 | 坏输入 | `undefined` / 缺字段 → 空数组，不抛错 |
 | 状态三态 | `statusOf` 的排序（待处理 > 运行中 > 已完成）、三种 `kind` 各自的 label、`running` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
@@ -56,6 +57,8 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 图钉：两个方向 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` / `:focus-visible` 时出现；让位的是整条 `.adg-ps-resting`（标签 / 时间 / 常显钉），带 `:has(.adg-ps-pin)` 守卫；触屏分支只藏 `.adg-ps-time` 与 `.adg-ps-pinned`、**保留** `.adg-ps-badge`；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`data-action` 由 `row.pinned ? ACTION_UNPIN : ACTION_PIN` 决定、字形随方向（`ACTION_UNPIN ? ICON_PIN_FILL : ICON_PIN_OUTLINE`）；两个方法各只出现一处并带 `Promise.resolve(call).catch(`，失败时 `markFailed(hostElement)` 打 `data-adg-pin-failed`；权限走 `face.whenAccess(sessionId, action, () =>` **按方向问**，源码里没有 `remoteAccess.source(` / `source('workspace'`；拿不到 `whenAccess` 时放开，报的不是 remoteAccess 就按拒绝 |
 | 关注：组名走自己的词表 | `LOCALE_NS` + `DICT`（八语言：zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo）注册在自己那个命名空间、且 `group: ownGroup()`；注册被重复求值时退到 `() => t('row.pinned')` 而不是整块挂掉；不再直接借 dsh 的 `t('row.pinned')` 当组名；`GROUP_ROW_KEY` 是 `workspace:adg-following`、折叠键是 `adg.following.collapsed`；`read()` 走 `followMembers(list, snapshot, statuses)` |
 | 悬停浮窗 | `.adg-ps-tip` 是 `position:fixed` + `pointer-events:none` + `z-index:100`；挂在 `document.body` 上；左边缘取 `rect.right + TIP_GAP`；放不下时 `Math.min(244, room)` 收窄；出场只 `opacity` 淡入 100ms；源码里**没有** `setAttribute('title'`；`dispose` 里摘掉浮窗 |
+| 浮窗文字令牌 | 标题 / 工作区名 / 路径分别用 `--dsw-alias-hovercard-label-primary` / `-secondary` / `-tertiary`（卡片底色两种主题都是深色，正文标签族在浅色主题下对比度只有 1.4:1） |
+| 样式与回收细目 | hover 底色门控在 `@media (hover:hover)` 里、`[aria-selected]` 留在外面；`.adg-ps-time` 带 `margin-inline-end:-1px`；实例记号走 `randomUUID`（源码里没有 `mountSeq`）；`refresh` 里调 `styles.ensure()` |
 
 ## 已在真机 DOM 上验证（2026-12-08，页面 `http://127.0.0.1:3080`，深色主题）
 
@@ -179,13 +182,14 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 |---|---|
 | 组与行建出来 | `role=tree` 的首个子节点就是我们的组；两行的 `data-adg-key` 是 `session:p` / `session:b`；行上**没有** `data-row-key` |
 | 写失败有回应 | 假 `pinSession` 返回 rejected → 点那颗图钉后，行上出现 `data-adg-pin-failed`；同时 `unpinSession` 一次都没被调用（方向没串） |
-| 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 自己那条 `style` 0；两个实例共用一条 `<style>` 时，先卸载的那个不许把样式带走（幸存者的组与样式都还在），都走了才删 |
+| 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 自己那条 `style` 0；**两份独立的模块副本**并存时（各有一份自增计数器与引用计数），先卸载的那个不许把幸存者的组与样式一起带走，都走了才删 |
+| 样式自愈 | 自己那条 `<style>` 被别的副本的卸载带走后，下一轮 `refresh` 把它补回来（不必等重新 mount） |
 | 空组不出现 | 没有置顶也没有有状态的会话 → 树上什么都不插 |
 
 **这一段证明的是「代码能跑通、跨作用域没错」**：它仍用假服务与假 DOM，不证明真机布局与真宿主响应。
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（41 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（46 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 输出结束未读）；两者都没有时整组不出现。
@@ -215,4 +219,5 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
 - **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。
 - **未观测**：切分组模式 / 扁平视图时，`AnimatedRows` 是否还会把我们的组当成「离场行」克隆一份淡出（行键已从 `data-row-key` 挪到 `data-adg-key`，理论上不会再进它的位置表）；量法：连续切几次分组与扁平视图，看有没有第二个「关注」组短暂出现又消失。
+- **未观测**：浅色主题下浮窗三层文字的实测对比度（代码现在用的是 `--dsw-alias-hovercard-label-*` 那一族，逐档取值由评审脚本算出 13.94 / 9.25 / 6.53；本机当前是深色主题，浅色下的实际观感没看过）；量法：设置里切浅色主题后悬停一行，取 `getComputedStyle` 的 `color` 与卡片背景色算 WCAG，并肉眼确认三行都读得出。
 - **未观测**：`MutationObserver` 挂在 `body` 子树 + 每帧全量读的开销（流式输出时 DOM 每秒变几十次）；量法：一个会话持续输出时录 10 秒 Performance，看 `refresh` 与回调的占用；若明显，先收到的优化是把观察范围收窄到会话树所在的容器。

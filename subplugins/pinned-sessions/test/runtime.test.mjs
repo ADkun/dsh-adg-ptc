@@ -203,18 +203,6 @@ function createDom() {
   return { document, window, timers, flush: () => { for (const handler of [...timers.values()]) handler(0); } };
 }
 
-function loadClient(document, window) {
-  const context = vm.createContext({ window, document, console, setTimeout: window.setTimeout, Date, Map, Set, JSON, Promise, String, Object, Array, Math, Number });
-  let spec = null;
-  window.__ModuleLoader__ = { load(received) { spec = received; } };
-  vm.runInContext(SOURCE, context, { filename: 'client.js' });
-  assert.ok(spec, '__ModuleLoader__.load 没被调用');
-  const module = { exports: {} };
-  spec.factory(() => { throw new Error('本插件不 require 任何模块'); });
-  return { spec, exports: spec.factory === undefined ? null : (() => { const m = { exports: {} }; return m.exports; })() };
-}
-
-// 上面那行只是占位：真正的导出要从 factory 的返回值里取。
 function loadExports(document, window) {
   const context = vm.createContext({ window, document, console, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout, Date, Map, Set, JSON, Promise, String, Object, Array, Math, Number, console });
   let spec = null;
@@ -238,11 +226,18 @@ function seedSessionTree(document) {
 }
 
 function observable(value) {
+  const listeners = new Set();
   return {
     value,
     getSnapshot() { return value; },
-    subscribe() { return () => {}; },
-    push(next) { value = next; },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    push(next) {
+      value = next;
+      for (const listener of [...listeners]) listener();
+    },
   };
 }
 
@@ -274,7 +269,11 @@ function makeContext({ snapshot, list, statuses, pinSession, unpinSession }) {
       return () => {};
     },
   };
-  return { ctx, disposeAll: () => { for (const dispose of effects.reverse()) dispose(); } };
+  return {
+    ctx,
+    services,
+    disposeAll: () => { for (const dispose of effects.reverse()) dispose(); },
+  };
 }
 
 const BASE_LIST = {
@@ -350,22 +349,56 @@ test('执行层：dispose 之后组、浮窗与自己的 style 全部回收', ()
   assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0, '最后一个实例卸载后样式要回收');
 });
 
-test('执行层：两个实例共用一个 style —— 先卸载的那个不许把样式带走', () => {
+test('执行层：两份模块副本并存时，先卸载的那份不许把幸存者的组与样式一起带走', () => {
+  // 关键在「两份独立的模块副本」：HMR / 重装 / 探针与已装实例并存时，两份各自有自己的
+  // 自增计数器与 styleOwners。只用一份源码 apply 两次测不到撞号（那份计数是共享的）。
   const { document, window } = createDom();
   const { area } = seedSessionTree(document);
-  const client = loadExports(document, window);
+  const copyA = loadExports(document, window);
+  const copyB = loadExports(document, window);
   const first = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses: new Map(), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
   const second = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses: new Map(), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
 
-  client.apply(first.ctx);
-  client.apply(second.ctx);
-  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '同一份源码只插一条 style');
+  copyA.apply(first.ctx);
+  copyB.apply(second.ctx);
+  const owners = area.querySelectorAll('[data-adg-follow-group]').map(node => node.getAttribute('data-adg-follow-owner'));
+  assert.equal(owners.length, 2, '两份副本各有一个组');
+  assert.equal(new Set(owners).size, 2, '实例记号必须互不相同，否则卸载会误伤');
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '共用一条 style');
 
   first.disposeAll();
-  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '幸存者还在用，样式不许删');
   assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 1, '幸存者的组还在');
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, '幸存者还在用，样式不许删');
+
   second.disposeAll();
-  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0, '都走了才回收');
+  assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 0, '都走了才回收');
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0);
+});
+
+test('执行层：自己那条 style 被别的副本带走后，下一轮 refresh 会补回来', () => {
+  const { document, window, flush } = createDom();
+  seedSessionTree(document);
+  const client = loadExports(document, window);
+  const { ctx, services, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list: BASE_LIST,
+    statuses: new Map([['b', { running: true, completionUnread: false, pendingInteraction: undefined }]]),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  const style = document.querySelector('style[data-plugin="adg-pinned-sessions"]');
+  assert.ok(style, '样式没插进来');
+
+  // 模拟另一份副本的卸载把共享的 <style> 带走（它的 DOM 判据那一刻没看见我们的组）
+  style.remove();
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0);
+
+  services.sessions.list.push({ ...BASE_LIST, ids: ['p', 'b'] });
+  flush();
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 1, 'refresh 要把自己的样式补回来');
+  disposeAll();
+  assert.equal(document.querySelectorAll('style[data-plugin="adg-pinned-sessions"]').length, 0);
 });
 
 test('执行层：组里一个成员都没有时整组不出现', () => {

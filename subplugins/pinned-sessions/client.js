@@ -194,9 +194,11 @@ window.__ModuleLoader__.load({
         out.push(rowOf(id, summary, true));
       }
 
-      // 活跃行：目录里的每个会话都要看一遍状态（跨工作区，客户端收到的状态是全量的）。
+      // 活跃行：目录成员（`list.ids`，即 dsh 侧边栏真正会画的那一批）逐个看状态 —— 客户端收到的
+      // 状态是全量的，所以跨工作区也能看见。**不遍历 byId**：那里还留着只作保留用的行（原生
+      // 不画它们），从那里捞人会让关注里多出在各自工作区分组里找不到对应行的成员。
       const active = [];
-      for (const id of Object.keys(list.byId)) {
+      for (const id of list.ids || Object.keys(list.byId)) {
         const summary = usable(id);
         if (summary === null) continue;
         const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary));
@@ -276,12 +278,12 @@ window.__ModuleLoader__.load({
 /* 悬停浮窗：与 dsh 自己的工作区悬停卡片同款 —— 244 宽（内容 212）、12/16 内边距、
    16 圆角、lv3 阴影、14/20 标题 + 12/16 副行、8 的行距。pointer-events:none 让它
    只是"看"，不抢任何指针事件；只往行的右边长，因此永远不压住侧边栏的会话标题。 */
-.adg-ps-tip{position:fixed;top:0;left:0;z-index:100;box-sizing:border-box;width:244px;max-width:244px;padding:12px 16px;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-hovercard-bg,var(--dsw-alias-bg-overlay));box-shadow:var(--dsw-shadow-lv3);color:var(--dsw-alias-label-primary);display:none;flex-direction:column;gap:8px;pointer-events:none;overflow-wrap:anywhere}
+.adg-ps-tip{position:fixed;top:0;left:0;z-index:100;box-sizing:border-box;width:244px;max-width:244px;padding:12px 16px;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-hovercard-bg,var(--dsw-alias-bg-overlay));box-shadow:var(--dsw-shadow-lv3);color:var(--dsw-alias-hovercard-label-primary,var(--dsw-alias-label-primary));display:none;flex-direction:column;gap:8px;pointer-events:none;overflow-wrap:anywhere}
 .adg-ps-tip[data-show="true"]{display:flex;animation:adg-ps-tip-in 100ms var(--ds-ease-in-out)}
 @keyframes adg-ps-tip-in{from{opacity:0}to{opacity:1}}
 .adg-ps-tip-title{font-size:14px;line-height:20px}
-.adg-ps-tip-ws{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
-.adg-ps-tip-path{font-size:12px;line-height:16px;color:var(--dsw-alias-label-caption)}
+.adg-ps-tip-ws{font-size:12px;line-height:16px;color:var(--dsw-alias-hovercard-label-secondary,var(--dsw-alias-label-secondary))}
+.adg-ps-tip-path{font-size:12px;line-height:16px;color:var(--dsw-alias-hovercard-label-tertiary,var(--dsw-alias-label-caption))}
 `;
 
     /**
@@ -299,7 +301,13 @@ window.__ModuleLoader__.load({
         (doc.head || doc.documentElement).appendChild(style);
       }
       styleOwners += 1;
-      return () => {
+      /** 自己那条 <style> 被别人的卸载带走时补回来（refresh 每轮都调，代价只是一次选择器）。 */
+      const ensure = () => {
+        const live = doc.querySelector('style[data-plugin="' + STYLE_TAG + '"]');
+        if (live !== null && live !== style && live.parentNode !== null) { style = live; return; }
+        if (style.parentNode === null) (doc.head || doc.documentElement).appendChild(style);
+      };
+      const remove = () => {
         styleOwners -= 1;
         if (styleOwners > 0) return;
         styleOwners = 0;
@@ -310,6 +318,7 @@ window.__ModuleLoader__.load({
         if (stillMine) return;
         style.remove();
       };
+      return { ensure, remove };
     }
 
     /** 一个 <svg data-icon="..."><use href="#..."></use></svg>；size 与原生一致（folder 16、箭头 14）。 */
@@ -348,20 +357,25 @@ window.__ModuleLoader__.load({
      * 文本），这里只管建节点、摆放、折叠、点击与自愈。返回 { refresh, dispose }，
      * 因此可以脱离 cordis 在真机上用假数据驱动（testing-guide 的探针就是这么用的）。
      */
-    let mountSeq = 0;
+    function ownerId(win) {
+      // 实例记号必须**全局**唯一：页面上同时活着两份模块副本时（HMR / 重装 / 探针），每份
+      // 各自的自增计数器都会从这个数开始，撞号就等于「先卸载的把幸存者的组一起摘掉」。
+      const api = (win && win.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
+      if (api && typeof api.randomUUID === 'function') return api.randomUUID();
+      return 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
 
     function mount(options) {
       const doc = options.doc;
       // 每个实例一个记号：卸载时只收**自己**插的那一份，不许把别的实例（HMR / 探针 / 重挂）
       // 的组一起摘掉 —— 那会让幸存者当场消失到下一次 refresh。
-      mountSeq += 1;
-      const owner = String(mountSeq);
+      const owner = ownerId(doc.defaultView);
       const win = doc.defaultView;
       const read = options.read;
       const openSession = options.openSession;
       const pin = options.pin || (() => {});
       const onToggle = options.onToggle || (() => {});
-      const removeStyles = addStyles(doc);
+      const styles = addStyles(doc);
       let section = null;
       let head = null;
       let rowsBox = null;
@@ -743,6 +757,7 @@ window.__ModuleLoader__.load({
 
       function refresh() {
         if (disposed) return;
+        styles.ensure();
         const next = read();
         const anchor = anchorHeader();
         const tree = anchor === null ? null : anchor.closest('[role="tree"]');
@@ -790,7 +805,7 @@ window.__ModuleLoader__.load({
           tip = null;
         }
         for (const leftover of doc.querySelectorAll('[data-adg-follow-owner="' + owner + '"]')) leftover.remove();
-        removeStyles();
+        styles.remove();
       }
 
       return { refresh, dispose };
