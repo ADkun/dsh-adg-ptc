@@ -258,7 +258,11 @@ window.__ModuleLoader__.load({
      * 与主题（深/浅/自定义色）同进同退。颜色只走变量，一个常量色都没有。
      */
     const STYLE = `
-.adg-ps-group{margin-bottom:4px}
+/* 整组套一圈淡色圆角边框：把「关注」与它下面的原生工作区分组用「公共区域」括起来 ——
+   两者都是一列会话，没有边界时容易糊成一组；边框取设计系统里淡而清晰的一档（border-l2，
+   与设置卡 .as_card 同源），且不加底色，只负责分组、不抢内容。内边距 4 让行不贴边、
+   外层 margin 4 与原生组距一致；16 圆角 = 行 12 圆角 + 4 内边距，内外同心。 */
+.adg-ps-group{margin-bottom:4px;box-sizing:border-box;padding:4px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg,16px)}
 .adg-ps-head,.adg-ps-row{display:flex;align-items:center;box-sizing:border-box;height:32px;gap:var(--dsh-sidebar-label-gap,6px);border-radius:var(--dsw-radius-md,12px);border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;padding:0 var(--dsh-sidebar-inline-padding,8px);padding-inline-start:calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));color:var(--dsw-alias-label-primary);cursor:pointer;-webkit-user-select:none;user-select:none}
 /* 悬停底色与原生一样门控在 hover:hover 里：触屏没有真 hover，不门控就会「点一下粘住一行」。 */
 @media (hover:hover){.adg-ps-head:hover,.adg-ps-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}

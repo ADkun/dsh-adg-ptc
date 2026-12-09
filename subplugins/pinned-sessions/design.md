@@ -89,6 +89,7 @@ div.adg-ps-group[data-adg-follow-group]
 
 行上还挂三份给浮窗用的事实（`data-adg-title` / `data-adg-workspace` / `data-adg-path`），以及一句合成给读屏器的 `aria-label`（「标题 · 工作区 · 状态或时间」）。这三份事实挂在行上而不是浮窗里，是因为行会被整批重建 —— 重建之后不必再喂浮窗一次。
 
+- **整组是一张淡色圆角卡片**：`.adg-ps-group` 自带 `1px solid var(--dsw-alias-border-l2)` 外框、`--dsw-radius-lg`（16px）圆角、`4px` 内边距（`box-sizing:border-box`）。为什么加这一圈：侧边栏里紧挨着的「关注」与下面的原生工作区分组都是**一列会话**，只靠间距（proximity）容易糊成一组；用外框把它们括成「公共区域」（common region）才一眼分得开。外框只取设计系统里**淡而清晰**的一档、不加底色，所以只见分组、不抢内容 —— 与设置卡的 `.as_card` 是同一档边框令牌。（几何取舍见「几何与主题」。）
 - 图标取 dsh 自己的 sprite（`<use href="#dsw-icon-...">`）：folder 位用**眼睛**（「关注」就是「盯着」），hover 时换成三角箭头并旋转 90° —— 与原生分组头的行为、尺寸（16 / 14）完全一致。
 - 头部与行的**行键写在自己的 `data-adg-key` 上**（值仍照原生的形状：`workspace:` / `session:`），所以无障碍树读起来与原生行同形（`treeitem 「关注」 [expanded]`、`treeitem 「标题 4分钟」`）。**故意不叫 `data-row-key`**：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被克隆一份当「离场覆盖层」淡出 —— 我们的组永远不在那个集合里，用同名属性就会被它整块复制；`session:<id>` 还会与原生行同键相撞。
 - 点击 / Enter / Space 都在本节点处理，并 `stopPropagation()`（见 AGENTS.md R6）；带 Ctrl / ⌘ / Alt / Shift 的组合键不算本行的动作（原生 `Rows` 同样跳过），照常冒泡。
@@ -181,13 +182,14 @@ div.adg-ps-group[data-adg-follow-group]
 | 左边缘 | 280（行右 272 + 8） | 280 |
 | 指针 | `pointer-events: none` | 卡片可点（点一下复制） |
 
-## 几何与主题（与原生行逐项相同，真机实测）
+## 几何与主题（行与原生逐项相同〔真机实测〕；整组外框为新加项，证据等级见行内注）
 
 | 项 | 值 | 来源 |
 |---|---|---|
 | 行高 | 32px | `height` |
 | 行内边距 | `0 8px`，`padding-inline-start: calc(--dsh-sidebar-row-padding - --dsh-sidebar-paint-inset)` = 9px | 与原生同形（原生另有 `border-inline: 3px solid transparent` + `background-clip: padding-box`，本插件照抄，差值必须保留，否则整体左移 3px） |
 | 圆角 | 12px（`--dsw-radius-md`） | 继承主题 |
+| 整组外框 | `1px solid var(--dsw-alias-border-l2)` / 圆角 `--dsw-radius-lg`（16px）/ 内边距 `4px` / `box-sizing:border-box` | 新加（**唯一不照抄原生的一处**）：把「关注」与下面的原生分组用公共区域分开；淡边框首选（与设置卡 `.as_card` 同档），不加底色。16 圆角 = 行 12 圆角 + 4 内边距，内外同心。**证据等级：离线复刻（真实 STYLE + 深/浅令牌）已验，真机未量**，见 testing-guide「未观测」 |
 | 字号 / 颜色 | 14px / `--dsw-alias-label-primary` | 继承侧边栏 |
 | 组内间距 | `gap: 6px`（`--dsh-sidebar-label-gap`） | 原生分组头同值 |
 | 组间距 | `margin-bottom: 4px` | 原生 `.groupSection + .groupSection{margin-top:4px}` 在本组之后不再命中，所以由本组自己补 |
@@ -195,7 +197,7 @@ div.adg-ps-group[data-adg-follow-group]
 | 时间 / 状态文案 | 10px / 16px / `--dsw-alias-label-tertiary` | 原生时间格同值 |
 | hover / 选中 | `--dsw-alias-interactive-bg-hover` | 原生 `.sessionRow.selected` 同色 |
 
-结果：组头的标题起始 `x = 42`，与原生分组标题、原生会话标题**三者同一条竖线**（实测都是 42）。
+结果：**行本身**照抄原生几何（无外框时三者标题同在 `x = 42`）。但**整组**因为多了 `1px` 外框 + `4px` 内边距，组内容盒左右各内缩 5px：左对齐的组头/标题**右移**约 5px（`x ≈ 47`），右对齐的时间/状态**左移**约 5px —— 相对下面原生分组就是整体内缩一圈。这是刻意取舍 —— 卡片必须有内边距、内容不贴边框（公共区域的通例）；加框后组内容的真实 `x` 以真机 `getBoundingClientRect` 复核为准，见 testing-guide「未观测」。
 
 ## 自愈与性能
 

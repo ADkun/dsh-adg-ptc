@@ -266,7 +266,7 @@ test('折叠在存储不可用时仍然有效（内存兜底），组头到第�
   assert.ok(clientSource.includes('.adg-ps-rows{margin-top:2px}'), '原生 .groupSection > * + * 管的那 2px 由我们补');
 });
 
-test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间与原生同值 -1px、组带自己的实例记号', () => {
+test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间与原生同值 -1px、组带自己的实例记号、关注组整体淡色圆角外框', () => {
   // 触屏没有真 hover：不门控的话点一下就会把那一行「粘」成 hover 底色（原生在 @media (hover:hover) 里）。
   assert.match(clientSource, /@media \(hover:hover\)\{\.adg-ps-head:hover,\.adg-ps-row:hover\{/);
   assert.match(clientSource, /\.adg-ps-row\[aria-selected="true"\]\{background-color/);
@@ -278,4 +278,8 @@ test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间�
   // 记号必须是全局唯一的：两份模块副本各有自己的自增计数器，撞号就等于「先卸载的摘掉幸存者的组」。
   assert.ok(clientSource.includes('randomUUID'), '实例记号要么用 randomUUID，要么用时间戳 + 随机串');
   assert.equal(/mountSeq/.test(clientSource), false, '不许再用模块级自增计数器当实例记号');
+  // 关注组是一张淡色圆角卡片：外框走 border-l2、圆角走 radius-lg、内边距 4 —— 缺一项就不是「整体括起来」的卡片。
+  assert.match(clientSource, /\.adg-ps-group\{[^}]*border:1px solid var\(--dsw-alias-border-l2\)/, '关注组套一圈淡色外框（border-l2，与设置卡同档）');
+  assert.match(clientSource, /\.adg-ps-group\{[^}]*border-radius:var\(--dsw-radius-lg/, '外框用大圆角，与行 12 圆角同心');
+  assert.match(clientSource, /\.adg-ps-group\{[^}]*padding:4px/, '外框留 4px 内边距，行不贴边');
 });
