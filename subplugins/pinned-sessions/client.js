@@ -115,22 +115,53 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * `running` 与原生同一条回落链：状态表里没写（`undefined`）就看会话摘要自己的 `running`
-     * —— 原生的树节点是 `running: status?.running ?? s.running`。少了这一跳，宿主还没推到状态表
-     * 的那一刻，一个真在跑的会话在关注里会既没有转环、也可能根本不进来。
-     * 子代理在跑（原生那一档 `runningSubagentCount > 0`）**故意不算**：本插件的「有状态」只认
-     * 会话自己的三种（等答复 / 在跑 / 未读完成），子代理的进度在它自己的会话里看（见 design.md）。
+     * 一个会话自己的运行状态。`running` 与原生同一条回落链：状态表里没写（`undefined`）就看会话
+     * 摘要自己的 `running` —— 原生的树节点是 `running: status?.running ?? s.running`。少了这一跳，
+     * 宿主还没推到状态表的那一刻，一个真在跑的会话在关注里会既没有转环、也可能根本不进来。
+     * `subagentCount` 是**直接子代理里还在跑的个数**（原生 `runningSubagentCount`，由
+     * `runningChildCount` 从 `sessions.list.projectionsBySession` 现算）。父会话自己停下来、子代理
+     * 还在跑时，状态仍是「进行中」（原生 `sessionStatuses` 把 `runningSubagentCount > 0` 也画成
+     * ongoing）—— 少了这一档，跑了很久的子代理会在「关注」里凭空消失。
      */
-    function effectiveStatus(status, summary) {
+    function effectiveStatus(status, summary, subagentCount) {
       const base = status || {};
       const running = base.running === undefined
         ? (summary !== undefined && summary !== null && summary.running === true)
         : base.running === true;
+      const subagents = typeof subagentCount === 'number' && Number.isFinite(subagentCount) && subagentCount > 0
+        ? Math.floor(subagentCount)
+        : 0;
       return {
         running,
+        subagentCount: subagents,
+        subagentRunning: subagents > 0,
         pendingInteraction: base.pendingInteraction,
         completionUnread: base.completionUnread === true,
       };
+    }
+
+    /**
+     * 一个会话有几个直接子代理正在跑 —— 与原生 `tree.ts` 的 `runningChildCount` 逐字同源：
+     * 取 `sessions.list.projectionsBySession[parentId].values.subagentCatalog`（父会话直接子代理的
+     * 目录），逐个看子会话的在跑状态 `statuses.get(child.id)?.running ?? byId[child.id]?.running`。
+     * 数据本来就是同一份客户端快照，所以子代理一起一停，`sessions.list` / `sessionStatus` 通知一到
+     * 就重算，不需要另建订阅。缺 `projectionsBySession`（旧宿主 / 假服务）时当作没有，返回 0。
+     */
+    function runningChildCount(list, parentId, statuses) {
+      const snapshot = list && list.projectionsBySession ? list.projectionsBySession[parentId] : undefined;
+      const catalog = snapshot && snapshot.values ? snapshot.values.subagentCatalog : undefined;
+      if (!catalog || typeof catalog.length !== 'number') return 0;
+      let count = 0;
+      for (const child of catalog) {
+        const childId = child === null || child === undefined ? undefined : child.id;
+        if (childId === undefined || childId === null) continue;
+        const status = statusFor(statuses, childId);
+        const fromStatus = status ? status.running : undefined;
+        const fromSummary = list && list.byId && list.byId[childId] ? list.byId[childId].running : undefined;
+        const running = fromStatus === undefined || fromStatus === null ? fromSummary : fromStatus;
+        if (running === true) count += 1;
+      }
+      return count;
     }
 
     /**
@@ -149,20 +180,24 @@ window.__ModuleLoader__.load({
       return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(PENDING, kind) ? kind : null;
     }
 
-    /** 状态档位：等待答复 0、运行中 1、未读完成 2、其余（idle）null —— 与原生同一套先后。 */
+    /**
+     * 状态档位：等待答复 0、运行中 1、子代理运行中 2、未读完成 3、其余（idle）null —— 与原生
+     * `Rows.tsx` 的 `sessionStatuses` 同一套先后（`pending > running > subagents > completed`）。
+     */
     function statusRank(status) {
       if (!status) return null;
       if (pendingKind(status) !== null) return 0;
       if (status.running) return 1;
-      if (status.completionUnread) return 2;
+      if (status.subagentRunning) return 2;
+      if (status.completionUnread) return 3;
       return null;
     }
 
     /**
      * 关注成员 = 置顶集合 ∪ 只因状态进来的会话。
      *   置顶的在前，顺序就是 pinnedSessionIds 的顺序（最近置顶在最上面）；
-     *   其余按 等待答复 > 运行中 > 未读完成，同一档最近更新在前 —— 与 dsh 自己画状态指示的
-     *   先后同源，也与原生 "pending > running > completed" 一致。
+     *   其余按 等待答复 > 运行中 > 子代理运行中 > 未读完成，同一档最近更新在前 —— 与 dsh 自己
+     *   画状态指示的先后同源，也与原生 "pending > running > subagents > completed" 一致。
      * 两种行都要过同一道筛：已归档（默认过滤下不可见）、占位(blank)、子代理起源都不算，
      * 摘要不在客户端目录里的也不算（那是别的 profile 或已删除的会话）。
      */
@@ -178,12 +213,14 @@ window.__ModuleLoader__.load({
         if (!summary || summary.blank || summary.origin === 'subagent') return null;
         return summary;
       };
-      const rowOf = (id, summary, pinned) => ({
+      const rowOf = (id, summary, pinned, subagentCount) => ({
         id,
         title: (summary.title || '').trim(),
         updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
         workspace: owners.get(id) || null,
         pinned,
+        // 直接子代理里在跑的个数：这里算一次，read() 直接复用，不必每行扫两遍子代理目录
+        subagentCount,
       });
 
       for (const raw of snapshot.pinnedSessionIds || []) {
@@ -191,7 +228,7 @@ window.__ModuleLoader__.load({
         const summary = usable(id);
         if (summary === null) continue;
         seen.add(id);
-        out.push(rowOf(id, summary, true));
+        out.push(rowOf(id, summary, true, runningChildCount(list, id, statuses)));
       }
 
       // 活跃行：目录成员（`list.ids`，即 dsh 侧边栏真正会画的那一批）逐个看状态 —— 客户端收到的
@@ -201,10 +238,11 @@ window.__ModuleLoader__.load({
       for (const id of list.ids || Object.keys(list.byId)) {
         const summary = usable(id);
         if (summary === null) continue;
-        const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary));
+        const subagentCount = runningChildCount(list, id, statuses);
+        const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary, subagentCount));
         if (rank === null) continue;
         seen.add(id);
-        active.push({ rank, row: rowOf(id, summary, false) });
+        active.push({ rank, row: rowOf(id, summary, false, subagentCount) });
       }
       active.sort((a, b) =>
         a.rank - b.rank
@@ -850,7 +888,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 行首那颗状态指示：与 dsh 原生会话行同一套排序（待处理 > 运行中 > 已完成），
+     * 行首那颗状态指示：与 dsh 原生会话行同一套排序（待处理 > 运行中 > 子代理运行中 > 已完成），
      * 其余状态（idle）什么都不画 —— 原生也是把 idle 画成空格。
      */
     function statusOf(status, t) {
@@ -858,6 +896,13 @@ window.__ModuleLoader__.load({
       const kind = pendingKind(status);
       if (kind !== null) return { state: 'warning', label: t(PENDING[kind]) };
       if (status.running) return { state: 'ongoing', label: t('status.running') };
+      if (status.subagentRunning) {
+        const one = status.subagentCount === 1;
+        return {
+          state: 'ongoing',
+          label: t(one ? 'status.subagentsRunning.one' : 'status.subagentsRunning.other', { n: status.subagentCount }),
+        };
+      }
       if (status.completionUnread) return { state: 'done', label: t('status.completed') };
       return null;
     }
@@ -992,7 +1037,7 @@ window.__ModuleLoader__.load({
           rows: members.map(row => {
             const action = row.pinned ? ACTION_UNPIN : ACTION_PIN;
             trackPin(row.id, action);
-            const status = effectiveStatus(statusFor(statuses, row.id), list.byId[row.id]);
+            const status = effectiveStatus(statusFor(statuses, row.id), list.byId[row.id], row.subagentCount);
             const indicator = statusOf(status, t);
             return {
               id: row.id,
@@ -1059,6 +1104,7 @@ window.__ModuleLoader__.load({
     exports.statusRank = statusRank;
     exports.statusOf = statusOf;
     exports.effectiveStatus = effectiveStatus;
+    exports.runningChildCount = runningChildCount;
     exports.relativeTime = relativeTime;
     return module.exports;
   },

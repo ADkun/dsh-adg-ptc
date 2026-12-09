@@ -2,7 +2,7 @@
 title: pinned-sessions 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-09
 ---
 
 # testing-guide.md — pinned-sessions（用例与未观测项）
@@ -10,7 +10,7 @@ last_reviewed: 2026-12-08
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 46 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 51 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -22,16 +22,17 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 |---|---|
 | 置顶段顺序 | 输出前一段 === `pinnedSessionIds` 顺序（最近置顶在最上面），重复 id 只留第一次 |
 | 活跃段 | 只因状态进来的会话排在**所有置顶行之后**；`idle` 的会话一个都不进来 |
-| 活跃段排序 | 等待答复 → 运行中 → 未读完成；同档按 `updatedAt` 倒序，再同按 id 升序 |
+| 活跃段排序 | 等待答复 → 运行中 → 子代理运行中 → 未读完成；同档按 `updatedAt` 倒序，再同按 id 升序 |
 | 活跃行也过筛 | 归档 / `blank` / `origin==='subagent'` / 摘要缺失的会话即使有状态也不出现 |
 | 置顶且在跑的只出现一次 | 算置顶那一档，不在活跃段重复 |
 | 无状态表 | 只剩置顶段，不凭空补状态 |
-| `statusRank` | 待处理 0 / 运行中 1 / 未读完成 2 / 其余 `null`（含 `undefined`、全 false、待处理压过未读） |
+| `statusRank` | 待处理 0 / 运行中 1 / 子代理运行中 2 / 未读完成 3 / 其余 `null`（含 `undefined`、全 false、待处理压过未读、子代理压过未读） |
+| 子代理运行 | `runningChildCount` 只数父会话直接子代理里在跑的（状态缺省回落 `byId.running`）；父会话停下、子代理还在跑的会话照样进活跃段，且排在 运行中 之后、未读完成 之前 |
 | 剔除五种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现；归档那一条专门用**有摘要的**归档会话钉（否则会先被「摘要缺失」拦掉，归档判据等于没测）：置顶的归档会话不进、归档且正在跑的也不进活跃段 |
 | 成员只看 `ids` | 只存在于 `byId`、不在 `ids` 里的行（原生不画它们）即使有状态也不进活跃段 |
 | 标题口径 | 只取**持久标题**并去首尾空白；缺失时留空串，由 `apply` 的 `read()` 换成 `t('session.untitled')`（未命名）—— 与原生 `sessionTitle` + `Rows.tsx` 的 `title \|\| t('session.untitled')` 一致。**不用 `displayTitle`**：它会退到目录名、再退到 uuid，都不是原生行显示的东西 |
 | 坏输入 | `undefined` / 缺字段 → 空数组，不抛错 |
-| 状态三态 | `statusOf` 的排序（待处理 > 运行中 > 已完成）、三种 `kind` 各自的 label、`running` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
+| 状态档位 | `statusOf` 的排序（待处理 > 运行中 > 子代理运行中 > 已完成）、三种 `kind` 各自的 label、子代理运行的 `status.subagentsRunning.one/other`（带 `{n}`）、`running` / `subagentRunning` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
 | 工作区归属 | 行的 `workspace` = 该会话所属工作区的 `{title, path}`；不在任何工作区的会话是 `null`；置顶段顺序仍只由 `pinnedSessionIds` 决定 |
 | 坏工作区条目 | `items` 为 `undefined` / 空 / 含 `null` / 缺 `sessionIds` / `sessionIds` 不是数组 → 一律当没有，`workspace=null`，不抛错 |
 | 双认领 | 同一个会话同时在两个工作区的 `sessionIds` 里 → 用第一个（与 dsh `owningGroupKey` 的「先找到就算」一致） |
@@ -42,7 +43,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 
 | 用例 | 判据 |
 |---|---|
-| 工厂 id 与导出面 | `id` / `export const name` 都是 `adg-pinned-sessions`；导出 `apply` / `mount` / `followMembers` / `statusRank` / `relativeTime`；`inject` 恰为那六个服务 |
+| 工厂 id 与导出面 | `id` / `export const name` 都是 `adg-pinned-sessions`；导出 `apply` / `mount` / `followMembers` / `runningChildCount` / `statusRank` / `relativeTime`；`inject` 恰为那六个服务 |
 | 宿主半边 | 只有 `export const name` 与空 `apply()`；没有 `registerTool` / `tools.register` / `inject = [` |
 | 三个名字一致 | `package.json.name` = patch 的 `id` = patch 的 `name` = 工厂 `id` |
 | 包形状 | `type: module`、`main: ./index.mjs`、`exports['./client']`、`dsh.bundle.patch`、`dsh.client = {platform:'web', immediately:true, inject:[]}`、`files` 里含前后两半 |
@@ -185,14 +186,15 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 自己那条 `style` 0；**两份独立的模块副本**并存时（各有一份自增计数器与引用计数），先卸载的那个不许把幸存者的组与样式一起带走，都走了才删 |
 | 样式自愈 | 自己那条 `<style>` 被别的副本的卸载带走后，下一轮 `refresh` 把它补回来（不必等重新 mount） |
 | 空组不出现 | 没有置顶也没有有状态的会话 → 树上什么都不插 |
+| 子代理在跑 | 父会话停下、`sessions.list.projectionsBySession` 里有一个 `running` 的子代理 → 关注里照样建出这一行，`aria-label` 含 `subagentsRunning`（转环）；子代理会话自己不做成行 |
 
 **这一段证明的是「代码能跑通、跨作用域没错」**：它仍用假服务与假 DOM，不证明真机布局与真宿主响应。
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（46 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（51 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
-4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 输出结束未读）；两者都没有时整组不出现。
+4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读）；两者都没有时整组不出现。
 5. 让一个没置顶的会话跑起来 / 给它一个答复 / 让它输出结束后别打开 —— 它应出现在「关注」的活跃段；点开它（或答复它）之后它的状态消失，那一行就自己离开。
 6. 点组头折叠 / 展开；点某一行应切到那个会话（并定位到它所属的工作区高亮）；刷新页面后折叠状态应保持。
 7. 鼠标停在一行上约 0.8 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
@@ -215,6 +217,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：会话被归档 / 被删除后是否从聚合里消失（`archivedSessionIds` 已用假数据验过，"删会话"那条路径没验过）；量法：归档一个置顶会话，再删一个置顶会话。
 - **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
 - **未观测**：真装配下状态的实时切换（`running` 转环 → 输出结束变绿点、等你答复变黄点）没在真实会话上跟过一轮；假数据只证了三种状态的画法与排序。量法：重启后让一个置顶会话跑起来再停下，盯聚合行首：跑着是转环、停下且没打开过是绿点、被提问时是黄点。
+- **未观测**：真装配下「父会话停下、子代理还在跑」是否照样把聚合行画成转环并留在活跃段（`runningChildCount` 的逻辑已用假 `projectionsBySession` 在单元 / 执行层验过；真宿主里 `sessions.list.projectionsBySession` 在子代理起停时是否按预期发出通知、以及子代理状态从哪条源（`uiSession.sessionStatus` 还是 `byId.running`）先到达，没在真会话上跟过一轮）。量法：重启后让一个活动会话派一个耗时较长的子代理，父会话这一轮结束、子代理仍在跑时盯聚合行首：应仍是转环、行不消失；子代理跑完后按父会话自身状态落定（打开过则离开，否则绿点）。
 - **未观测**：`prefers-reduced-motion` 下停转这一支只在样式表里，没在真实系统设置下看过。量法：Windows「设置 → 辅助功能 → 视觉效果 → 动画效果」关掉后刷新页面，看转环是否静止。
 - **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
 - **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。

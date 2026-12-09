@@ -213,13 +213,23 @@ test('effectiveStatus：状态表没写 running 时回落到会话摘要自己�
   assert.equal(client.effectiveStatus(undefined, undefined).running, false);
   assert.equal(client.effectiveStatus({ completionUnread: true }, undefined).completionUnread, true);
   assert.equal(client.effectiveStatus({ completionUnread: undefined }, undefined).completionUnread, false);
+  // 子代理档：count 归一成非负整数，> 0 即 subagentRunning（原生 runningSubagentCount 的布尔投影）
+  assert.equal(client.effectiveStatus(undefined, { running: false }, 2).subagentCount, 2);
+  assert.equal(client.effectiveStatus(undefined, { running: false }, 2).subagentRunning, true);
+  assert.equal(client.effectiveStatus(undefined, { running: false }, 0).subagentRunning, false);
+  assert.equal(client.effectiveStatus(undefined, { running: false }, undefined).subagentRunning, false);
+  assert.equal(client.effectiveStatus(undefined, { running: false }, -1).subagentRunning, false);
+  assert.equal(client.effectiveStatus(undefined, { running: false }, 2.9).subagentCount, 2);
 });
-test('statusRank：待处理 0 / 运行中 1 / 未读完成 2 / idle 与空值 null', () => {
+test('statusRank：待处理 0 / 运行中 1 / 子代理运行中 2 / 未读完成 3 / idle 与空值 null', () => {
   assert.equal(client.statusRank(undefined), null);
   assert.equal(client.statusRank({ running: false, completionUnread: false }), null);
   assert.equal(client.statusRank({ running: true }), 1);
-  assert.equal(client.statusRank({ completionUnread: true }), 2);
+  assert.equal(client.statusRank({ subagentRunning: true, subagentCount: 1 }), 2);
+  assert.equal(client.statusRank({ completionUnread: true }), 3);
   assert.equal(client.statusRank({ running: true, completionUnread: true }), 1, '还在跑时不算"完成"');
+  assert.equal(client.statusRank({ running: true, subagentRunning: true, subagentCount: 2 }), 1, '会话自己在跑压过子代理档');
+  assert.equal(client.statusRank({ subagentRunning: true, completionUnread: true, subagentCount: 1 }), 2, '子代理在跑压过未读完成（原生 ongoing 优先于 done）');
   assert.equal(client.statusRank({ running: true, pendingInteraction: { kind: 'question' } }), 0);
   for (const kind of ['approval', 'plan-review', 'question']) {
     assert.equal(client.statusRank({ pendingInteraction: { kind } }), 0);
@@ -238,7 +248,7 @@ test('statusRank：不在白名单里的 kind 不算待处理（将来的新交�
   );
   assert.equal(
     client.statusRank({ pendingInteraction: { kind: 'permission-escalation' }, completionUnread: true }),
-    2,
+    3,
   );
   assert.equal(client.statusRank({ pendingInteraction: {} }), null, 'kind 缺失也不算待处理');
   // 画面上同理：不认识的 kind 不画黄点、也不给紧凑标签。
@@ -268,7 +278,7 @@ test('relativeTime：时间戳在未来（时钟回拨）算「刚刚」，不�
   assert.deepEqual(client.relativeTime(0, now), { unit: 'now', n: 0 });
 });
 
-test('statusOf：待处理 > 运行中 > 已完成，idle 留空（与原生会话行同一套排序）', () => {
+test('statusOf：待处理 > 运行中 > 子代理运行中 > 已完成，idle 留空（与原生会话行同一套排序）', () => {
   const t = (key, params) => key + (params && params.n !== undefined ? ':' + params.n : '');
   assert.equal(client.statusOf(undefined, t), null);
   assert.equal(client.statusOf(null, t), null);
@@ -283,9 +293,33 @@ test('statusOf：待处理 > 运行中 > 已完成，idle 留空（与原生会�
     { state: 'done', label: 'status.completed' },
   );
   assert.deepEqual(
+    client.statusOf({ running: false, subagentRunning: true, subagentCount: 2 }, t),
+    { state: 'ongoing', label: 'status.subagentsRunning.other:2' },
+    '父会话停了、子代理还在跑 → 照样转环，label 带个数（原生 status.subagentsRunning.*）',
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, subagentRunning: true, subagentCount: 1 }, t),
+    { state: 'ongoing', label: 'status.subagentsRunning.one:1' },
+  );
+  assert.deepEqual(
+    client.statusOf({ running: true, subagentRunning: true, subagentCount: 2 }, t),
+    { state: 'ongoing', label: 'status.running' },
+    '会话自己在跑时读作「运行中」，不是子代理文案',
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, subagentRunning: true, subagentCount: 1, completionUnread: true }, t),
+    { state: 'ongoing', label: 'status.subagentsRunning.one:1' },
+    '子代理在跑压过已完成的绿点',
+  );
+  assert.deepEqual(
     client.statusOf({ running: true, pendingInteraction: { kind: 'approval' } }, t),
     { state: 'warning', label: 'status.waitingApproval' },
     '待处理压过运行中：等用户答复的时候，转环会让位给黄点',
+  );
+  assert.deepEqual(
+    client.statusOf({ running: false, subagentRunning: true, subagentCount: 1, pendingInteraction: { kind: 'question' } }, t),
+    { state: 'warning', label: 'status.waitingAnswer' },
+    '待处理压过子代理运行中',
   );
   assert.deepEqual(
     client.statusOf({ running: false, pendingInteraction: { kind: 'plan-review' } }, t),
@@ -300,4 +334,66 @@ test('statusOf：待处理 > 运行中 > 已完成，idle 留空（与原生会�
     { state: 'warning', label: 'status.waitingApproval' },
     '待处理压过已完成的绿点',
   );
+});
+
+test('runningChildCount：只有父会话直接子代理里「在跑」的才计数，状态缺省回落到摘要', () => {
+  const list = {
+    ids: ['parent'],
+    byId: {
+      parent: summary('parent'),
+      srun: summary('srun', { running: true }),
+      sidle: summary('sidle', { running: false }),
+    },
+    projectionsBySession: {
+      parent: { values: { subagentCatalog: [{ id: 'srun' }, { id: 'sidle' }, { id: 'ghost' }] } },
+    },
+  };
+  // srun 没状态表项 → 回落 byId.running=true，算一个；sidle=false；ghost 两处都没有。
+  assert.equal(client.runningChildCount(list, 'parent', new Map()), 1);
+  // 状态表说 srun=false → 覆盖 byId 的 true。
+  assert.equal(client.runningChildCount(list, 'parent', new Map([['srun', { running: false }]])), 0);
+  // 状态表说 sidle=true（srun 仍靠摘要回落 true）→ 两个都在跑。
+  assert.equal(client.runningChildCount(list, 'parent', new Map([['sidle', { running: true }]])), 2);
+  // 缺 projectionsBySession / 坏输入 → 0，不抛。
+  assert.equal(client.runningChildCount({ ids: [], byId: {} }, 'parent', new Map()), 0);
+  assert.equal(client.runningChildCount(undefined, 'parent', undefined), 0);
+  assert.equal(client.runningChildCount({ projectionsBySession: { parent: {} } }, 'parent', undefined), 0);
+});
+
+test('关注成员：父会话停下、子代理还在跑的会话照样进活跃段（原生 runningSubagentCount）', () => {
+  const list = {
+    ids: ['parent', 'idle', 'selfrun'],
+    byId: {
+      parent: summary('parent', { running: false }),
+      idle: summary('idle', { running: false }),
+      selfrun: summary('selfrun', { running: false }),
+      kid: summary('kid', { running: true, origin: 'subagent' }),
+    },
+    projectionsBySession: {
+      parent: { values: { subagentCatalog: [{ id: 'kid' }] } },
+      selfrun: { values: { subagentCatalog: [] } },
+    },
+  };
+  const rows = client.followMembers(list, { pinnedSessionIds: [], archivedSessionIds: [] }, new Map());
+  assert.deepEqual(
+    rows.map(row => row.id),
+    ['parent'],
+    '只有子代理在跑的 parent 进来；idle / selfrun 无状态不进；子代理会话 kid 自己不做成行',
+  );
+});
+
+test('关注成员：活跃段把子代理运行中排在 运行中 之后、未读完成 之前', () => {
+  const list = {
+    ids: ['c', 'k', 'r'],
+    byId: {
+      c: summary('c', { updatedAt: 100 }),
+      k: summary('k', { updatedAt: 100 }),
+      r: summary('r', { updatedAt: 100 }),
+      kid: summary('kid', { running: true, origin: 'subagent' }),
+    },
+    projectionsBySession: { k: { values: { subagentCatalog: [{ id: 'kid' }] } } },
+  };
+  const statuses = statusMap({ r: { running: true }, c: { completionUnread: true } });
+  const rows = client.followMembers(list, { pinnedSessionIds: [] }, statuses);
+  assert.deepEqual(rows.map(row => row.id), ['r', 'k', 'c'], '运行中(r) > 子代理运行中(k) > 未读完成(c)');
 });

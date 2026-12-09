@@ -2,14 +2,14 @@
 title: pinned-sessions 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-09
 ---
 
 # design.md — pinned-sessions（设计与不变量）
 
 ## 它是什么
 
-一句话：**侧边栏会话树最上方多一个「关注」目录**，里面是两批会话的并集 —— 所有工作区里被**置顶**的，加上虽然没置顶但**此刻有事**的（正在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样能折叠；行点一下就打开那个会话，点开之后状态消失，那一行也就自己离开（置顶的那批当然留着）。行悬停时右侧露出一颗与原生会话行同款的图钉：置顶行上是**取消置顶**，只因状态进来的行上是**置顶**（钉住就不再随状态消失）。**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图。
+一句话：**侧边栏会话树最上方多一个「关注」目录**，里面是两批会话的并集 —— 所有工作区里被**置顶**的，加上虽然没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样能折叠；行点一下就打开那个会话，点开之后状态消失，那一行也就自己离开（置顶的那批当然留着）。行悬停时右侧露出一颗与原生会话行同款的图钉：置顶行上是**取消置顶**，只因状态进来的行上是**置顶**（钉住就不再随状态消失）。**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图。
 
 显示名叫「关注」，技术标识沿用 `adg-pinned-sessions`（目录、包名、行 id、类前缀都没改）：改包名要动 `install.ps1` 的部署步、要在每个 profile 里先卸旧包再装新包，装漏一步就是两套插件同时往同一棵树里插组、互相把对方挤下去；而「关注」本来就是「已置顶」的超集，标识不改也说得通。
 
@@ -20,6 +20,8 @@ last_reviewed: 2026-12-08
 ## 为什么是 DOM 注入
 
 左侧边栏只有一个 `sidebar.workspaces`（**single**）槽，由 dsh 自己的 `WorkspaceBrowser` 独占，槽契约里**没有**「再插一个分组」的位置（`ui-sidebar` 的 `contract/slots.ts` 里就是这一个 seat，`SidebarRoot` 只 `renderSlot` 它一次）。要做「工作区最上方的目录」，只有一条路：往它渲染出来的会话树里插一个自建节点。
+
+**也复用不了 dsh 自己的会话行 / 侧边栏组件**：会话行只能被 `sidebar.session.row.*` 三个 list 席位**装饰**，分组与行组件本身不经任何导出或席位暴露给第三方去**渲染**，插件拿不到它的 fiber 去挂、也没法把「跨工作区的置顶」塞进它按工作区分组的渲染。所以本模块的边界是**复用数据、不复用组件**：置顶集合、状态表、子代理目录都直接读 dsh 同一批客户端快照（见下节），外观则照原生行自己画。想真正做到「不自己实现一套」，得由 dsh 在 `sidebar.workspaces` 之外再开一个可注入的槽 —— 那不在本插件能改的范围内。
 
 于是本插件的全部耦合只有四个公开契约：
 
@@ -40,6 +42,7 @@ last_reviewed: 2026-12-08
 | 谁被归档 | 同上 `archivedSessionIds` | **一律剔除**（与原生 `archivedFilter` 的三种取值无关 —— 理由见下面「成员规则」里那段） |
 | 会话标题 / 时间 / 是否占位 / 来源 | `ctx.get('sessions').list` 的 `byId[id]` | 只取持久标题 `title`（`trim`），缺失时由 `read()` 换成 `t('session.untitled')`；`blank`、`origin==='subagent'` 剔除。**不用 `displayTitle`**：它会退到目录名再退到 uuid，而原生行显示的是「未命名」 |
 | 谁此刻有事 / 是什么事 | `ctx.get('uiSession').sessionStatus`（`getSnapshot()` 是 `Map<sessionId, {running, pendingInteraction, completionUnread}>`） | 与原生行左侧那颗状态点**同源**。它是**全量**的：`ui-session` 对 `sessions.list` 里每个会话都维护 `running`（`reconcileStatus`），所以别的项目目录里在跑的会话这里也看得见 —— 这正是「关注」能成立的前提 |
+| 谁有子代理在跑（原生 `runningSubagentCount`） | `ctx.get('sessions').list` 的 `projectionsBySession[parentId].values.subagentCatalog`，逐个看子会话的 `running`（`statuses.get(child.id)?.running ?? byId[child.id]?.running`） | 与原生 `tree.ts` 的 `runningChildCount` **逐字同源**：父会话自己停下、子代理还在跑时，这一行照样算「进行中」（转环 + 进活跃段），不再凭空消失 |
 | 当前显示在主视图的会话 | `ctx.get('layout').panelInfo` 的 `activePanelId` + `retainedBy.mainView > 0` | `activePanelId === null` 时才有选中态（与原生一致：面板打开时侧边栏不点亮） |
 | 打开会话 | `ctx.get('uiWorkspace').openSession(id)` | 与原生行同一个入口 |
 | 置顶 / 取消置顶 | `ctx.get('uiWorkspace').pinSession(id)` / `unpinSession(id)`；权限 `ctx.get('uiSession').whenAccess(sessionId, action, …)`，`action` 是 `workspace/pinSession` 或 `workspace/unpinSession` | 与原生 `useSessionAccess` **同一个入口**；并**照原生的写法分方向问**（已置顶问 unpin、未置顶问 pin）。这两条动作挂在 **session** 资源上（`source('workspace', …)` 永远是 false） |
@@ -51,13 +54,13 @@ last_reviewed: 2026-12-08
 **两段，先后有序**：
 
 1. **置顶段**：按 `pinnedSessionIds` 的顺序（最近置顶在最上面），重复 id 只留第一次。**这一条与原生不同**：原生置顶段只是「从列表里挑出来，顺序仍随调用方的排序」（`tree.ts` 的 `sectionMembers` 分段后再由 `orderByRecency` 按 `updatedAt` 排），所以那边置顶行是按最近**更新**排的。这里按最近**置顶**排，理由是聚合视图回答的是「我最近关心了什么」—— pinnedSessionIds 的契约本身就是 most recently pinned first；代价是同一批会话在关注里与在工作区分组里的先后可能不同。
-2. **活跃段**：`sessions.list.ids`（dsh 侧边栏真正会画的那一批；`byId` 里还有只作保留用的行，从那里捞人会让关注里出现各自分组里找不到的行）里除置顶段已收的之外、状态不是 idle 的会话。排序 = 等待答复（0）> 运行中（1）> 未读完成（2）→ 同一档按 `updatedAt` 倒序 → 再同就按 id 升序（保证同一份输入永远同一份输出）。这个先后与原生 `Rows.tsx` 的 `sessionStatuses` 同口径（`pending > running > completed > idle`），所以同一批会话在关注里和在各自工作区分组里的相对先后不会互相打脸。
+2. **活跃段**：`sessions.list.ids`（dsh 侧边栏真正会画的那一批；`byId` 里还有只作保留用的行，从那里捞人会让关注里出现各自分组里找不到的行）里除置顶段已收的之外、状态不是 idle 的会话（在跑 / 子代理在跑 / 待处理 / 未读完成都算非 idle）。排序 = 等待答复（0）> 运行中（1）> 子代理运行中（2）> 未读完成（3）→ 同一档按 `updatedAt` 倒序 → 再同就按 id 升序（保证同一份输入永远同一份输出）。这个先后与原生 `Rows.tsx` 的 `sessionStatuses` 同口径（`pending > running > subagents > completed > idle`），所以同一批会话在关注里和在各自工作区分组里的相对先后不会互相打脸。
 
 **两段共用的剔除**：已归档、`blank`（占位会话）、`origin === 'subagent'`（子代理会话本来就不进侧边栏）、`sessions.list.byId` 里找不到的 id（别的 profile 或已删除）。这些不是新发明的规则，是 dsh 侧边栏自己的过滤口径；照抄它，关注里出现的行才与原生分组里出现的行**一一对应**。
 
 **一处有意不照抄：归档**。原生那三个可见性档位（`default` / `show` / `only`，`tree.ts` 的 `sessionVisible`）由侧边栏自己的组件内 store 管（`stores.ts` 的 `archivedFilter`，`WorkspaceBrowser` 的 `useStore`），**不在任何客户端服务上** —— 插件读不到它。于是这里做了取舍：归档会话一律不进关注。理由是「关注」回答的是「此刻该看什么」，归档的会话用户已经主动收起来了，让它重新冒到最上面反而是反效果；代价是用户把过滤切到「显示已归档」时，那一档会话只在各自的工作区分组里看得见。这条是**有意的不同**，不是漏读。
 
-**没有状态表时只有置顶段**：拿不到 `uiSession`（服务缺席）就只剩置顶 —— 宁可少显示，不猜。
+**没有状态表时的回落**：拿不到 `uiSession`（服务缺席）时，`running` 仍按原生同一条链回落到会话摘要自己的 `running`（`status?.running ?? s.running`），子代理也在跑则靠 `byId` 的 `running` 回落 —— 所以在跑的会话照样会进来；只有待处理 / 未读完成与子代理的「有状态表才拿得到」的那部分没有，且一律不凭空补。宁可少显示，不猜。
 
 **行的进出是状态驱动的副作用，不是本插件的写操作**：点开一个会话，它的 `completionUnread` 被清掉（`ui-session` 的 `isMain` 判据）、或者跑完了、或者你答复了，`sessionStatus` 一通知，活跃段就少一行。置顶行不受影响。
 
@@ -105,10 +108,11 @@ div.adg-ps-group[data-adg-follow-group]
 |---|---|---|---|
 | 待处理（`pendingInteraction.kind` 在白名单里） | 10px 的实心圆点 | `--dsw-alias-state-warn-primary`（黄） | `StateDot` 的 `warning` |
 | 运行中 | 14px 的转环（24 视框、两条 r=9.5 的弧、stroke 2：轨道 opacity .25 + 12/150 的弧） | `--dsw-alias-label-tertiary` | `StateDot` 的 `ongoing` |
+| 子代理在跑（`runningSubagentCount > 0`） | 14px 的转环（与「运行中」同一个，只是文案不同） | `--dsw-alias-label-tertiary` | `StateDot` 的 `ongoing`；读屏用 `status.subagentsRunning.one` / `.other`（`{n}` 个） |
 | 输出结束、还没打开过（`completionUnread`） | 10px 的实心圆点 | `--dsw-alias-state-success-primary`（绿） | `StateDot` 的 `done` |
 | 其余（idle） | 什么都不画，留空 | — | 原生也是 `state !== 'idle'` 才画 |
 
-排序是 `pendingInteraction` > `running` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。这张 kind→文案的**白名单就是判据**（与原生 `tree.ts` 的 `sessionStatuses` 同一张）：`kind` 本身是开放字符串，将来多出一种交互类型时，凭空认领会造出一行「排在最上面、却既没点也没标签」的行 —— 所以不认识的 kind 一律当没发生。
+排序是 `pendingInteraction` > `running` > `runningSubagentCount > 0` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）；父会话停下但子代理还在跑，仍是转环，不比「已完成」低一档。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。这张 kind→文案的**白名单就是判据**（与原生 `tree.ts` 的 `sessionStatuses` 同一张）：`kind` 本身是开放字符串，将来多出一种交互类型时，凭空认领会造出一行「排在最上面、却既没点也没标签」的行 —— 所以不认识的 kind 一律当没发生。
 
 **右侧那一格不用字重复状态**：待处理时写紧凑标签（`status.compact.*`，原生也这么写），其余写相对时间 —— 两者是**替代关系**，不是并排（与原生 `trailingLabel ?? timeLabel(...)` 一样）。实现上仍是两个节点（`.adg-ps-badge` / `.adg-ps-time`），因为触屏要**只藏时间、留下标签**（原生 `Rows.module.css` 的 `hover:none` 分支就只藏 `.timestamp`）；合成一段就做不到这件事。
 
@@ -197,7 +201,7 @@ div.adg-ps-group[data-adg-follow-group]
 
 - `MutationObserver(document.body, {childList, subtree})` + `requestAnimationFrame` 节流：切 rail、切分组/扁平模式、打开面板导致整棵树重挂载时，下一次刷新把它插回去。探针已证明插进去的节点能跨 React 重渲染存活，但**整树替换**会带走它，所以自愈不能省。
 - 每次刷新读一遍状态并算一份 `JSON.stringify` 签名，签名不变**不动 DOM**（重渲染的抖动与焦点丢失都由此避免）。签名里含「那一格文案」，所以时间格子按分钟自己走；另有一个 60 秒定时器兜住「整页静止」的情况。
-- 签名是**整行**的（含行首那颗指示器的状态）：跑完 / 被提问那一刻行首换样，签名跟着变，所以状态切换一定重画，不会因为「标题和时间都没变」而漏掉。
+- 签名是**整行**的（含行首那颗指示器的状态）：跑完 / 被提问 / 子代理起停那一刻行首换样，签名跟着变，所以状态切换一定重画，不会因为「标题和时间都没变」而漏掉。
 - 那条 `<style>` 带引用计数，**卸载也只收自己那一份**：每个 `mount` 实例在组上写 `data-adg-follow-owner`，`dispose` 只清带自己记号的节点；删样式前再按 DOM 判一次（树上还有组或浮窗就说明别的模块副本还在用）。页面里可能同时活着两个实例（HMR / 插件重挂 / 探针），**多收**和**少收**都是缺陷：少收留下孤儿节点，多收会让幸存者瞬间变成无样式方块、浮窗还会丢掉 `position:fixed` 变成 `body` 末尾一根常驻、可点的 div。
 - 两条配套：**实例记号必须全局唯一**（`randomUUID`，退化用时间戳 + 随机串）—— 两份**独立模块副本**各有自己的自增计数器，撞号就等于「先卸载的把幸存者的组一起摘掉」；而样式被别人的卸载带走后，**下一轮 `refresh` 会把它补回来**（`addStyles` 同时给出 `ensure`），不必等重新 mount。
 - 重建行时记住聚焦行的行键（`data-adg-key`）再恢复焦点（在按钮上的还回那颗按钮），防止 Tab 到某行时被一次刷新踢回文档开头。
@@ -217,9 +221,9 @@ div.adg-ps-group[data-adg-follow-group]
 - **I1** 只能是侧边栏会话树的**第一个子节点**；没有原生工作区分组时不出现（不是为了省事，而是那时用户看不到任何工作区目录，凭空多一个「关注」会失去参照）。
 - **I2** 写操作只有一对：`uiWorkspace.pinSession(id)` 与 `uiWorkspace.unpinSession(id)`（没有路由、没有 `fetch`、不落盘），且只在对应方向的权限允许时那颗按钮才存在；被拒时那一行必须出现可见的失败态（不许只剩一条 console）。
 - **I3** 卸载后 DOM 与样式零残留（`[data-adg-follow-group]`、`[data-adg-follow-tip]` 与自己的 `<style>` 都必须消失）。
-- **I4** 一个会话最多出现一行；出现即代表它**此刻**在 `pinnedSessionIds` 里，或它此刻的状态不是 idle。
+- **I4** 一个会话最多出现一行；出现即代表它**此刻**在 `pinnedSessionIds` 里，或它此刻的状态不是 idle（在跑 / 子代理在跑 / 待处理 / 未读完成任一）。
 - **I5** 浮窗的左边缘**永不小于**行的右边缘（不遮挡侧边栏任何一个会话标题），且卸载后节点与样式一起消失。
 - **I6** 图钉只在悬停 / 键盘聚焦时可见，点它**只**做置顶或取消置顶（不打开会话）；权限不允许时它不存在，而不是存在但点不动 —— 连带地，那一行悬停时右侧整条静止带（标签 / 时间 / 常显钉）都**不换**掉（`:has` 守卫）；触屏上只藏时间、保留待处理标签。
 - **I7** 重建不许把键盘用户甩到 `body`：焦点在哪一行就还回哪一行（在按钮上的还回按钮），那一行没了就落到原位置那一行，再不行回组头。
-- **I8** 组的内容只由「置顶集合 + 状态表 + 会话目录」三份数据决定，没有任何本地副本：状态一变、置顶一变，下一次通知就重画；插件自己不写、不缓存、不乐观更新。
+- **I8** 组的内容只由「置顶集合 + 状态表 + 会话目录（含 `projectionsBySession` 的子代理目录）」三份数据决定，没有任何本地副本：状态一变、置顶一变，下一次通知就重画；插件自己不写、不缓存、不乐观更新。
 - **I9** 自己的节点**不写 `data-row-key`**（行键在 `data-adg-key` 上）：dsh 的 `AnimatedRows` 用那个属性建 FLIP 位置表并克隆「不在本次集合里」的键，同键还会与原生行相撞。

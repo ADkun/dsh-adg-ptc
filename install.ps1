@@ -1714,7 +1714,7 @@ Write-Host "  tool-parallel -> $parallelNote（并行执行提示：给**每个*
 Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段：给每个 adg-ptc 的 agent 在自己的 scope 上注册三段同名（harness:identity / harness:source / app:web-surface）空文本 section，覆盖掉平台开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段；不注册工具）"
 Write-Host "  sandbox-notice -> $sandboxNote（去除 run_code 沙箱提示噪声：在全局层监听 tools/post-execute，把 run_code 结果末尾由 PTC 渲染层追加的 'File sandbox enforcement is partial on this host.' 一行剥掉；只剥末尾整行、其它不动；不注册工具）"
 Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在全局层监听 tools/execute，在 run_code 出队前把设置页里的 runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs；不注册工具）"
-Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但此刻在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（状态消失即离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
+Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但正在跑 / 子代理在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（状态消失即离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
 Write-Host "  scroll-memory -> $scrNote（会话阅读位置记忆：按每个会话记住最后的阅读位置（最上面那张锚点行 + 行内偏移 + 原始 scrollTop），存浏览器 localStorage；重开该会话时 dsh 先把视图拉到底，本插件随即起有限帧循环把 scrollTop 对回锚点，用户一动就收手；贴底不记忆；不注册工具、不落盘、不新增路由）"
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
 Write-Host ""

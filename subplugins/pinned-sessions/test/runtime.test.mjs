@@ -416,3 +416,61 @@ test('执行层：组里一个成员都没有时整组不出现', () => {
   assert.equal(area.querySelectorAll('[data-adg-follow-group]').length, 0);
   disposeAll();
 });
+
+test('执行层：父会话停下、子代理还在跑 → 关注里照样有这一行且画转环', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const list = {
+    ids: ['parent'],
+    byId: {
+      parent: { id: 'parent', title: 'waiting on subagent', updatedAt: 3000, running: false },
+      kid: { id: 'kid', title: 'sub', updatedAt: 2000, running: true, origin: 'subagent' },
+    },
+    projectionsBySession: { parent: { values: { subagentCatalog: [{ id: 'kid' }] } } },
+  };
+  const { ctx, disposeAll } = makeContext({
+    snapshot: { items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ['parent'] }], pinnedSessionIds: [], archivedSessionIds: [] },
+    list,
+    statuses: new Map(), // 子代理在跑只能靠 byId.running 回落，正好钉住 runningChildCount 那条回落链
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:parent"]');
+  assert.ok(row, '子代理还在跑的父会话没进关注（应像原生一样算「进行中」）');
+  assert.match(String(row.getAttribute('aria-label')), /subagentsRunning/, '行首状态应读成「子代理运行中」，而不是空');
+  disposeAll();
+});
+
+test('执行层：挂载后才起的子代理 → 关注行随之出现（sessions.list 推送这一跳）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const list = {
+    ids: ['parent'],
+    byId: { parent: { id: 'parent', title: 'later sub', updatedAt: 3000, running: false } },
+  };
+  const { ctx, services, disposeAll } = makeContext({
+    snapshot: { items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ['parent'] }], pinnedSessionIds: [], archivedSessionIds: [] },
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.equal(tree.querySelector('[data-adg-follow-row][data-adg-key="session:parent"]'), null, '还没子代理时不该有一行');
+  // 子代理中途开始跑：sessions.list 推一次（byId 补 kid.running，projectionsBySession 补 catalog）
+  services.sessions.list.push({
+    ids: ['parent'],
+    byId: {
+      parent: { id: 'parent', title: 'later sub', updatedAt: 3000, running: false },
+      kid: { id: 'kid', title: 'sub', updatedAt: 2000, running: true, origin: 'subagent' },
+    },
+    projectionsBySession: { parent: { values: { subagentCatalog: [{ id: 'kid' }] } } },
+  });
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:parent"]');
+  assert.ok(row, '子代理在跑后关注里应出现这一行');
+  assert.match(String(row.getAttribute('aria-label')), /subagentsRunning/, '应画成子代理运行中转环');
+  disposeAll();
+});

@@ -20,6 +20,7 @@ test('浏览器半边：工厂 id 与导出面', () => {
   assert.equal(typeof client.apply, 'function');
   assert.equal(typeof client.mount, 'function');
   assert.equal(typeof client.followMembers, 'function');
+  assert.equal(typeof client.runningChildCount, 'function');
   assert.equal(typeof client.statusRank, 'function');
   assert.equal(typeof client.relativeTime, 'function');
   assert.deepEqual(client.inject, ['workspaces', 'sessions', 'uiWorkspace', 'uiSession', 'layout', 'locale']);
