@@ -1,0 +1,47 @@
+{
+  "name": "adg-scroll-memory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adg 会话阅读位置记忆：把每个会话最后的滚动位置（锚点行 + 行内偏移）记在浏览器本地，再次打开该会话时自动回到上次读到的地方（会话打开后 dsh 默认拉到底，本插件在有限帧内对回锚点，用户一动即交还控制权）",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "design.md",
+    "testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "scroll",
+    "reading-position",
+    "scroll-memory"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

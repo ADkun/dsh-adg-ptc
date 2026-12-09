@@ -821,6 +821,57 @@ if ($SkipPackages) {
     $pinNote = "subplugins/pinned-sessions/ 插件 -> $pinDest（已是最新，无需拷贝）"
   }
 }
+# ── 2b-12. subplugins/scroll-memory/ 插件（会话阅读位置记忆）──────────────────────────
+# 与 2b / 2b-1..2b-11 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册任何工具：浏览器半边按每个会话记忆最后的阅读位置（最上面那张锚点行 + 行内偏移 +
+# 原始 scrollTop 三元组），写进浏览器 localStorage；重开该会话时 dsh 先把视图拉到底（它内存里
+# 没有跨重启的记忆），本插件随即起一个有限帧循环把 scrollTop 对回保存的位置，用户一动就收手。
+# 宿主半边是空的 —— 位置只活在浏览器本地，不需要路由、不落盘、不新增任何持久化。
+# 漏装的症状是每个会话重开都从底部开始（退回 dsh 默认行为），不报错。
+$scrSrc = Join-Path $here 'subplugins\scroll-memory'
+$scrDest = Join-Path $root 'plugins\adg-scroll-memory'
+$scrNote = ''
+$scrSkipped = $false
+# 4c-25 的断言要用它；在这里初始化，免得某个分支没赋值就被读。
+$scrInProfile = ''
+if ($SkipPackages) {
+  $scrNote = '跳过（-SkipPackages）'
+  $scrSkipped = $true
+} elseif (-not (Test-Path -LiteralPath (Join-Path $scrSrc 'package.json'))) {
+  $scrNote = "未找到 $scrSrc，跳过 subplugins/scroll-memory/ 插件部署"
+  $scrSkipped = $true
+} else {
+  # 本清单与 subplugins/scroll-memory/package.json 的 files 字段故意不同：多一个 package.json
+  # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包没有子目录，所以目标目录得自己建
+  # —— 其余 2b-* 块是靠建 lib\ 顺带建出父目录的，本包没有 lib\，漏了这一步就是首次安装直接报
+  # DirectoryNotFoundException。
+  New-Item -ItemType Directory -Force -Path $scrDest | Out-Null
+  $scrFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $scrCopied = 0
+  $scrMissing = @()
+  foreach ($rel in $scrFiles) {
+    $from = Join-Path $scrSrc $rel
+    if (-not (Test-Path -LiteralPath $from)) { $scrMissing += $rel; continue }
+    $to = Join-Path $scrDest $rel
+    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
+    if ($same) { continue }
+    Copy-Item -Force -LiteralPath $from -Destination $to
+    $scrCopied += 1
+  }
+  # 再按目标目录核一遍：Copy-Item 的失败是**非终止**错误，不核就会落到下面"已是最新"那一支里假装成功。
+  $scrAbsent = @($scrFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $scrDest $_)) })
+  if ($scrMissing.Count -gt 0) {
+    $scrNote = "subplugins/scroll-memory/ 部署不完整：源里缺 $($scrMissing -join ', ')"
+    $scrSkipped = $true
+  } elseif ($scrAbsent.Count -gt 0) {
+    $scrNote = "subplugins/scroll-memory/ 部署失败：$scrDest 下缺 $($scrAbsent.Count) 个文件（$($scrAbsent[0])…）"
+    $scrSkipped = $true
+  } elseif ($scrCopied -gt 0) {
+    $scrNote = "subplugins/scroll-memory/ 插件 -> $scrDest（本次更新 $scrCopied 个文件）"
+  } else {
+    $scrNote = "subplugins/scroll-memory/ 插件 -> $scrDest（已是最新，无需拷贝）"
+  }
+}
 
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
@@ -1547,6 +1598,54 @@ foreach ($name in $Profiles) {
       $installNotes += "$name : adg-pinned-sessions **没装进 node_modules**（dependencies=$pinDepLine / dsh.profile.bundles=$pinListedLine）—— 「关注」目录不出现"
     }
   }
+  # 4c-24. adg-scroll-memory 插件（会话阅读位置记忆）也装进这个 profile。
+  # 与 4c-8 / 4c-12 / 4c-14 / 4c-22 同形（file: 依赖 + reconcile）。漏装的后果：每个会话重开
+  # 都从底部开始（退回 dsh 默认行为），不报错 —— 所以同样要如实报告。装了之后还要
+  # **重启 dsh**（客户端半边随 web 包加载）。
+  if ($scrSkipped) {
+    $installNotes += "$name : adg-scroll-memory 未部署（$scrNote）—— 会话重开不会回到上次阅读位置"
+  } else {
+    $scrInProfile = Join-Path $profileDir "node_modules\adg-scroll-memory\package.json"
+    $scrNeedInstall = -not (Test-Path -LiteralPath $scrInProfile)
+    if (-not $scrNeedInstall) {
+      $installNotes += "$name : adg-scroll-memory 已经在 node_modules 里"
+    } elseif (-not $dshInvoke) {
+      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-scroll-memory 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$scrDest`""
+    } else {
+      Push-Location $profileDir
+      try {
+        $scrLog = Join-Path $profileDir 'pnpm-adg-scroll-memory.log'
+        cmd /c "$dshInvoke plugin --profile $name add `"file:$scrDest`" > `"$scrLog`" 2>&1"
+        $scrExit = $LASTEXITCODE
+      } finally { Pop-Location }
+      if (Test-Path -LiteralPath $scrInProfile) {
+        Remove-Item -LiteralPath $scrLog -Force -ErrorAction SilentlyContinue
+        $installNotes += "$name : 已装 adg-scroll-memory（dsh plugin add exit $scrExit）"
+      } else {
+        $installNotes += "$name : adg-scroll-memory 没装进 $profileDir（dsh plugin add exit $scrExit）—— 关掉 dsh 后重跑本脚本（日志 $scrLog）"
+        if (Test-Path -LiteralPath $scrLog) { Write-Host (Get-Content -LiteralPath $scrLog -Raw -Encoding UTF8) }
+      }
+    }
+  }
+
+  # 4c-25. 读回来断言 adg-scroll-memory 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 / 4c-13 / 4c-23 一样）。
+  if (-not $scrSkipped) {
+    $scrReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $scrDepLine = @($scrReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-scroll-memory' }).Count -gt 0
+    $scrListedLine = @($scrReread.dsh.profile.bundles) -contains 'adg-scroll-memory'
+    $scrPkgName = ''
+    if (Test-Path -LiteralPath $scrInProfile) {
+      $scrPkgName = (Get-Content -LiteralPath $scrInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
+    }
+    if ($scrPkgName -ne 'adg-scroll-memory') { $scrNeedInstall = $true }
+    if ($scrDepLine -and $scrListedLine -and ($scrPkgName -eq 'adg-scroll-memory')) {
+      $installNotes += "$name : adg-scroll-memory 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
+    } elseif ($scrPkgName -eq 'adg-scroll-memory') {
+      $installNotes += "$name : adg-scroll-memory 包在位，但 manifest 缺一格（dependencies=$scrDepLine / dsh.profile.bundles=$scrListedLine）—— 手工补上再重启"
+    } else {
+      $installNotes += "$name : adg-scroll-memory **没装进 node_modules**（dependencies=$scrDepLine / dsh.profile.bundles=$scrListedLine）—— 会话重开不会回到上次阅读位置"
+    }
+  }
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1579,7 +1678,8 @@ foreach ($spec in @(
     @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest },
     @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest },
     @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest },
-    @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest })) {
+    @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest },
+    @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest })) {
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
   $expected = @()
   foreach ($f in Get-ChildItem -LiteralPath $spec.Dest -Recurse -File) {
@@ -1615,6 +1715,7 @@ Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段�
 Write-Host "  sandbox-notice -> $sandboxNote（去除 run_code 沙箱提示噪声：在全局层监听 tools/post-execute，把 run_code 结果末尾由 PTC 渲染层追加的 'File sandbox enforcement is partial on this host.' 一行剥掉；只剥末尾整行、其它不动；不注册工具）"
 Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在全局层监听 tools/execute，在 run_code 出队前把设置页里的 runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs；不注册工具）"
 Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但此刻在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（状态消失即离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
+Write-Host "  scroll-memory -> $scrNote（会话阅读位置记忆：按每个会话记住最后的阅读位置（最上面那张锚点行 + 行内偏移 + 原始 scrollTop），存浏览器 localStorage；重开该会话时 dsh 先把视图拉到底，本插件随即起有限帧循环把 scrollTop 对回锚点，用户一动就收手；贴底不记忆；不注册工具、不落盘、不新增路由）"
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
 Write-Host ""
 Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
@@ -1631,6 +1732,7 @@ Write-Host "（adg-harness-identity 插件：同样要重启 dsh 才注册 —�
 Write-Host "（adg-sandbox-notice 插件：同样要重启 dsh 才注册 —— 它监听 tools/post-execute，重启 dsh + 新建对话后跑 run_code 才看得到结果末尾那句被剥掉；运行中的旧会话不补挂。）"
 Write-Host "（adg-tool-timeout-mgm 插件：同样要重启 dsh 才注册 —— 它监听 tools/execute，重启 dsh + 新建对话后，省略 timeoutMs 的 run_code 才按设置页里的秒数执行；运行中的旧会话不补挂。设置页改完即时生效，不需要再重启。）"
 Write-Host "（adg-pinned-sessions 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启之后侧边栏会话树的最上方才会出现「关注」目录。它只写置顶这一对（pinSession / unpinSession，权限与原生走同一个 whenAccess 入口），不删除、不落盘、不新增路由。）"
+Write-Host "（adg-scroll-memory 插件：同样要重启 dsh 才注册；浏览器那半随 web 客户端加载，重启之后每个会话重开都会回到上次阅读位置。位置只写浏览器 localStorage、只认公开 DOM 契约读写 scrollTop，不落盘、不新增路由、不注册工具。）"
 if ($packageFailed) {
   Write-Host ""
   Write-Host "注意：至少有一步 pnpm 没成功，$bundleName 可能还没装进 profile（上面的 profile 行里写明了）。" -ForegroundColor Yellow

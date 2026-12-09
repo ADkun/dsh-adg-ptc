@@ -1,0 +1,14 @@
+# adg-scroll-memory 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 同一个包有两个半边：
+#   - 宿主半边（index.mjs）：空的。不做路由、不落盘 —— 位置只存浏览器 localStorage。
+#   - 浏览器半边（client.js）：记住每个会话最后的阅读位置（锚点行 + 行内偏移 + scrollTop），
+#     下次打开这个会话时自动把视图对回去；会话刚打开时 dsh 会先拉到底，本插件在有限帧内把位置
+#     重新对回保存的锚点，用户一动就收手。数据全部来自公开 DOM 契约
+#     （[data-conversation-scroll] / [data-conversation-session] / [data-chat-anchor-key]）。
+#
+# 行 id 必须等于 index.mjs 的 export const name；name 是包名（无版本）。
+# 本插件不注册任何工具，也不写进 preset/agent.cordis.yml（全局层同名注册会拖垮整个 profile）。
+- insert:
+    - id: adg-scroll-memory
+      name: adg-scroll-memory
