@@ -10,7 +10,7 @@ last_reviewed: 2026-12-09
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 51 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 56 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -49,7 +49,9 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 包形状 | `type: module`、`main: ./index.mjs`、`exports['./client']`、`dsh.bundle.patch`、`dsh.client = {platform:'web', immediately:true, inject:[]}`、`files` 里含前后两半 |
 | 只靠公开契约 | 源码里没有盘符路径、没有 `require(`、没有 `[class*=`、没有 `!important`；且确实用 `[data-sidebar-list-area]` / `[data-row-key^="workspace:"]` / `[role="tree"]` 定位 |
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
-| 只碰自己的节点 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` 都在；类名一律 `adg-ps-` 前缀 |
+| 只碰自己的节点 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / `data-adg-follow-menu` / `data-adg-follow-toast` / `data-adg-follow-modal` 都在；类名一律 `adg-ps-` 前缀 |
+| 未读蓝点 | `makeDot(doc,'unread')` 取 `data-state="unread"`、颜色 `--dsw-alias-state-business-primary`；`readUnreadIds` = `adg.following.unread` ∪ `dsm-manual-unread-v1` 并集；行首命中未读时画蓝点、不画状态指示 |
+| 右键菜单三项 | `openContextMenu` 建 `role=menu` 浮层：第一项文案随 `row.unread` 在 `markRead/markUnread` 间切换（调 `setUnread(id,!row.unread)`），第二项 `rename` → `openRename` / `renameSession`，第三项 `copyId` → `copySessionId`（剪贴板 + `showToast`）；菜单用 `data-adg-follow-menu`、气泡 `data-adg-follow-toast`、弹窗 `data-adg-follow-modal` |
 | 自己的行键 | 行键写在 `data-adg-key` 上，源码里**没有** `setAttribute('data-row-key'`；`data-row-key` 只出现在 `anchorHeader` 找原生行的那条选择器里（否则会被 `AnimatedRows` 当离场行克隆） |
 | 浮窗延迟同拍 | `TIP_DELAY_MS = 800`，与原生 `openDelayMs={800}` 同值 |
 | 折叠兜底 | `readCollapsed` / `writeCollapsed` 走 `storage()`（无 `window` 或 `localStorage` 抛错都退到模块级内存），存储不可用时点折叠仍然有效；`.adg-ps-rows` 有 `margin-top:2px`（原生 `.groupSection > * + *` 那 2px） |
@@ -102,7 +104,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 折叠 | 点组头：行数 0、`aria-expanded=false`、`localStorage['adg.following.collapsed']='1'`；再点：行回来、该键被移除 |
 | 折叠状态恢复 | 先写 `'1'` 再重新 `apply`：一开始就是收起态 |
 | 面板打开 | `panelInfo.activePanelId` 非 null 时主视图那行的 `aria-selected` 变 `false`（与原生「面板打开时侧边栏不点亮」一致） |
-| 卸载 | 跑 `effect` 存下的清理函数：组 0 / 行 0 / 浮窗 0 / `style[data-plugin]` 0 |
+| 卸载 | 跑 `effect` 存下的清理函数：组 0 / 行 0 / 浮窗 0 / 右键菜单 0 / 复制气泡 0 / 重命名弹窗 0 / `style[data-plugin]` 0 |
 
 **这一段证明的是 `apply` 那一层**：两段合并与排序、状态驱动的进与出、图钉两个方向与按方向问权限、折叠与 `localStorage` 往返、卸载回收。它**不**证明真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务什么时候通知、通知几次，也不证明真实宿主接受那次 `pinSession` / `unpinSession` —— 那要装进 profile 才看得到（见「未观测项」）。
 ## 已在真机 DOM 上验证（悬停浮窗）
@@ -183,15 +185,18 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 |---|---|
 | 组与行建出来 | `role=tree` 的首个子节点就是我们的组；两行的 `data-adg-key` 是 `session:p` / `session:b`；行上**没有** `data-row-key` |
 | 写失败有回应 | 假 `pinSession` 返回 rejected → 点那颗图钉后，行上出现 `data-adg-pin-failed`；同时 `unpinSession` 一次都没被调用（方向没串） |
-| 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 自己那条 `style` 0；**两份独立的模块副本**并存时（各有一份自增计数器与引用计数），先卸载的那个不许把幸存者的组与样式一起带走，都走了才删 |
+| 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 右键菜单 0 / 复制气泡 0 / 重命名弹窗 0 / 自己那条 `style` 0；**两份独立的模块副本**并存时（各有一份自增计数器与引用计数），先卸载的那个不许把幸存者的组与样式一起带走，都走了才删 |
 | 样式自愈 | 自己那条 `<style>` 被别的副本的卸载带走后，下一轮 `refresh` 把它补回来（不必等重新 mount） |
 | 空组不出现 | 没有置顶也没有有状态的会话 → 树上什么都不插 |
 | 子代理在跑 | 父会话停下、`sessions.list.projectionsBySession` 里有一个 `running` 的子代理 → 关注里照样建出这一行，`aria-label` 含 `subagentsRunning`（转环）；子代理会话自己不做成行 |
+| dsm 未读 → 蓝点 | `localStorage['dsm-manual-unread-v1']` 里放某会话 id → 关注行首画蓝点（`data-state="unread"`、占状态槽、不画运行转环） |
+| 右键 → 标记已读 | 右键该未读行 → 菜单点「标记已读」→ `dsm-manual-unread-v1` 里该 id 被清、蓝点消失、菜单收起 |
+| 右键 → 标记未读 | 右键一个非未读行 → 菜单点「标记未读」→ `adg.following.unread` 里出现该 id、行首出现蓝点 |
 
 **这一段证明的是「代码能跑通、跨作用域没错」**：它仍用假服务与假 DOM，不证明真机布局与真宿主响应。
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（51 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（56 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读）；两者都没有时整组不出现。
@@ -218,6 +223,11 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
 - **未观测**：真装配下状态的实时切换（`running` 转环 → 输出结束变绿点、等你答复变黄点）没在真实会话上跟过一轮；假数据只证了三种状态的画法与排序。量法：重启后让一个置顶会话跑起来再停下，盯聚合行首：跑着是转环、停下且没打开过是绿点、被提问时是黄点。
 - **未观测**：真装配下「父会话停下、子代理还在跑」是否照样把聚合行画成转环并留在活跃段（`runningChildCount` 的逻辑已用假 `projectionsBySession` 在单元 / 执行层验过；真宿主里 `sessions.list.projectionsBySession` 在子代理起停时是否按预期发出通知、以及子代理状态从哪条源（`uiSession.sessionStatus` 还是 `byId.running`）先到达，没在真会话上跟过一轮）。量法：重启后让一个活动会话派一个耗时较长的子代理，父会话这一轮结束、子代理仍在跑时盯聚合行首：应仍是转环、行不消失；子代理跑完后按父会话自身状态落定（打开过则离开，否则绿点）。
+- **未观测**：真机上「标记未读」的蓝点是否与原生侧栏那颗 dsm 蓝点**同时、同色、同位置**（假 DOM 只证了画法与并集逻辑）；量法：重启后手动标记一行未读，看本面板行首与原生行首是否各出现一颗同色蓝点。
+- **未观测**：点右键「标记已读」时，优先点原生 `[data-dsm-dot]` 是否真的把 dsm 的那份存储与它自己的内存缓存一起清掉（真机上 dsm 的 React 重绘没跟过）；量法：先让 dsm 标一个未读，再在本面板右键标记已读，然后刷新，看原生那颗蓝点是否也没了、`dsm-manual-unread-v1` 是否已清空该 id。
+- **未观测**：右键「重命名」经 `sessions.using` 是否被真实宿主接受、标题是否即时改（假宿主只证了回调链）；量法：重启后右键一行改名，看本面板与原生分组里的标题是否同时变。
+- **未观测**：右键「复制 Session ID」在真实浏览器（非安全上下文 / 权限被拒）下的剪贴板行为与失败气泡；量法：点一次复制，粘贴到别处核对，再在权限被拒的窗口看是否弹「复制失败」。
+- **未观测**：右键菜单在真机上的键盘操作（↑ / ↓ 循环、Esc 关闭、点外关闭）与多语言文案（八语言 markRead / markUnread）；量法：重启后换到 en，右键看文案与键盘导航。
 - **未观测**：`prefers-reduced-motion` 下停转这一支只在样式表里，没在真实系统设置下看过。量法：Windows「设置 → 辅助功能 → 视觉效果 → 动画效果」关掉后刷新页面，看转环是否静止。
 - **未观测**：触屏（没有 hover）那一支是否真的按预期常显 —— 源码里有 `@media (hover:none){…图钉常显、时间常隐}`，但只在样式表里，没在真机触屏上量过；量法：DevTools 设备模拟切到触摸模式（或真机平板）打开 3080，看聚合里每行右侧是否直接是图钉、点它能否取消置顶。
 - **未观测**：真实 `uiSession.whenAccess` 的两个方向都没在真装配里量过 —— 非 owner peer 上按钮**不出现**（该拒的拒），以及被授权的 peer 上按钮**必须出现**（该给的给；假服务只证了回调进出这两条分支）；量法：两个浏览器窗口分别以 owner 与受限 peer 打开 3080，对着同一行看右侧有没有图钉、点了是否真的从置顶里掉出去。

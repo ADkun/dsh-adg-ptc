@@ -225,7 +225,7 @@ test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的
     ['zh', '关注'], ['en', 'Following'], ['ja', 'フォロー中'], ['es', 'Siguiendo'],
     ['fr', 'Suivi'], ['de', 'Gefolgt'], ['ru', 'Отслеживаемые'], ['pt', 'Seguindo'],
   ]) {
-    assert.ok(clientSource.includes(locale + ': { group: ' + "'" + word + "' }"), '词表缺 ' + locale);
+    assert.ok(clientSource.includes(locale + ": { group: '" + word + "'"), '词表缺 ' + locale);
   }
   assert.ok(clientSource.includes('locale.register(LOCALE_NS, DICT)'), '组名自己注册，不往 dsh 的词表里塞');
   assert.ok(clientSource.includes('group: ownGroup(),'), '组头文案取自己的词表');
@@ -282,4 +282,46 @@ test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间�
   assert.match(clientSource, /\.adg-ps-group\{[^}]*border:1px solid var\(--dsw-alias-border-l2\)/, '关注组套一圈淡色外框（border-l2，与设置卡同档）');
   assert.match(clientSource, /\.adg-ps-group\{[^}]*border-radius:var\(--dsw-radius-lg/, '外框用大圆角，与行 12 圆角同心');
   assert.match(clientSource, /\.adg-ps-group\{[^}]*padding:4px/, '外框留 4px 内边距，行不贴边');
+});
+
+test('标记未读：行首蓝点占状态槽、颜色走 business 令牌、来源是本地两份集合（自己 + dsm 只读镜像）', () => {
+  // 面板自己的一份存储 + dsh-sessions-manager 的一份（只读镜像），两份并起来决定蓝点。
+  assert.ok(clientSource.includes("const UNREAD_KEY = 'adg.following.unread'"), '面板自有未读集合的键');
+  assert.ok(clientSource.includes("const DSM_UNREAD_KEY = 'dsm-manual-unread-v1'"), 'dsm 未读集合的键（只读镜像）');
+  assert.ok(clientSource.includes('const readUnreadIds = () =>'), '两份集合并起来读');
+  assert.match(
+    clientSource,
+    /\.adg-ps-dot\[data-state="unread"\]\{color:var\(--dsw-alias-state-business-primary\)\}/,
+    '蓝点用 business 令牌（与 dsm 同色），不写死色值',
+  );
+  assert.ok(clientSource.includes("if (row.unread) slot.appendChild(makeDot(doc, 'unread'));"), '未读时蓝点占行首同一个状态槽（原生 StateDot 让位）');
+  assert.ok(clientSource.includes('if (row.unreadLabel) spoken.push(row.unreadLabel);'), '未读状态同时进读屏 aria-label');
+});
+
+test('右键菜单：三项（标记已读/未读 · 重命名 · 复制 Session ID），自建浮层挂 body，动作各走真入口，卸载回收', () => {
+  // 自建 role=menu 浮层（注入行没有 React fiber，原生 portal 菜单挂不上），固定定位避免被滚动容器裁掉。
+  assert.ok(clientSource.includes("panel.setAttribute('role', 'menu')"), '菜单走 role=menu');
+  assert.ok(clientSource.includes("panel.setAttribute('data-adg-follow-menu', '')"), '菜单带自己的标记属性');
+  assert.match(clientSource, /\.adg-ps-menu\{position:fixed/, '菜单 fixed 挂在 body 上');
+  assert.ok(clientSource.includes('(doc.body || doc.documentElement).appendChild(panel)'), '菜单挂在 body 上');
+  // 三个动作：标记（读/未读切换，文案现取当前语言）、重命名、复制。
+  assert.ok(clientSource.includes('row.unread ? labels.markRead() : labels.markUnread()'), '标记项按当前状态显示已读 / 未读');
+  assert.ok(clientSource.includes('labels.rename()'), '重命名项');
+  assert.ok(clientSource.includes('labels.copyId()'), '复制 Session ID 项');
+  // 标记：先清净自己那份再清净 dsm 那份（优先点它的原生蓝点，否则删存储）。
+  assert.ok(clientSource.includes('function setUnread(id, next)'), '标记未读走 setUnread');
+  assert.ok(clientSource.includes('clearDsmUnread(id)'), '取消标记时联动清 dsm 的那份');
+  assert.ok(clientSource.includes("nativeRow.querySelector('[data-dsm-dot]')"), '优先点 dsm 自己的蓝点（走它的开关，缓存/存储/重绘一致）');
+  // 重命名：与原生 RenameForm 同一条 sessions.using 路径。
+  assert.ok(clientSource.includes("sessions.using(id, { source: 'workspaceOperation' }"), '重命名走宿主 sessions.using（与原生改名同路）');
+  assert.ok(clientSource.includes('ref.binding.session.rename(title)'), '改名落到会话绑定上');
+  // 复制：剪贴板。
+  assert.ok(clientSource.includes('navigator.clipboard.writeText'), '复制 Session ID 走剪贴板');
+  // 文案：标记/未读来自自己的词表，其余复用 dsh 的 workspace 词表。
+  assert.ok(clientSource.includes("markRead: () => own('markRead')"), '标记已读文案来自自己的八语言词表');
+  assert.ok(clientSource.includes("rename: () => t('rename')"), '重命名复用 dsh 词表的 rename');
+  assert.ok(clientSource.includes("copyId: () => t('menu.sessionId')"), '复制复用 dsh 词表的 menu.sessionId');
+  // 卸载回收：菜单、弹窗、气泡都不留在宿主 DOM 上。
+  assert.ok(clientSource.includes('closeMenu();') && clientSource.includes('closeRename();'), 'dispose 关掉菜单与弹窗');
+  assert.ok(clientSource.includes("data-adg-follow-modal"), '弹窗带回收标记');
 });

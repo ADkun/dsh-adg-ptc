@@ -474,3 +474,61 @@ test('执行层：挂载后才起的子代理 → 关注行随之出现（sessio
   assert.match(String(row.getAttribute('aria-label')), /subagentsRunning/, '应画成子代理运行中转环');
   disposeAll();
 });
+
+test('执行层：dsm 未读集合里的会话 → 关注行首画蓝点（占状态槽，不画运行转环）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  window.localStorage.setItem('dsm-manual-unread-v1', JSON.stringify(['b']));
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true, completionUnread: false }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.ok(row, 'b 行没建出来');
+  assert.ok(row.querySelector('[data-state="unread"]'), 'b 在未读集合里 → 应画蓝点');
+  assert.equal(row.querySelector('.adg-ps-spin-svg'), null, '蓝点占状态槽，运行转环让位（与 dsm 一致）');
+  const rowP = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
+  assert.equal(rowP.querySelector('[data-state="unread"]'), null, '不在未读集合里的 p 不画蓝点');
+  disposeAll();
+});
+
+test('执行层：右键 → 标记已读 → 清掉 dsm 存储里的未读、蓝点消失、菜单收起', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  window.localStorage.setItem('dsm-manual-unread-v1', JSON.stringify(['b']));
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true, completionUnread: false }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const menu = document.querySelector('[data-adg-follow-menu]');
+  assert.ok(menu, '右键应弹出菜单');
+  const items = menu.querySelectorAll('[role="menuitem"]');
+  assert.equal(items.length, 3, '三项：标记 / 重命名 / 复制');
+  assert.equal(items[0].textContent, 'T:markRead', 'b 处于未读 → 第一项是「标记已读」（文案来自自己词表）');
+  items[0].click();
+  assert.equal(document.querySelector('[data-adg-follow-menu]'), null, '点完菜单要收起');
+  assert.equal(window.localStorage.getItem('dsm-manual-unread-v1'), '[]', 'dsm 存储里的未读标记被清掉');
+  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.equal(after.querySelector('[data-state="unread"]'), null, '蓝点消失');
+  disposeAll();
+});
+
+test('执行层：右键 → 标记未读 → 写进面板自己那份集合、蓝点出现', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const items = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]');
+  assert.equal(items[0].textContent, 'T:markUnread', 'b 未标记 → 第一项是「标记未读」');
+  items[0].click();
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.unread')), ['b'], '写进面板自己的未读集合');
+  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.ok(after.querySelector('[data-state="unread"]'), '蓝点出现');
+  disposeAll();
+});

@@ -42,6 +42,13 @@ window.__ModuleLoader__.load({
     const SESSION_PREFIX = 'session:';
     /** 折叠状态存浏览器本地：这是每个用户的界面偏好，不该写进项目的设置文件。 */
     const COLLAPSED_KEY = 'adg.following.collapsed';
+    /** 面板自己的「手动标记未读」集合：在关注里标记 / 取消都落这一份，绝不写别的插件。 */
+    const UNREAD_KEY = 'adg.following.unread';
+    /**
+     * dsh-sessions-manager 的「手动标记未读」集合（浏览器本地，蓝色圆点的来源）。只**读**：
+     * 让关注面板与原生侧栏显示同一批蓝点；清理由点它自己的圆点完成（见 clearDsmUnread）。
+     */
+    const DSM_UNREAD_KEY = 'dsm-manual-unread-v1';
     const STYLE_TAG = 'adg-pinned-sessions';
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
@@ -53,14 +60,14 @@ window.__ModuleLoader__.load({
     /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
     const LOCALE_NS = 'adg-pinned-sessions';
     const DICT = {
-      zh: { group: '关注' },
-      en: { group: 'Following' },
-      ja: { group: 'フォロー中' },
-      es: { group: 'Siguiendo' },
-      fr: { group: 'Suivi' },
-      de: { group: 'Gefolgt' },
-      ru: { group: 'Отслеживаемые' },
-      pt: { group: 'Seguindo' },
+      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', renameFailed: '重命名失败', unread: '未读' },
+      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', renameFailed: 'Rename failed', unread: 'Unread' },
+      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', renameFailed: '名前の変更に失敗しました', unread: '未読' },
+      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', renameFailed: 'Error al cambiar el nombre', unread: 'No leído' },
+      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', renameFailed: 'Échec du renommage', unread: 'Non lu' },
+      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen' },
+      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано' },
+      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', renameFailed: 'Falha ao renomear', unread: 'Não lido' },
     };
     /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
     const ACTION_PIN = 'workspace/pinSession';
@@ -326,6 +333,27 @@ window.__ModuleLoader__.load({
 .adg-ps-tip-title{font-size:14px;line-height:20px}
 .adg-ps-tip-ws{font-size:12px;line-height:16px;color:var(--dsw-alias-hovercard-label-secondary,var(--dsw-alias-label-secondary))}
 .adg-ps-tip-path{font-size:12px;line-height:16px;color:var(--dsw-alias-hovercard-label-tertiary,var(--dsw-alias-label-caption))}
+/* 手动「标记未读」的蓝点：占行首同一个状态槽（原生 StateDot 让位）；与 dsm 同色，尺寸随本状态槽（10px 槽内实心点，dsm 是 8px 实心）。 */
+.adg-ps-dot[data-state="unread"]{color:var(--dsw-alias-state-business-primary)}
+/* 行右键菜单：与 dsh 自带 portal 菜单同款卡片（overlay 底 + lv3 阴影 + 12 圆角 + 4 内边距），
+   文字一律走 label 令牌；fixed 挂在 body 上，免得被侧栏滚动容器裁掉。 */
+.adg-ps-menu{position:fixed;top:0;left:0;z-index:101;box-sizing:border-box;min-width:168px;padding:4px;display:flex;flex-direction:column;gap:0;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,12px);box-shadow:var(--dsw-shadow-lv3)}
+.adg-ps-menu-item{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}
+.adg-ps-menu-item:hover,.adg-ps-menu-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}
+/* 复制反馈：底部居中气泡，1.6s 自动消失（单例）。 */
+.adg-ps-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:102;box-sizing:border-box;max-width:min(80vw,360px);padding:8px 14px;border-radius:999px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-shadow-lv3);font-size:12px;line-height:16px;cursor:pointer}
+/* 重命名弹窗：居中遮罩 + 卡片，输入框与按钮全走主题令牌。 */
+.adg-ps-modal{position:fixed;inset:0;z-index:103;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--dsw-alias-bg-mask)}
+.adg-ps-modal-dialog{box-sizing:border-box;width:min(420px,92vw);display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-shadow-lv3)}
+.adg-ps-modal-title{font-size:14px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.adg-ps-modal-input{box-sizing:border-box;width:100%;height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay));color:var(--dsw-alias-label-primary);font-size:13px}
+.adg-ps-modal-input:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.adg-ps-modal-error{font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary)}
+.adg-ps-modal-actions{display:flex;justify-content:flex-end;gap:8px}
+.adg-ps-modal-btn{min-height:30px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-layer-1,transparent);color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
+.adg-ps-modal-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.adg-ps-modal-primary{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary))}
+.adg-ps-modal-primary:hover{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary))}
 `;
 
     /**
@@ -356,7 +384,10 @@ window.__ModuleLoader__.load({
         // 还有别的模块副本活着时，它那份计数是 1、看不到这里归零 —— 所以再按 DOM 判一次：
         // 树上还留着任何我们自己的节点（组头 / 行 / 浮窗）就说明样式仍有人在用，不许删。
         const stillMine = doc.querySelector('[data-adg-follow-group]') !== null
-          || doc.querySelector('[data-adg-follow-tip]') !== null;
+          || doc.querySelector('[data-adg-follow-tip]') !== null
+          || doc.querySelector('[data-adg-follow-menu]') !== null
+          || doc.querySelector('[data-adg-follow-modal]') !== null
+          || doc.querySelector('[data-adg-follow-toast]') !== null;
         if (stillMine) return;
         style.remove();
       };
@@ -417,6 +448,17 @@ window.__ModuleLoader__.load({
       const openSession = options.openSession;
       const pin = options.pin || (() => {});
       const onToggle = options.onToggle || (() => {});
+      const setUnread = options.setUnread || (() => {});
+      const rename = options.rename || (() => Promise.resolve());
+      const copyId = options.copyId || (() => Promise.resolve(false));
+      // 文案按当前语言现取：菜单 / 弹窗每次打开都读一次，换语言后下次打开即变。
+      const labels = options.labels || {
+        markRead: () => 'Mark as read', markUnread: () => 'Mark as unread',
+        rename: () => 'Rename', copyId: () => 'Copy Session ID',
+        copied: () => 'Session ID copied', copyFailed: () => 'Copy failed',
+        renameFailed: () => 'Rename failed',
+        renameTitle: () => 'Rename Session', cancel: () => 'Cancel',
+      };
       const styles = addStyles(doc);
       let section = null;
       let head = null;
@@ -606,14 +648,17 @@ window.__ModuleLoader__.load({
         const spoken = [row.title];
         if (row.pinned) spoken.push(row.pinnedLabel);
         if (row.workspace) spoken.push(row.workspace);
+        if (row.unreadLabel) spoken.push(row.unreadLabel);
         if (row.statusLabel) spoken.push(row.statusLabel);
         // 待处理时右侧写的是标签不是时间，读屏也只念一遍。
         spoken.push(row.badge !== '' ? row.badge : row.meta);
         element.setAttribute('aria-label', spoken.join(' · '));
         const slot = doc.createElement('span');
         slot.className = 'adg-ps-slot';
-        // 状态只画在行首这一格：运行中转环、待处理与未读完成是圆点、其余留空（原生同样留空）。
-        if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));
+        // 行首这一格与原生同槽：手动「标记未读」时画蓝点（原生 StateDot 让位，与
+        // dsh-sessions-manager 的行为一致）；否则照旧画运行转环 / 待处理黄点 / 未读完成绿点。
+        if (row.unread) slot.appendChild(makeDot(doc, 'unread'));
+        else if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));
         else if (row.status === 'warning' || row.status === 'done') slot.appendChild(makeDot(doc, row.status));
         const title = doc.createElement('span');
         title.className = 'adg-ps-title';
@@ -685,12 +730,249 @@ window.__ModuleLoader__.load({
         element.addEventListener('contextmenu', event => {
           event.preventDefault();
           event.stopPropagation();
+          if (!disposed) openContextMenu(event, row, element);
         });
         element.addEventListener('mouseenter', () => { armTip(element); });
         element.addEventListener('mouseleave', () => { hideTip(); });
         element.addEventListener('focus', () => { if (!byPointer) showTip(element); });
         element.addEventListener('blur', () => { hideTip(); });
         return element;
+      }
+
+      // ── 行右键菜单：标记已读 / 重命名 / 复制 Session ID ─────────────────────────
+      // 注入的行没有 React fiber，原生那套 portal 菜单挂不到它上面，所以这里自建一张轻量
+      // 浮层（role=menu）。三件事各走自己的入口：标记落本地并联动 dsm、重命名走宿主
+      // sessions.using、复制走剪贴板；都不做乐观更新，成不成功由存储 / 宿主回报。
+      let menu = null;
+      let menuClose = null;
+      let menuReturn = null;
+
+      /** 关掉当前菜单并摘掉它挂的全局监听（重复调用安全）。 */
+      function closeMenu() {
+        if (menuClose === null) return;
+        const dispose = menuClose;
+        menuClose = null;
+        dispose();
+      }
+
+      function menuItem(label, onActivate) {
+        const item = doc.createElement('button');
+        item.type = 'button';
+        item.className = 'adg-ps-menu-item';
+        item.setAttribute('role', 'menuitem');
+        item.textContent = label;
+        item.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          onActivate();
+        });
+        return item;
+      }
+
+      /** 贴着指针摆，四周各留 8 的边距，越界就往回收 —— 永远整张在视口里。 */
+      function placeMenu(x, y) {
+        const box = menu.getBoundingClientRect();
+        const left = Math.max(8, Math.min(x, win.innerWidth - box.width - 8));
+        const top = Math.max(8, Math.min(y, win.innerHeight - box.height - 8));
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+      }
+
+      function openContextMenu(event, row, trigger) {
+        closeMenu();
+        hideTip();
+        // 键盘（Shift+F10 / Menu 键）触发的 contextmenu 坐标恒为 0：退到触发行的矩形旁，别弹到视口左上角。
+        menuReturn = (trigger && trigger.isConnected) ? trigger : null;
+        const panel = doc.createElement('div');
+        panel.className = 'adg-ps-menu';
+        panel.setAttribute('role', 'menu');
+        panel.setAttribute('data-adg-follow-menu', '');
+        const items = [];
+        items.push(menuItem(row.unread ? labels.markRead() : labels.markUnread(), () => {
+          closeMenu();
+          setUnread(row.id, !row.unread);
+        }));
+        items.push(menuItem(labels.rename(), () => {
+          closeMenu();
+          openRename(row);
+        }));
+        items.push(menuItem(labels.copyId(), () => {
+          closeMenu();
+          Promise.resolve(copyId(row.id)).then(ok => showToast(ok ? labels.copied() : labels.copyFailed()));
+        }));
+        for (const item of items) panel.appendChild(item);
+        (doc.body || doc.documentElement).appendChild(panel);
+        menu = panel;
+        let menuX = event.clientX;
+        let menuY = event.clientY;
+        if (!menuX && !menuY && trigger && typeof trigger.getBoundingClientRect === 'function') {
+          const rect = trigger.getBoundingClientRect();
+          menuX = rect.left + 12;
+          menuY = rect.bottom - 4;
+        }
+        placeMenu(menuX, menuY);
+        const first = items[0];
+        if (first && typeof first.focus === 'function') first.focus({ preventScroll: true });
+
+        const onDocDown = e => {
+          if (menu !== null && (menu === e.target || menu.contains(e.target))) return;
+          closeMenu();
+        };
+        const onKey = e => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          e.stopPropagation();
+          const at = items.indexOf(doc.activeElement);
+          const dir = e.key === 'ArrowDown' ? 1 : -1;
+          const next = items[(at + dir + items.length) % items.length];
+          if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
+        };
+        const onDismiss = () => closeMenu();
+        doc.addEventListener('mousedown', onDocDown, true);
+        doc.addEventListener('keydown', onKey, true);
+        win.addEventListener('scroll', onDismiss, true);
+        win.addEventListener('resize', onDismiss);
+        win.addEventListener('blur', onDismiss);
+        menuClose = () => {
+          doc.removeEventListener('mousedown', onDocDown, true);
+          doc.removeEventListener('keydown', onKey, true);
+          win.removeEventListener('scroll', onDismiss, true);
+          win.removeEventListener('resize', onDismiss);
+          win.removeEventListener('blur', onDismiss);
+          const active = doc.activeElement;
+          const inside = menu !== null && (menu === active || menu.contains(active));
+          if (menu !== null) { menu.remove(); menu = null; }
+          const back = menuReturn;
+          menuReturn = null;
+          // 关闭后把焦点还给触发行（否则按 Esc / 选完动作焦点落到 body，键盘用户迷路）。
+          if (back && back.isConnected && typeof back.focus === 'function'
+            && (inside || active === null || active === doc.body)) {
+            back.focus({ preventScroll: true });
+          }
+        };
+      }
+
+      // ── 复制反馈：底部居中气泡，1.6s 自动消失（单例，新的顶掉旧的）─────────────────
+      let toastNode = null;
+      let toastTimer = 0;
+      function showToast(text) {
+        if (!text) return;
+        if (toastNode !== null && toastNode.parentNode !== null) toastNode.remove();
+        const node = doc.createElement('div');
+        node.className = 'adg-ps-toast';
+        node.setAttribute('role', 'status');
+        node.setAttribute('data-adg-follow-toast', '');
+        node.textContent = text;
+        (doc.body || doc.documentElement).appendChild(node);
+        toastNode = node;
+        node.addEventListener('click', () => {
+          if (toastTimer !== 0) { win.clearTimeout(toastTimer); toastTimer = 0; }
+          if (toastNode !== null && toastNode.parentNode !== null) toastNode.remove();
+          toastNode = null;
+        });
+        if (toastTimer !== 0) win.clearTimeout(toastTimer);
+        toastTimer = win.setTimeout(() => {
+          toastTimer = 0;
+          if (toastNode !== null && toastNode.parentNode !== null) toastNode.remove();
+          toastNode = null;
+        }, 1600);
+      }
+
+      // ── 重命名弹窗：居中遮罩 + 输入框，确认后走宿主 sessions.using（和原生改名同一条路）──
+      let modal = null;
+      let modalKey = null;
+      let renameReturn = null;
+      function closeRename() {
+        if (modal === null) return;
+        const active = doc.activeElement;
+        const inside = active !== null && active !== undefined && modal.contains(active);
+        modal.remove();
+        modal = null;
+        if (modalKey !== null) { doc.removeEventListener('keydown', modalKey, true); modalKey = null; }
+        // 关闭后把焦点还给打开弹窗的那一行（取消 / 保存成功都不该把键盘用户甩到 body）。
+        const back = renameReturn;
+        renameReturn = null;
+        if (back && back.isConnected && typeof back.focus === 'function'
+          && (inside || active === null || active === undefined || active === doc.body)) {
+          back.focus({ preventScroll: true });
+        }
+      }
+      function openRename(row) {
+        closeRename();
+        renameReturn = (doc.activeElement && doc.activeElement.isConnected) ? doc.activeElement : null;
+        const backdrop = doc.createElement('div');
+        backdrop.className = 'adg-ps-modal';
+        backdrop.setAttribute('data-adg-follow-modal', '');
+        const dialog = doc.createElement('div');
+        dialog.className = 'adg-ps-modal-dialog';
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        const title = doc.createElement('div');
+        title.className = 'adg-ps-modal-title';
+        title.id = 'adg-ps-rename-title-' + owner;
+        title.textContent = labels.renameTitle();
+        dialog.setAttribute('aria-labelledby', title.id);
+        const input = doc.createElement('input');
+        input.className = 'adg-ps-modal-input';
+        input.type = 'text';
+        // 预填**原始**标题（不是本地化后的「未命名」），否则确认就把会话真名改成了「未命名」。
+        input.value = typeof row.rawTitle === 'string' ? row.rawTitle : row.title;
+        input.setAttribute('placeholder', row.title);
+        const error = doc.createElement('div');
+        error.className = 'adg-ps-modal-error';
+        error.hidden = true;
+        const actions = doc.createElement('div');
+        actions.className = 'adg-ps-modal-actions';
+        const cancel = doc.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'adg-ps-modal-btn';
+        cancel.textContent = labels.cancel();
+        const save = doc.createElement('button');
+        save.type = 'button';
+        save.className = 'adg-ps-modal-btn adg-ps-modal-primary';
+        save.textContent = labels.rename();
+        let busy = false;
+        const commit = () => {
+          if (busy) return;
+          const next = String(input.value || '').trim();
+          if (next === '') return;
+          busy = true;
+          save.disabled = true;
+          Promise.resolve(rename(row.id, next)).then(() => { closeRename(); }).catch(reason => {
+            busy = false;
+            save.disabled = false;
+            error.hidden = false;
+            error.textContent = (reason && reason.message) ? String(reason.message) : labels.renameFailed();
+          });
+        };
+        cancel.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); closeRename(); });
+        save.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); commit(); });
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(); }
+        });
+        backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) closeRename(); });
+        actions.append(cancel, save);
+        dialog.append(title, input, error, actions);
+        backdrop.appendChild(dialog);
+        (doc.body || doc.documentElement).appendChild(backdrop);
+        modal = backdrop;
+        const focusables = [input, cancel, save];
+        modalKey = e => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRename(); return; }
+          if (e.key !== 'Tab') return;
+          // 焦点陷阱：Tab / Shift+Tab 只在弹窗内的输入框与两个按钮间循环，不放穿到背景。
+          const ring = focusables.filter(el => el && typeof el.focus === 'function' && !el.disabled);
+          if (ring.length === 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const at = ring.indexOf(doc.activeElement);
+          const next = ring[(at + (e.shiftKey ? -1 : 1) + ring.length) % ring.length];
+          if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
+        };
+        doc.addEventListener('keydown', modalKey, true);
+        if (typeof input.focus === 'function') input.focus({ preventScroll: true });
+        if (typeof input.select === 'function') input.select();
       }
 
       function buildSection() {
@@ -840,6 +1122,10 @@ window.__ModuleLoader__.load({
         win.removeEventListener('resize', realignTip);
         doc.removeEventListener('pointerdown', markPointer, true);
         doc.removeEventListener('keydown', markKeyboard, true);
+        closeMenu();
+        closeRename();
+        if (toastTimer !== 0) win.clearTimeout(toastTimer);
+        if (toastNode !== null) { toastNode.remove(); toastNode = null; }
         drop();
         cancelTip();
         if (tip !== null) {
@@ -866,6 +1152,27 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return null;
       }
+    }
+
+    /** 从本地存储读一个字符串集合：坏 JSON / 非数组 / 存储不可用一律当空集，绝不抛。 */
+    function readStoredSet(key) {
+      const store = storage();
+      if (store === null) return new Set();
+      try {
+        const raw = store.getItem(key);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+      } catch (error) {
+        return new Set();
+      }
+    }
+
+    /** 把集合写回本地存储；不可用时静默（标记只对本次打开有效，不制造异常）。 */
+    function writeStoredSet(key, set) {
+      const store = storage();
+      if (store === null) return;
+      try { store.setItem(key, JSON.stringify([...set])); } catch (error) { /* 隐私模式：忽略 */ }
     }
 
     function readCollapsed() {
@@ -972,6 +1279,70 @@ window.__ModuleLoader__.load({
         if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(repaint));
       };
 
+      // 手动「标记未读」= 面板自己的一份 ∪ dsh-sessions-manager 的那一份（只读镜像）。
+      const readUnreadIds = () => {
+        const ids = readStoredSet(UNREAD_KEY);
+        for (const id of readStoredSet(DSM_UNREAD_KEY)) ids.add(id);
+        return ids;
+      };
+
+      /**
+       * 标记 / 取消「未读」。next=true 写自己那份（面板立刻见蓝点）；next=false 先清净两份。
+       * 清 dsm 那份时优先点它挂在原生行上的蓝点（走它自己的开关，缓存 / 存储 / 重绘一起更新），
+       * 点不到（行没渲染 / 插件不在）才退而直接删存储。全程容错，绝不影响面板自身。
+       */
+      function setUnread(id, next) {
+        const mine = readStoredSet(UNREAD_KEY);
+        if (next) {
+          mine.add(id);
+          writeStoredSet(UNREAD_KEY, mine);
+        } else {
+          mine.delete(id);
+          writeStoredSet(UNREAD_KEY, mine);
+          clearDsmUnread(id);
+        }
+        repaint();
+      }
+
+      function clearDsmUnread(id) {
+        const theirs = readStoredSet(DSM_UNREAD_KEY);
+        if (!theirs.has(id)) return;
+        try {
+          const nativeRow = document.querySelector('[data-row-key="' + SESSION_PREFIX + id + '"]');
+          const dot = nativeRow === null ? null : nativeRow.querySelector('[data-dsm-dot]');
+          if (dot !== null && typeof dot.click === 'function') { dot.click(); return; }
+        } catch (error) { /* 结构对不上就退回删存储 */ }
+        theirs.delete(id);
+        writeStoredSet(DSM_UNREAD_KEY, theirs);
+      }
+
+      /**
+       * 重命名：与原生 RenameForm 完全同一条路（`sessions.using(id, {source:'workspaceOperation'},
+       * ref => ref.binding.session.rename(title))`）；拿不到 using 时退回同步的 sessions.rename。
+       */
+      function renameSession(id, title) {
+        if (typeof sessions.using === 'function') {
+          return Promise.resolve(sessions.using(id, { source: 'workspaceOperation' }, ref => ref.binding.session.rename(title)))
+            .then(result => {
+              if (result && result.ok === false) {
+                throw new Error((result.error && result.error.message) || 'rename failed');
+              }
+            });
+        }
+        if (typeof sessions.rename === 'function') return Promise.resolve(sessions.rename(id, title));
+        return Promise.reject(new Error('rename unavailable'));
+      }
+
+      /** 复制 Session ID：优先异步剪贴板；不可用就报 false，由面板给失败反馈。 */
+      function copySessionId(id) {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(String(id)).then(() => true).catch(() => false);
+          }
+        } catch (error) { /* 落到 false */ }
+        return Promise.resolve(false);
+      }
+
       /**
        * 图钉的权限：与原生会话行走**同一个入口**（`uiSession.whenAccess(sessionId, action, …)`
        * —— 原生 PinSession 的 useSessionAccess 包的就是它）。原生那侧也是"已置顶问 unpin、
@@ -1029,6 +1400,7 @@ window.__ModuleLoader__.load({
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
         const current = panel === null ? mainViewSessionId(list) : null;
         const now = Date.now();
+        const unreadIds = readUnreadIds();
         const members = followMembers(list, snapshot, statuses);
         // 行消失（取消置顶 / 归档 / 状态被清掉）或者换了方向时，把过期的权限登记一起摘掉，
         // 不然会一直挂到页面刷新。
@@ -1046,9 +1418,12 @@ window.__ModuleLoader__.load({
             return {
               id: row.id,
               title: row.title === '' ? t('session.untitled') : row.title,
+              rawTitle: row.title,
               selected: row.id === current,
               pinned: row.pinned,
               pinnedLabel: t('row.pinned'),
+              unread: unreadIds.has(row.id),
+              unreadLabel: unreadIds.has(row.id) ? own('unread') : null,
               badge: badgeText(status, t),
               meta: timeText(row, now, t),
               status: indicator === null ? null : indicator.state,
@@ -1076,6 +1451,20 @@ window.__ModuleLoader__.load({
           });
         },
         onToggle: expanded => { writeCollapsed(!expanded); },
+        setUnread,
+        rename: renameSession,
+        copyId: copySessionId,
+        labels: {
+          markRead: () => own('markRead'),
+          markUnread: () => own('markUnread'),
+          rename: () => t('rename'),
+          copyId: () => t('menu.sessionId'),
+          copied: () => t('toast.sessionIdCopied'),
+          copyFailed: () => t('toast.sessionIdCopyFailed'),
+          renameFailed: () => own('renameFailed'),
+          renameTitle: () => t('rename.session.title'),
+          cancel: () => t('cancel'),
+        },
       });
 
       ctx.effect(() => {
@@ -1086,7 +1475,9 @@ window.__ModuleLoader__.load({
         watch(locale);
         if (uiSession !== undefined) watch(uiSession.sessionStatus);
         if (layout !== undefined) watch(layout.panelInfo);
-        const onStorage = event => { if (event.key === COLLAPSED_KEY) view.refresh(); };
+        const onStorage = event => {
+          if (event.key === COLLAPSED_KEY || event.key === UNREAD_KEY || event.key === DSM_UNREAD_KEY) view.refresh();
+        };
         window.addEventListener('storage', onStorage);
         repaint();
         return () => {

@@ -9,13 +9,13 @@ last_reviewed: 2026-12-09
 
 ## 它是什么
 
-一句话：**侧边栏会话树最上方多一个「关注」目录**，里面是两批会话的并集 —— 所有工作区里被**置顶**的，加上虽然没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样能折叠；行点一下就打开那个会话，点开之后状态消失，那一行也就自己离开（置顶的那批当然留着）。行悬停时右侧露出一颗与原生会话行同款的图钉：置顶行上是**取消置顶**，只因状态进来的行上是**置顶**（钉住就不再随状态消失）。**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图。
+一句话：**侧边栏会话树最上方多一个「关注」目录**，里面是两批会话的并集 —— 所有工作区里被**置顶**的，加上虽然没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样能折叠；行点一下就打开那个会话，点开之后状态消失，那一行也就自己离开（置顶的那批当然留着）。行悬停时右侧露出一颗与原生会话行同款的图钉：置顶行上是**取消置顶**，只因状态进来的行上是**置顶**（钉住就不再随状态消失）。行首还能显示**手动「标记未读」的蓝点**（与原生侧栏同源），行上**右键**出菜单（标记已读 / 未读、重命名、复制 Session ID）。**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图。
 
 显示名叫「关注」，技术标识沿用 `adg-pinned-sessions`（目录、包名、行 id、类前缀都没改）：改包名要动 `install.ps1` 的部署步、要在每个 profile 里先卸旧包再装新包，装漏一步就是两套插件同时往同一棵树里插组、互相把对方挤下去；而「关注」本来就是「已置顶」的超集，标识不改也说得通。
 
 **目标**：置顶是跨工作区的概念（宿主的工作区注册表里只有一份 `pinnedSessionIds`），但 dsh 把置顶行画在**各自所属的工作区里** —— 「我置顶了三个，分散在三个工作区」就得挨个展开去找。更要紧的是另一半：**没置顶但正在跑的会话**（尤其别的项目目录里那个跑了十分钟的）在侧边栏里没有任何一处会主动冒出来，用户只能靠记忆挨个分组翻。两件事都靠「把此刻值得看的会话聚到最上面」解决。
 
-**非目标**：不做批量操作、不做删除、不做多选 / 拖拽 / 右键菜单 / 排序自定义、不做「全部标记已读」、不设行数上限；不新增设置项；不新增路由、不落盘任何文件。写操作只有 `pinSession` / `unpinSession` 这一对。
+**非目标**：不做批量操作、不做删除、不做多选 / 拖拽 / 排序自定义、不做「全部标记已读」、不设行数上限；不新增设置项；不新增路由、不落盘任何**文件**。**右键菜单只做单行三件事**（标记已读 / 未读、重命名、复制 Session ID）；写入口 = 置顶那一对（`pinSession` / `unpinSession`）+ 重命名（宿主 `sessions.using`）+ 标记未读（本地两键，详见「行首那颗蓝点」）。
 
 ## 为什么是 DOM 注入
 
@@ -46,6 +46,8 @@ last_reviewed: 2026-12-09
 | 当前显示在主视图的会话 | `ctx.get('layout').panelInfo` 的 `activePanelId` + `retainedBy.mainView > 0` | `activePanelId === null` 时才有选中态（与原生一致：面板打开时侧边栏不点亮） |
 | 打开会话 | `ctx.get('uiWorkspace').openSession(id)` | 与原生行同一个入口 |
 | 置顶 / 取消置顶 | `ctx.get('uiWorkspace').pinSession(id)` / `unpinSession(id)`；权限 `ctx.get('uiSession').whenAccess(sessionId, action, …)`，`action` 是 `workspace/pinSession` 或 `workspace/unpinSession` | 与原生 `useSessionAccess` **同一个入口**；并**照原生的写法分方向问**（已置顶问 unpin、未置顶问 pin）。这两条动作挂在 **session** 资源上（`source('workspace', …)` 永远是 false） |
+| 手动「标记未读」 | 本地两键：面板自己那份 `adg.following.unread` ∪ `dsh-sessions-manager` 的 `dsm-manual-unread-v1`（镜像读取：显示只读；取消未读点不到原生 `[data-dsm-dot]` 时回删此键。两侧存的都是 `session-` 前缀的原始会话 id） | 两集合并集里命中即「未读」，行首画蓝点。原生侧栏那颗蓝点本就不是 dsh 原生、是 dsm 这个第三方插件画的；本面板镜像它，让两处蓝点一致。dsm 不在时只认面板自己那份 |
+| 重命名 / 复制 Session ID | 重命名走 `ctx.get('sessions').using(id, {source:'workspaceOperation'}, ref => ref.binding.session.rename(title))`（与原生 RenameForm 同一条路，退回 `sessions.rename`）；复制走 `navigator.clipboard.writeText` | 见「行右键菜单」。都不做乐观更新：成败由宿主 / 剪贴板回报，失败可见 |
 | 组名文案 | `ctx.locale.bind('adg-pinned-sessions')` | 「关注」这个词 dsh 的词表里没有（那边只有 `row.pinned`），所以自己注册一份**八语言**的词表（zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo）。重复注册会抛（两实例并存时），那时退回 dsh 的 `row.pinned` 当组名 |
 | 其余文案 | `ctx.locale.bind('workspace')` | 复用 dsh 的 8 种语言：`status.*` / `status.compact.*` / `time.*` / `group.ungrouped` / `menu.pinSession` / `menu.unpinSession` |
 
@@ -93,7 +95,7 @@ div.adg-ps-group[data-adg-follow-group]
 - 图标取 dsh 自己的 sprite（`<use href="#dsw-icon-...">`）：folder 位用**眼睛**（「关注」就是「盯着」），hover 时换成三角箭头并旋转 90° —— 与原生分组头的行为、尺寸（16 / 14）完全一致。
 - 头部与行的**行键写在自己的 `data-adg-key` 上**（值仍照原生的形状：`workspace:` / `session:`），所以无障碍树读起来与原生行同形（`treeitem 「关注」 [expanded]`、`treeitem 「标题 4分钟」`）。**故意不叫 `data-row-key`**：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被克隆一份当「离场覆盖层」淡出 —— 我们的组永远不在那个集合里，用同名属性就会被它整块复制；`session:<id>` 还会与原生行同键相撞。
 - 点击 / Enter / Space 都在本节点处理，并 `stopPropagation()`（见 AGENTS.md R6）；带 Ctrl / ⌘ / Alt / Shift 的组合键不算本行的动作（原生 `Rows` 同样跳过），照常冒泡。
-- 没有 `draggable`，也没有右键菜单：既不能拖走，也不能删。
+- 没有 `draggable`，也不能删；行上有**右键菜单**（标记已读 / 未读、重命名、复制 Session ID，见「行右键菜单」），但不能拖走。
 
 ## 折叠
 
@@ -116,6 +118,21 @@ div.adg-ps-group[data-adg-follow-group]
 排序是 `pendingInteraction` > `running` > `runningSubagentCount > 0` > `completionUnread`：等你答复的时候，转环要让位给黄点（正在跑但卡在问你，状态就是「等你」）；父会话停下但子代理还在跑，仍是转环，不比「已完成」低一档。三种待处理的 `kind`（`approval` / `plan-review` / `question`）共用黄点，读屏念的是各自的完整说法（`status.waitingApproval` / `status.planReview` / `status.waitingAnswer`）。这张 kind→文案的**白名单就是判据**（与原生 `tree.ts` 的 `sessionStatuses` 同一张）：`kind` 本身是开放字符串，将来多出一种交互类型时，凭空认领会造出一行「排在最上面、却既没点也没标签」的行 —— 所以不认识的 kind 一律当没发生。
 
 **右侧那一格不用字重复状态**：待处理时写紧凑标签（`status.compact.*`，原生也这么写），其余写相对时间 —— 两者是**替代关系**，不是并排（与原生 `trailingLabel ?? timeLabel(...)` 一样）。实现上仍是两个节点（`.adg-ps-badge` / `.adg-ps-time`），因为触屏要**只藏时间、留下标签**（原生 `Rows.module.css` 的 `hover:none` 分支就只藏 `.timestamp`）；合成一段就做不到这件事。
+
+## 行首那颗蓝点：手动标记未读
+
+行首那一格（`.adg-ps-slot`，与原生会话行同槽）平时画运行转环 / 待处理黄点 / 未读完成绿点。**另有第四种：手动「标记未读」的蓝点** —— 命中未读集合时用 `makeDot(doc,'unread')`（`data-state="unread"`，取 `--dsw-alias-state-business-primary`，与 dsm 原生蓝点同色）取代状态指示。
+
+- **为什么是「镜像第三方插件」而不是自造一套**：原生侧栏那颗可点的蓝点**不是 dsh 原生的**，是第三方插件 `dsh-sessions-manager`（dsm）的功能 —— 它把置未读的会话 id 存进 `localStorage['dsm-manual-unread-v1']`（`session-` 前缀的原始会话 id）画成 `.dsm-dot`。dsh 核心没有「标记未读」的 API（`completionUnread` 是另一个概念「完成未读」，绿点）。所以本面板**镜像读取** dsm 那份（显示时只读；取消未读点不到原生点时回删它的键）、并上自己那份 `adg.following.unread`，`readUnreadIds()` = 两者并集、命中即画蓝点，两处蓝点因此一致。这是**可选软耦合**（属性选择 + try/catch）：dsm 卸了仍能用自己那份；dsm 从它自己界面置的未读，面板也能镜像到。
+- **标记未读只写自己那份、标记已读清净两份**：置未读往 `adg.following.unread` 加 id（不动 dsm、不动会话真实已读态）；取消时删自己那份，并**优先点原生行 `[data-dsm-dot]`**（`[data-row-key="session:<id>"] .dsm-dot`）让 dsm 自己的缓存 / 存储 / 重绘一起更新，点不到（行没渲染 / dsm 不在 / 结构变了）才退回删 `dsm-manual-unread-v1` 里的 id。全程 try/catch，绝不因 dsm 缺席而抛；存储不可用（隐私模式）时退化为本次打开内有效，与折叠同口径。
+
+## 行右键菜单：标记已读 / 重命名 / 复制 Session ID
+
+注入的行没有 React fiber，原生那套 portal 菜单挂不到它上面，所以行上 `contextmenu` 截默认后**自建一张轻量浮层**（`role=menu`、`data-adg-follow-menu`，`.adg-ps-menu`，`position:fixed` 贴指针、四周留 8 越界回收，永远整张在视口内）。
+
+- **三项，各走一条既有入口**：① **标记已读 / 未读**（文案随当前态切换）调 `setUnread(id, !row.unread)`（见上一节），点完即收起；② **重命名**开居中弹窗（`.adg-ps-modal`、`role=dialog`、`aria-modal`，预填原始标题（空标题留空并以占位提示）、Enter 提交、Esc / 点遮罩取消），提交调 `renameSession` —— 与原生 RenameForm **同一条路** `sessions.using(id,{source:'workspaceOperation'},ref=>ref.binding.session.rename(title))`，拿不到 `using` 才退回 `sessions.rename`，失败在弹窗内报错不关窗；③ **复制 Session ID** 走 `navigator.clipboard.writeText(id)`，底部弹一条 `.adg-ps-toast`（`role=status`、`data-adg-follow-toast`，1.6s 消失）报「已复制 / 复制失败」。
+
+**键盘与关闭**：打开即聚焦第一项，`↑` / `↓` 在项间循环、`Esc` 关闭、关闭后焦点回到触发行；键盘（Shift+F10 / Menu 键）也能在行旁弹出；点菜单外 / 滚动 / 窗口 resize / 失焦都关闭（这些全局监听在关闭时摘掉，防泄漏）。**不做乐观更新**：成败由存储 / 宿主 / 剪贴板回报，失败必须可见（弹窗错误 / 气泡），不许只剩 console。**不提供删除 / 批量已读 / 移动**（删除见「明知不做的事」）。
 
 ## 置顶行上那颗常显的钉
 
@@ -213,7 +230,7 @@ div.adg-ps-group[data-adg-follow-group]
 
 1. **不改包名 / 目录名**：见「它是什么」里那段 —— 改标识要动部署脚本、要在每个 profile 里先卸后装，装漏一步就是两套插件抢同一棵树的第一个位置（真机上已经见过这种互抢：一次探针漏了两个实例，它们每分钟把对方挤下去一次）。
 2. **不设行数上限**：用户要的是「该看的都看得到」；真长了，折叠一下就是一行。
-3. **不做「全部标记已读」**：那等于替用户打开所有会话，效果与「清空关注」无法区分，且会把正在跑的东西一起按掉。要看就点，点开即已读 —— 这是 dsh 本来的语义，本插件不另造一份。
+3. **不做「全部标记已读」（批量）**：那等于替用户打开所有会话，效果与「清空关注」无法区分，且会把正在跑的东西一起按掉。**单行**的「标记已读 / 未读」在右键菜单里有；这里不做的是**一键全清**。
 4. **不做删除**：需求就是「不能删除」，而且它本来不是一个实体。
 5. **不在行上内联标注所属工作区**：会新造文案、挤占时间格子；「它是谁家的」改由悬停浮窗回答。
 6. **浮窗不可点**（原生卡片点一下可以复制标题/路径）：要可点就得先做「鼠标从行移到卡上不许收起」的桥接，否则移到卡上它就消失了；换来的只是「复制一个标题」，而它还要横在正文区上面多抢一次点击。不如让人直接读。
@@ -221,11 +238,12 @@ div.adg-ps-group[data-adg-follow-group]
 ## 不变量
 
 - **I1** 只能是侧边栏会话树的**第一个子节点**；没有原生工作区分组时不出现（不是为了省事，而是那时用户看不到任何工作区目录，凭空多一个「关注」会失去参照）。
-- **I2** 写操作只有一对：`uiWorkspace.pinSession(id)` 与 `uiWorkspace.unpinSession(id)`（没有路由、没有 `fetch`、不落盘），且只在对应方向的权限允许时那颗按钮才存在；被拒时那一行必须出现可见的失败态（不许只剩一条 console）。
-- **I3** 卸载后 DOM 与样式零残留（`[data-adg-follow-group]`、`[data-adg-follow-tip]` 与自己的 `<style>` 都必须消失）。
+- **I2** 写操作只有四处，各走一条既有入口：`uiWorkspace.pinSession(id)` / `uiWorkspace.unpinSession(id)`（没有路由、没有 `fetch`）、重命名 `sessions.using(...)`、标记未读（本地两键）。不落盘任何**文件**、无路由；图钉只在对应方向权限允许时才存在，被拒时那一行必须出现可见的失败态（不许只剩一条 console）；重命名 / 复制失败也要可见（弹窗错误 / 气泡）。
+- **I3** 卸载后 DOM 与样式零残留（`[data-adg-follow-group]`、`[data-adg-follow-tip]`、右键菜单 `[data-adg-follow-menu]`、复制气泡 `[data-adg-follow-toast]`、重命名弹窗 `[data-adg-follow-modal]` 与自己的 `<style>` 都必须消失）。
 - **I4** 一个会话最多出现一行；出现即代表它**此刻**在 `pinnedSessionIds` 里，或它此刻的状态不是 idle（在跑 / 子代理在跑 / 待处理 / 未读完成任一）。
 - **I5** 浮窗的左边缘**永不小于**行的右边缘（不遮挡侧边栏任何一个会话标题），且卸载后节点与样式一起消失。
 - **I6** 图钉只在悬停 / 键盘聚焦时可见，点它**只**做置顶或取消置顶（不打开会话）；权限不允许时它不存在，而不是存在但点不动 —— 连带地，那一行悬停时右侧整条静止带（标签 / 时间 / 常显钉）都**不换**掉（`:has` 守卫）；触屏上只藏时间、保留待处理标签。
 - **I7** 重建不许把键盘用户甩到 `body`：焦点在哪一行就还回哪一行（在按钮上的还回按钮），那一行没了就落到原位置那一行，再不行回组头。
-- **I8** 组的内容只由「置顶集合 + 状态表 + 会话目录（含 `projectionsBySession` 的子代理目录）」三份数据决定，没有任何本地副本：状态一变、置顶一变，下一次通知就重画；插件自己不写、不缓存、不乐观更新。
+- **I8** 行的**去留**只由「置顶集合 + 状态表 + 会话目录（含 `projectionsBySession` 的子代理目录）」三份数据决定，没有任何本地副本：状态一变、置顶一变，下一次通知就重画。**唯一的本地叠加**是「手动标记未读」——它只往行首加一颗蓝点、不改变行的去留；插件对宿主写操作（置顶 / 重命名）不做缓存、不乐观更新。
 - **I9** 自己的节点**不写 `data-row-key`**（行键在 `data-adg-key` 上）：dsh 的 `AnimatedRows` 用那个属性建 FLIP 位置表并克隆「不在本次集合里」的键，同键还会与原生行相撞。
+- **I10** 行首蓝点只表示「手动标记未读」：它来自 `adg.following.unread` ∪ `dsm-manual-unread-v1` 的并集，与 dsh 的「完成未读」（绿点 `completionUnread`）是两回事；标记 / 取消都不改会话真实已读态，取消时优先点原生 `[data-dsm-dot]` 让 dsm 自己更新（缓存 / 存储 / 重绘一起），点不到才退回删存储。
