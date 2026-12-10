@@ -1689,24 +1689,32 @@ foreach ($spec in @(
   if ($destMissing.Count -gt 0) {
     $installNotes += "稳定副本 $($spec.Pkg) 缺 $($destMissing.Count) 个清单内文件（$($destMissing[0])…）—— 拷贝没落地（目录建不出来？），该插件会装不完整"
   }
-  $destExtra = @(Get-ChildItem -LiteralPath $spec.Dest -Recurse -File | ForEach-Object { $_.FullName.Substring($spec.Dest.Length + 1) } | Where-Object { $spec.Files -notcontains $_ })
-  if ($destExtra.Count -gt 0) {
-    $installNotes += "稳定副本 $($spec.Pkg) 有 $($destExtra.Count) 个清单外文件（$($destExtra[0])…）—— 不是本脚本装的，建议删掉（否则会被复制进各 profile）"
+  if ($spec.Files) {
+    $destExtra = @(Get-ChildItem -LiteralPath $spec.Dest -Recurse -File | ForEach-Object { $_.FullName.Substring($spec.Dest.Length + 1) } | Where-Object { $_ -notmatch '\\node_modules\\' -and ($spec.Files -notcontains $_) })
+    if ($destExtra.Count -gt 0) {
+      $installNotes += "稳定副本 $($spec.Pkg) 有 $($destExtra.Count) 个清单外文件（$($destExtra[0])…）—— 不是本脚本装的，建议删掉（免得误导排查）"
+    }
   }
   # 只按清单补（不按目录树）—— 清单外的历史残留不该被复制进任何 profile；源里没有的项已在 $destMissing 报过
   $expected = @($spec.Files | Where-Object { $_ -ne 'cli.mjs' -and (Test-Path -LiteralPath (Join-Path $spec.Dest $_)) })
   foreach ($copyDir in (Get-ChildItem -Path (Join-Path $root "profiles\*\node_modules\$($spec.Pkg)") -Directory -ErrorAction SilentlyContinue)) {
-    $missing = @($expected | Where-Object { -not (Test-Path -LiteralPath (Join-Path $copyDir.FullName $_)) })
-    if ($missing.Count -gt 0) {
-      # 直接从稳定副本补齐：dsh plugin add 对"依赖已在 manifest 里"的包是空操作，补不了这种缺文件。
-      foreach ($m in $missing) {
+    # 缺文件 / 不是硬链接 / 与稳定副本内容不同，都算要对齐（否则稳定副本改了这个 profile 会静默跑旧副本）
+    $stale = @($expected | Where-Object {
+      $to = Join-Path $copyDir.FullName $_
+      if (-not (Test-Path -LiteralPath $to)) { $true }
+      elseif ((Get-Item -LiteralPath $to).LinkType -ne 'HardLink') { $true }
+      else { try { (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $spec.Dest $_) -Algorithm SHA256).Hash } catch { $false } }
+    })
+    if ($stale.Count -gt 0) {
+      foreach ($m in $stale) {
         $to = Join-Path $copyDir.FullName $m
         $toDir = Split-Path -Parent $to
         if (-not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
+        if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
         try { New-Item -ItemType HardLink -Path $to -Target (Join-Path $spec.Dest $m) -Force | Out-Null }
         catch { Copy-Item -Force -LiteralPath (Join-Path $spec.Dest $m) -Destination $to }
       }
-      $installNotes += "$($copyDir.Parent.Parent.Name) : $($spec.Pkg) 的 profile 副本缺 $($missing.Count) 个文件（$($missing[0])…）—— 已从稳定副本补齐，重启 dsh 后生效"
+      $installNotes += "$($copyDir.Parent.Parent.Name) : $($spec.Pkg) 的 profile 副本 $($stale.Count) 个文件缺失或未与稳定副本同步 —— 已重建硬链接，重启 dsh 后生效"
     }
   }
 }

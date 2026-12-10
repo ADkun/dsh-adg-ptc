@@ -974,14 +974,19 @@ for (const pair of pairs) {
   for (const name of fs.readdirSync(profilesDir)) {
     const copy = path.join(profilesDir, name, "node_modules", pkg);
     if (!fs.existsSync(copy)) continue;
-    const missing = expected.filter(r => !fs.existsSync(path.join(copy, r)));
-    if (missing.length) {
-      for (const r of missing) {
-        const to = path.join(copy, r);
+    const stale = expected.filter(r => {
+      const to = path.join(copy, r), from = path.join(dest, r);
+      if (!fs.existsSync(to)) return true;
+      try { if (fs.statSync(to).nlink < 2) return true; return fs.readFileSync(to).compare(fs.readFileSync(from)) !== 0; } catch (e) { return false; }
+    });
+    if (stale.length) {
+      for (const r of stale) {
+        const to = path.join(copy, r), from = path.join(dest, r);
         fs.mkdirSync(path.dirname(to), { recursive: true });
-        try { fs.linkSync(path.join(dest, r), to); } catch (e) { fs.copyFileSync(path.join(dest, r), to); }
+        if (fs.existsSync(to)) fs.rmSync(to, { force: true });
+        try { fs.linkSync(from, to); } catch (e) { fs.copyFileSync(from, to); }
       }
-      console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本缺 " + missing.length + " 个文件（" + missing[0] + "…）—— 已从稳定副本补齐，重启 dsh 后生效");
+      console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本 " + stale.length + " 个文件缺失或未同步 —— 已重建硬链接，重启 dsh 后生效");
     }
   }
 }' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest" "adg-context-tools=$ctx_tools_dest"
