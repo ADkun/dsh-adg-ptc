@@ -10,12 +10,14 @@
     ".": "./index.mjs",
     "./client": "./client.js",
     "./lib/bookmarks.mjs": "./lib/bookmarks.mjs",
+    "./lib/outline.mjs": "./lib/outline.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "index.mjs",
     "client.js",
     "lib/bookmarks.mjs",
+    "lib/outline.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",
