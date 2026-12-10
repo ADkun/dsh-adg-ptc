@@ -182,7 +182,7 @@ window.__ModuleLoader__.load({
       '.atb_mgr_chip_x{opacity:.7;font-size:13px;line-height:1}',
       '.atb_mgr_chipstatic{display:inline-flex;align-items:center;appearance:none;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
       // hover 轮次 chip 弹出的问答预览（仿 dsh 会话页右侧 TurnNavigator 的悬停气泡：强 prompt 一行 + caption response 三行）。
-      '.atb_mgr_tip{box-sizing:border-box;z-index:60;display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:hidden;padding:10px 12px;border-radius:var(--dsw-radius-lg,16px);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b));box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.45));pointer-events:none}',
+      '.atb_mgr_tip{box-sizing:border-box;z-index:2147483000;display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:hidden;padding:10px 12px;border-radius:var(--dsw-radius-lg,16px);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b));box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.45));pointer-events:none}',
       '.atb_mgr_tip_prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;font-size:13px;font-weight:600;line-height:1.35}',
       '.atb_mgr_tip_response{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}',
       '.atb_mgr_foot{display:flex;align-items:center;gap:8px}',

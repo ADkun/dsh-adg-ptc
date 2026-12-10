@@ -733,6 +733,7 @@ test('书签管理页：hover 轮次 chip 弹出仿原生问答预览（viewport
   assert.equal(source.includes("className: 'atb_mgr_tip_response'"), true, 'response 行');
   assert.equal(source.includes('.atb_mgr_tip_prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;'), true, 'prompt 单行截断');
   assert.equal(source.includes('.atb_mgr_tip_response{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;'), true, 'response 三行截断');
+  assert.equal(source.includes('.atb_mgr_tip{box-sizing:border-box;z-index:2147483000;'), true, '气泡 z-index 高于设置弹层(~1000)，避免在「更多→设置」里被盖住');
   assert.equal(source.includes("window.addEventListener('scroll', hide, true)"), true, '滚动即收起，避免气泡与 chip 脱位');
   assert.equal(source.includes("require('react-dom')"), true, 'react-dom 提供 createPortal');
   assert.equal(source.includes('createPortal(tipNode, document.body)'), true, '气泡 portal 到 body：不被 overflow 裁切、不被 transform 祖先错位');
