@@ -132,7 +132,9 @@ last_reviewed: 2026-10-05
 
 1. 清单项在源目录里真实存在（清单指向不存在的文件）；
 2. 源 `package.json` 的 `files` 每一项都在清单里；
-3. 从入口（`index.mjs` / `index.js` / `client.js`）出发、按**相对 import 递归**收集到的每个本地文件都在清单里（相对路径按引用者所在目录解析 —— `lib/user-settings.mjs` 里的 `'./toast.mjs'` 指 `lib/toast.mjs`）。
+3. 源 `package.json` 的 `main` / `exports`（全部字符串目标）/ `dsh.bundle.patch` / `dsh.client` 指向的文件都在清单里 —— 这批**不经 import**、靠 manifest 加载（`client.js` 走 `exports`、`cordis.patch.yml` 走 `dsh.bundle.patch`），是第 4 条 import 图的盲区；
+4. 清单里**每个 JS 文件**都当入口，按**相对 import 递归**收集到的每个本地文件都在清单里（相对路径按引用者所在目录解析 —— `lib/user-settings.mjs` 里的 `'./toast.mjs'` 指 `lib/toast.mjs`；`cli.mjs` 这类不在 `index` import 图上的入口也算）；
+5. 同一模块同时出现在两份安装脚本里时，两份清单逐项一致；每个带 `package.json` 的 `subplugins/<dir>` 至少被一个 `install.ps1` 部署块覆盖（新增模块不会静默漏配）。
 
 清单有重复项只判 WARN。**不负责**：证明拷贝真能成功（权限、盘满）、证明装进 profile 后运行期效果（那是真实重启验收）。
 

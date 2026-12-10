@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// 部署清单与源码的一致性机检：install.ps1 / install.sh 里每个 "拷哪些文件" 的手写清单，
-// 必须覆盖该模块的 package.json `files` 与运行期真实 import 的每个本地文件。
-// 唯一失败模式（也是它存在的理由）：install.ps1 的 $tbFiles 曾漏 lib\\outline.mjs，
+// 部署清单一致性机检：install.ps1 / install.sh 里每个「拷哪些文件」的手写清单，
+// 必须覆盖该模块 package.json 声明的入口（main / exports / dsh.bundle.patch / dsh.client）
+// 与运行期真实 import 的每个本地文件。
+// 唯一失败模式（也是它存在的理由）：install.ps1 的 $tbFiles 曾漏 lib\outline.mjs，
 // 装进 profile 后 index.mjs 的静态 import 解析不到，dsh 启动即 ERR_MODULE_NOT_FOUND。
-// 退出码：0 通过 / 1 有 ERROR / 2 读不到安装脚本。
+// 退出码：0 通过（可带 WARN）/ 1 有 ERROR / 2 读不到安装脚本。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,28 +34,45 @@ function psBlocks(text) {
   return blocks;
 }
 
-// Bash：<key>_src="$here/<dir>" 配 for <key>_rel in a b lib/c \\ 续行 ; do
+// Bash：<key>_src="$here/<dir>" 配 for <key>_rel in a b lib/c \ 续行 ; do（# 起为注释，剥掉）
 function shBlocks(text) {
   const srcs = new Map();
   for (const m of text.matchAll(/([A-Za-z][\w]*)_src="\$here\/?([^"]+)"/g)) srcs.set(m[1], norm(m[2]));
   const blocks = [];
   for (const m of text.matchAll(/for\s+([A-Za-z][\w]*)_rel\s+in\s+([\s\S]*?);\s*do/g)) {
     const key = m[1];
+    const raw = m[2].replace(/\\\s*\n/g, ' ').replace(/(^|\s)#[^\n]*/g, ' ');
     blocks.push({
       key,
       line: lineOf(text, m.index),
       src: srcs.get(key) ?? null,
-      items: m[2].replace(/\\\s*\n/g, ' ').split(/\s+/).filter(Boolean).map(norm),
+      items: raw.split(/\s+/).filter(Boolean).map(norm),
     });
   }
   return blocks;
 }
 
-// 从入口文件出发，按静态相对 import 递归收集该模块运行期必须存在的文件
-const ENTRY = ['index.mjs', 'index.js', 'client.js'];
-function runtimeFiles(srcDir, items) {
+// package.json 声明了、运行期会加载的文件集合（不经 import 的那批：client.js 走 exports、cordis.patch.yml 走 dsh.bundle.patch）
+function manifestFiles(pkg) {
+  const out = new Set();
+  const collect = (v) => {
+    if (typeof v === 'string') {
+      if (v.startsWith('./')) out.add(norm(v));
+      return;
+    }
+    if (v && typeof v === 'object') for (const k of Object.keys(v)) collect(v[k]);
+  };
+  collect(pkg.main);
+  collect(pkg.exports);
+  collect(pkg.dsh);
+  return out;
+}
+
+// 从给定入口出发，按静态相对 import 递归收集闭包（相对路径按引用者所在目录解析）
+const JS_EXT = /\.(mjs|cjs|js)$/;
+function importClosure(srcDir, roots) {
   const wanted = new Map(); // 文件 -> 第一个引用它的文件
-  const queue = ENTRY.filter((f) => fs.existsSync(path.join(srcDir, f)));
+  const queue = roots.filter((f) => fs.existsSync(path.join(srcDir, f)));
   const seen = new Set(queue);
   while (queue.length) {
     const rel = queue.shift();
@@ -65,10 +83,9 @@ function runtimeFiles(srcDir, items) {
       continue;
     }
     for (const m of src.matchAll(/(?:from|import)\s*\(?\s*['"](\.\/[^'"]+)['"]/g)) {
-      // 相对路径按引用者所在目录解析：lib\user-settings.mjs 里的 './toast.mjs' 指的是 lib/toast.mjs
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(norm(rel)), norm(m[1])));
       if (!wanted.has(target)) wanted.set(target, rel);
-      if (!seen.has(target) && /\.(mjs|cjs|js)$/.test(target)) {
+      if (!seen.has(target) && JS_EXT.test(target)) {
         seen.add(target);
         queue.push(target);
       }
@@ -81,6 +98,8 @@ const errors = [];
 const warns = [];
 let blockCount = 0;
 const perScript = new Map();
+const psSources = new Set();
+const itemsBySource = { 'install.ps1': new Map(), 'install.sh': new Map() };
 
 for (const { file, parser } of [
   { file: 'install.ps1', parser: psBlocks },
@@ -88,7 +107,7 @@ for (const { file, parser } of [
 ]) {
   const abs = path.join(root, file);
   if (!fs.existsSync(abs)) {
-    console.error(`ERROR 读不到 ${file}（本脚本按仓库根定位安装脚本，别在子目录里跑）`);
+    console.error(`ERROR 读不到 ${file}（按脚本自身位置定位仓库根，别只拷走这个脚本）`);
     process.exit(2);
   }
   const blocks = parser(fs.readFileSync(abs, 'utf8'));
@@ -100,6 +119,8 @@ for (const { file, parser } of [
       errors.push(`${where} 找不到对应的源目录变量 —— 解析不到 <key>Src / <key>_src，结构变了。`);
       continue;
     }
+    if (file === 'install.ps1') psSources.add(b.src);
+    itemsBySource[file].set(b.src, b.items);
     const srcDir = path.join(root, b.src);
     if (!fs.existsSync(srcDir)) {
       errors.push(`${where} 源目录不存在：${b.src}`);
@@ -110,28 +131,59 @@ for (const { file, parser } of [
       const dup = b.items.filter((x, i) => b.items.indexOf(x) !== i);
       warns.push(`${where} 清单有重复项：${[...new Set(dup)].join(', ')}`);
     }
-
     for (const rel of b.items) {
       if (!fs.existsSync(path.join(srcDir, rel))) {
         errors.push(`${where} 清单项在源里不存在：${rel}（${b.src}）`);
       }
     }
-
+    let pkg = null;
     try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(srcDir, 'package.json'), 'utf8'));
+      pkg = JSON.parse(fs.readFileSync(path.join(srcDir, 'package.json'), 'utf8'));
+    } catch {
+      // 没有 package.json 的纯静态部署不套下面两条
+    }
+    if (pkg) {
       for (const rel of pkg.files ?? []) {
         if (!listed.has(norm(rel))) {
           errors.push(`${where} package.json 的 files 里有 ${rel}，清单没写 —— 装进 profile 会缺这个文件。`);
         }
       }
-    } catch {
-      // 没有 package.json 的模块（纯静态文件部署）不套这条判据
+      for (const rel of manifestFiles(pkg)) {
+        if (!listed.has(rel)) {
+          errors.push(`${where} package.json 的 main/exports/dsh 指向 ${rel}，清单没写 —— 那个加载路径进 profile 后解析不到。`);
+        }
+      }
     }
-
-    for (const [rel, importer] of runtimeFiles(srcDir, b.items)) {
+    // 清单里每个 JS 文件都可能是入口（cli.mjs 这类不在 index 的 import 图上）
+    const roots = b.items.filter((f) => JS_EXT.test(f));
+    for (const [rel, importer] of importClosure(srcDir, roots)) {
       if (!listed.has(rel)) {
         errors.push(`${where} ${importer} 运行期 import 了 ${rel}，清单没写 —— 装进 profile 后启动即 ERR_MODULE_NOT_FOUND。`);
       }
+    }
+  }
+}
+
+// 同一个模块同时出现在两份安装脚本里时，两份清单必须逐项一致（本仓库声明两个脚本行为等价）
+for (const [src, psItems] of itemsBySource['install.ps1']) {
+  const shItems = itemsBySource['install.sh'].get(src);
+  if (!shItems) continue;
+  const onlyPs = psItems.filter((x) => !shItems.includes(x));
+  const onlySh = shItems.filter((x) => !psItems.includes(x));
+  if (onlyPs.length || onlySh.length) {
+    errors.push('install.sh 与 install.ps1 对 ' + src + ' 的部署清单不一致：仅 ps 有 [' + onlyPs.join(', ') + ']，仅 sh 有 [' + onlySh.join(', ') + ']。');
+  }
+}
+
+// 每个带 package.json 的 subplugins/<dir> 都必须被某个 install.ps1 部署块覆盖（新增模块不会静默漏配）
+const subRoot = path.join(root, 'subplugins');
+if (fs.existsSync(subRoot)) {
+  for (const e of fs.readdirSync(subRoot, { withFileTypes: true })) {
+    if (!e.isDirectory()) continue;
+    const rel = `subplugins/${e.name}`;
+    if (!fs.existsSync(path.join(root, rel, 'package.json'))) continue;
+    if (!psSources.has(rel)) {
+      errors.push(`${rel} 有 package.json，但 install.ps1 里没有任何部署块把它当源目录 —— 装了也不会被部署。`);
     }
   }
 }
@@ -142,6 +194,6 @@ const summary = [...perScript].map(([f, n]) => `${f} ${n} 个`).join(' / ');
 console.log(
   errors.length
     ? `部署清单：${blockCount} 个部署块（${summary}），ERROR ${errors.length}`
-    : `部署清单：${blockCount} 个部署块（${summary}），与 package.json files / 运行期 import 一致`,
+    : `部署清单：${blockCount} 个部署块（${summary}），与 package.json 声明 / 运行期 import 一致`,
 );
 process.exit(errors.length ? 1 : 0);

@@ -1,12 +1,12 @@
 # AGENTS.md — tools
 
-`tools/` 有七个脚本：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：不许残留安装期写死的上下文工具说明）、`flavors.mjs`（味道组表的单一事实来源，工具名与包名转导出运行期映射表）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有七个脚本：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块 `package.json` 声明的入口（`files` / `main` / `exports` / `dsh.*`）与运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：不许残留安装期写死的上下文工具说明）、`flavors.mjs`（味道组表的单一事实来源，工具名与包名转导出运行期映射表）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
 ```sh
 node tools/check-preset.mjs        # 校验仓库里的 preset/agent.cordis.yml（唯一文本真相源；exit 0 通过 / 1 有 ERROR / 2 读不到目标文件）
-node tools/check-subplugin-deploy.mjs   # 部署清单一致性：每张手写清单都要覆盖该模块 package.json 的 files 与运行期真实 import（exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本）
+node tools/check-subplugin-deploy.mjs   # 部署清单一致性：每张手写清单都要覆盖该模块 package.json 的 files / main / exports / dsh.* 与运行期真实 import 闭包（exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本）
 # 为什么非跑不可：清单漏一个文件，装进 profile 后 index.mjs 的静态 import 解析不到，dsh 启动即 ERR_MODULE_NOT_FOUND 而整个插件不激活
 # （真实故障：install.ps1 的 $tbFiles 曾漏 lib\outline.mjs，adg-turn-bookmarks 报 failed to import）。改任何 install.* 的清单或加删模块文件后跑一次。
 node tools/gen-preset-bundle.mjs   # 不带旗标 = plain；不传位置参数时才落到缺省出海目录 bundle/adg-ptc/（在 .gitignore 里，不手改）；install.* 每次安装都重跑生成器，且每次都显式传位置参数
@@ -32,7 +32,7 @@ node tools/resolve-flavor.mjs --list                                            
 
 判据是**退出码**，不是任何一次运行的字节数：生成物的大小会随 persona 正文的每一次编辑漂移，只有 `check-bundle-flavor.mjs` 的断言才是判据。
 
-退出码：`check-preset.mjs` — `0` 通过（允许有 WARN）/ `1` 有 ERROR / `2` 目标不存在或不是普通文件；stdout 里两行摘要是 `体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`gen-preset-bundle.mjs` — `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr；两个旗标叠加合法）。`check-bundle-flavor.mjs` — `0` 断言成立 / `1` 有 ERROR（生成物里残留 `**本会话的上下文工具` 旧说明、`- id: agent` 委派行不恰好一条、`compaction-basic` 的 `auto` 值或有无与该味道不符）/ `2` 参数、味道键或文件不对。`has-bundle.mjs` — 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）：`0` 正常输出（命中与未命中都只是数据，它**不因某个 profile 没挂那个包而失败**）/ `2` **用法错**（参数不成对等：缺 `profilesDir`、一个 profile 都没给、`--package=` 为空）。`resolve-flavor.mjs` — `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用。`flavors.mjs` 不是 CLI，没有退出码。`check-subplugin-deploy.mjs` — `0` 通过（可带 WARN，如清单有重复项）/ `1` 有 ERROR（清单项在源里不存在、清单漏了 `package.json` 的 `files` 项、清单漏了运行期 import 的本地文件、某个部署块解析不到源目录）/ `2` 读不到 `install.ps1` 或 `install.sh`。全部零依赖，不需要 `node_modules`。
+退出码：`check-preset.mjs` — `0` 通过（允许有 WARN）/ `1` 有 ERROR / `2` 目标不存在或不是普通文件；stdout 里两行摘要是 `体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`gen-preset-bundle.mjs` — `0` 成功 / `1` 输入缺失、形状不符或不认识的旗标（错误在 stderr；两个旗标叠加合法）。`check-bundle-flavor.mjs` — `0` 断言成立 / `1` 有 ERROR（生成物里残留 `**本会话的上下文工具` 旧说明、`- id: agent` 委派行不恰好一条、`compaction-basic` 的 `auto` 值或有无与该味道不符）/ `2` 参数、味道键或文件不对。`has-bundle.mjs` — 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）：`0` 正常输出（命中与未命中都只是数据，它**不因某个 profile 没挂那个包而失败**）/ `2` **用法错**（参数不成对等：缺 `profilesDir`、一个 profile 都没给、`--package=` 为空）。`resolve-flavor.mjs` — `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用。`flavors.mjs` 不是 CLI，没有退出码。`check-subplugin-deploy.mjs` — `0` 通过（可带 WARN，如清单有重复项）/ `1` 有 ERROR（清单项在源里不存在、清单漏了 `package.json` 的 `files` 项、清单漏了 `main`/`exports`/`dsh.*` 指向的入口、清单漏了运行期 import 闭包里的本地文件、同一模块在两份脚本里清单不一致、某个带 `package.json` 的 `subplugins/<dir>` 没有任何部署块覆盖、某个部署块解析不到源目录）/ `2` 读不到 `install.ps1` 或 `install.sh`。全部零依赖，不需要 `node_modules`。
 
 ## 红线
 
@@ -49,7 +49,7 @@ node tools/resolve-flavor.mjs --list                                            
 6. **生成物不许手改**：`bundle/adg-<味道>/`（如 `bundle/adg-plain/`、`bundle/adg-weave/`、`bundle/adg-bili-save-token-weave/`；不传位置参数时是 `bundle/adg-ptc/`）是 `gen-preset-bundle.mjs` 的产物，`.gitignore` 忽略、每次安装都被覆盖；`$DSH_HOME/bundles/` 下每种味道一个稳定目录，只是落点。**落点目录名不要写死**，以 `flavors.mjs` 的 `dirNameFor(key)` 为准（味道键里的 `+` 换成 `-`）。
    来源：产物是构建输出而非源文件，手改会在下一次安装时静默消失；载体：[机检] 重跑生成器 / 重跑 `install.*` 即被覆盖（[`testing-guide.md`](testing-guide.md) 的「手改过生成物」一行）。
 7. **部署清单必须由机检兜住：`package.json` 的 `files`、`install.ps1` / `install.sh` 的手写清单、模块里真实 import 的本地文件，三者任一处加删都要对齐。**
-   来源：清单漏一个文件，那个模块装进 profile 后运行期静态 import 解析不到，dsh 启动即 `ERR_MODULE_NOT_FOUND`、整个插件不激活（真实故障：`install.ps1` 的 `$tbFiles` 漏了 `lib\outline.mjs`，`adg-turn-bookmarks` 报 failed to import）；`package.json` 的 `files` 是给 npm pack 用的，安装脚本的清单是另一份，两边漂移不报错、只静默少文件。载体：[机检] `node tools/check-subplugin-deploy.mjs` ⇒ exit `0`；负例：从任一清单删掉一个被 import 的文件 ⇒ exit `1` 并指名"运行期 import 了 X，清单没写"。
+   来源：清单漏一个文件，那个模块装进 profile 后运行期静态 import 解析不到，dsh 启动即 `ERR_MODULE_NOT_FOUND`、整个插件不激活（真实故障：`install.ps1` 的 `$tbFiles` 漏了 `lib\outline.mjs`，`adg-turn-bookmarks` 报 failed to import）；`package.json` 的 `files` 是给 npm pack 用的，安装脚本的清单是另一份，两边漂移不报错、只静默少文件；**靠 `exports` / `dsh.bundle.patch` 加载的文件（如 `client.js`）不在 import 图上，两份同时漏时只有「读 `main`/`exports`/`dsh.*`」这条判据抓得住**。载体：[机检] `node tools/check-subplugin-deploy.mjs` ⇒ exit `0`；负例：从任一清单删掉一个被 import 的文件 ⇒ exit `1` 并指名"运行期 import 了 X，清单没写"。
 
 ## 上下文工具组（运行期动态，唯一映射表）
 

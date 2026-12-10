@@ -1359,7 +1359,7 @@ foreach ($name in $Profiles) {
     $tbInProfile = Join-Path $profileDir "node_modules\adg-turn-bookmarks\package.json"
     $tbNeedInstall = -not (Test-Path -LiteralPath $tbInProfile)
     if (-not $tbNeedInstall) {
-      $installNotes += "$name : adg-turn-bookmarks 已经在 node_modules 里"
+      $installNotes += "$name : adg-turn-bookmarks 已经在 node_modules 里（副本缺文件会在本脚本尾部依据稳定副本自动补齐）"
     } elseif (-not $dshInvoke) {
       $installNotes += "$name : 未找到 dsh 命令，跳过 adg-turn-bookmarks 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$tbDest`""
     } else {
@@ -1666,7 +1666,8 @@ if (Test-Path -LiteralPath $installSrc) {
 # 两个副本是**逐文件**硬链接，pnpm 只在 `dsh plugin add` 时拷文件 ⇒ 往某个包里加一个新文件后，
 # 重跑本脚本只更新稳定副本，已经装好的 profile 副本仍然缺那个文件 —— 表现是装载时 import 找不到
 # 模块（工具整条消失 / 设置页不出现），而且没有任何提示（2026-10-08 真发生过一次：
-# lib\user-settings.mjs 漏进了 notify 的拷贝清单）。这里统一报出来。
+# lib\user-settings.mjs 漏进了 notify 的拷贝清单）。这里统一**补齐并报出来**：直接从稳定副本逐文件复制到
+# 该 profile 副本，不走 dsh / pnpm（dsh plugin add 对 manifest 里已有的依赖是空操作，补不了缺文件）；dsh 在跑时改动要重启后才被加载。
 foreach ($spec in @(
     @{ Pkg = 'adg-notify'; Dest = $notifyDest },
     @{ Pkg = 'adg-delegate'; Dest = $delegateDest },
@@ -1691,7 +1692,14 @@ foreach ($spec in @(
   foreach ($copyDir in (Get-ChildItem -Path (Join-Path $root "profiles\*\node_modules\$($spec.Pkg)") -Directory -ErrorAction SilentlyContinue)) {
     $missing = @($expected | Where-Object { -not (Test-Path -LiteralPath (Join-Path $copyDir.FullName $_)) })
     if ($missing.Count -gt 0) {
-      $installNotes += "$($copyDir.Parent.Parent.Name) : $($spec.Pkg) 的 profile 副本缺 $($missing.Count) 个文件（$($missing[0])…）—— 关掉 dsh 后重跑本脚本，或 dsh plugin --profile $($copyDir.Parent.Parent.Name) add `"file:$($spec.Dest)`""
+      # 直接从稳定副本补齐：dsh plugin add 对"依赖已在 manifest 里"的包是空操作，补不了这种缺文件。
+      foreach ($m in $missing) {
+        $to = Join-Path $copyDir.FullName $m
+        $toDir = Split-Path -Parent $to
+        if (-not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
+        Copy-Item -Force -LiteralPath (Join-Path $spec.Dest $m) -Destination $to
+      }
+      $installNotes += "$($copyDir.Parent.Parent.Name) : $($spec.Pkg) 的 profile 副本缺 $($missing.Count) 个文件（$($missing[0])…）—— 已从稳定副本补齐，重启 dsh 后生效"
     }
   }
 }
