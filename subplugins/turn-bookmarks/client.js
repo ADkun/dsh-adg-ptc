@@ -26,6 +26,15 @@ window.__ModuleLoader__.load({
     const exports = module.exports;
     const React = require('react');
     const { createElement: h, useEffect, useMemo, useState } = React;
+    // hover 预览用 portal 挂到 document.body：既避开 .atb_mgr_page 的 overflow 裁切，也避开
+    // 设置弹层可能的 transform 祖先把 position:fixed 变成"相对它"定位。react-dom 不可用时退回内联。
+    let createPortal = null;
+    try {
+      const reactDom = require('react-dom');
+      if (reactDom && typeof reactDom.createPortal === 'function') createPortal = reactDom.createPortal;
+    } catch {
+      createPortal = null;
+    }
 
     const NS = 'adg.turnBookmarks';
     const ROUTE = '/api/adg-turn-bookmarks';
@@ -33,6 +42,8 @@ window.__ModuleLoader__.load({
     const inject = ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'];
     /** 重点色：用户点名要的粉色。 */
     const PINK = '#ff5c9d';
+    /** 悬停预览的估算高度（1 行强 prompt + 最多 3 行 caption + 上下内边距），用于判上/下翻转。 */
+    const TIP_EST_HEIGHT = 92;
     /** 书签管理面板 id：同时作 sidebar.panellist 的 id 与 main 面板的 key（图标注册也要同 id）。 */
     const SECTION_ID = 'turn-bookmarks';
 
@@ -170,6 +181,10 @@ window.__ModuleLoader__.load({
       '.atb_mgr_chip:hover{background:#ff5c9d1f}',
       '.atb_mgr_chip_x{opacity:.7;font-size:13px;line-height:1}',
       '.atb_mgr_chipstatic{display:inline-flex;align-items:center;appearance:none;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
+      // hover 轮次 chip 弹出的问答预览（仿 dsh 会话页右侧 TurnNavigator 的悬停气泡：强 prompt 一行 + caption response 三行）。
+      '.atb_mgr_tip{box-sizing:border-box;z-index:60;display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:hidden;padding:10px 12px;border-radius:var(--dsw-radius-lg,16px);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b));box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.45));pointer-events:none}',
+      '.atb_mgr_tip_prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;font-size:13px;font-weight:600;line-height:1.35}',
+      '.atb_mgr_tip_response{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}',
       '.atb_mgr_foot{display:flex;align-items:center;gap:8px}',
       '.atb_mgr_count{font-size:11px;color:var(--dsw-alias-label-tertiary)}',
       '.atb_mgr_clear{margin-left:auto}',
@@ -737,6 +752,41 @@ window.__ModuleLoader__.load({
 
     // ---- 书签管理页（左侧边栏面板 + 同名 main 面板的内容）----------------------------
 
+    // @adg-tip-helpers-begin
+    /**
+     * 计算 hover 预览在视口内的落点：优先放 chip 上方，上方不够则翻到下方；水平夹紧到 [margin, vw-width-margin]。
+     * 纯函数、只看输入（rect + 视口宽 + 估算高度），可离线用例钉住边界。
+     */
+    function placeTooltip(rect, viewportWidth, estHeight) {
+      const margin = 8;
+      const gap = 8;
+      const vw = typeof viewportWidth === 'number' && viewportWidth > 0 ? viewportWidth : 1024;
+      const width = Math.min(320, Math.max(160, vw - margin * 2));
+      let left = rect.left;
+      if (left + width > vw - margin) left = vw - width - margin;
+      if (left < margin) left = margin;
+      let top = rect.top - estHeight - gap;
+      if (top < margin) top = rect.bottom + gap;
+      return { left: Math.round(left), top: Math.round(top), width: Math.round(width) };
+    }
+    // @adg-tip-helpers-end
+
+    /** 聚合回包里的每书签轮预览 -> Map<轮次, {prompt,response}>；形状不对/两串皆空一律丢弃。 */
+    function cleanPreviews(raw) {
+      const map = new Map();
+      if (!Array.isArray(raw)) return map;
+      for (const entry of raw) {
+        if (entry === null || typeof entry !== 'object') continue;
+        const turn = entry.turn;
+        if (!Number.isInteger(turn) || turn < 0) continue;
+        const prompt = typeof entry.prompt === 'string' ? entry.prompt : '';
+        const response = typeof entry.response === 'string' ? entry.response : '';
+        if (prompt === '' && response === '') continue;
+        map.set(turn, { prompt, response });
+      }
+      return map;
+    }
+
     /** 把聚合路由回包收成可渲染的会话记录；空书签与坏记录直接丢。status 决定分页。 */
     function cleanSessions(raw) {
       const out = [];
@@ -754,6 +804,7 @@ window.__ModuleLoader__.load({
           updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : undefined,
           turns,
           status,
+          previews: cleanPreviews(record.previews),
         });
       }
       return out;
@@ -885,6 +936,7 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState(false);
       const [collapsed, setStateCollapsed] = useState(() => new Set(collapsedGroups));
       const [armed, setArmed] = useState(null);
+      const [tip, setTip] = useState(null);
       const [maintaining, setMaintaining] = useState(false);
       const [listState, setListState] = useState(() =>
         sessionsStore && sessionsStore.list && typeof sessionsStore.list.getSnapshot === 'function'
@@ -901,6 +953,14 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         collapsedGroups = collapsed;
       }, [collapsed]);
+
+      // 悬停预览是 viewport-fixed：页面一滚就与 chip 脱位，滚动即收起（捕获阶段能收到祖先滚动）。
+      useEffect(() => {
+        if (tip === null || typeof window === 'undefined') return undefined;
+        const hide = () => setTip(null);
+        window.addEventListener('scroll', hide, true);
+        return () => window.removeEventListener('scroll', hide, true);
+      }, [tip]);
 
       // 会话目录（标题）订阅。
       useEffect(() => {
@@ -1071,6 +1131,26 @@ window.__ModuleLoader__.load({
           else next.add(key);
           return next;
         });
+      }
+
+      /** 悬停或键盘聚焦某轮的 chip 时，按 chip 的视口矩形弹一个仿原生的问答预览（prompt 空则退回「第 N 轮」）。 */
+      function showTip(event, preview, turnNo) {
+        if (preview === undefined || preview === null) return;
+        const el = event === undefined || event === null ? undefined : event.currentTarget;
+        if (el === undefined || el === null || typeof el.getBoundingClientRect !== 'function') return;
+        const viewportWidth = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
+        const place = placeTooltip(el.getBoundingClientRect(), viewportWidth, TIP_EST_HEIGHT);
+        setTip({
+          turnNo,
+          prompt: typeof preview.prompt === 'string' && preview.prompt !== '' ? preview.prompt : turnText(t, turnNo),
+          response: typeof preview.response === 'string' ? preview.response : '',
+          left: place.left,
+          top: place.top,
+          width: place.width,
+        });
+      }
+      function hideTip() {
+        setTip(null);
       }
 
       function jumpTo(record, summary, turnNo) {
@@ -1268,27 +1348,38 @@ window.__ModuleLoader__.load({
                           : null,
                       ),
                       h('div', { className: 'atb_mgr_chips' },
-                        record.turns.map(turnNo =>
-                          editing
-                            ? h('button', {
-                                key: turnNo,
-                                type: 'button',
-                                className: 'atb_mgr_chip',
-                                title: t('remove'),
-                                onClick: () => removeTurn(record.sessionId, turnNo),
-                              },
-                                turnText(t, turnNo),
-                                h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
-                              )
-                            : h('button', {
-                                key: turnNo,
-                                type: 'button',
-                                className: 'atb_mgr_chipstatic',
-                                title: t('open') + ' · ' + turnText(t, turnNo),
-                                'aria-label': t('open') + ' · ' + turnText(t, turnNo),
-                                onClick: () => jumpTo(record, summary, turnNo),
-                              }, turnText(t, turnNo)),
-                        ),
+                        record.turns.map(turnNo => {
+                          if (editing) {
+                            return h('button', {
+                              key: turnNo,
+                              type: 'button',
+                              className: 'atb_mgr_chip',
+                              title: t('remove'),
+                              onClick: () => removeTurn(record.sessionId, turnNo),
+                            },
+                              turnText(t, turnNo),
+                              h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
+                            );
+                          }
+                          const preview = record.previews instanceof Map ? record.previews.get(turnNo) : undefined;
+                          const chipProps = {
+                            key: turnNo,
+                            type: 'button',
+                            className: 'atb_mgr_chipstatic',
+                            title: t('open') + ' · ' + turnText(t, turnNo),
+                            'aria-label': t('open') + ' · ' + turnText(t, turnNo),
+                            onClick: () => jumpTo(record, summary, turnNo),
+                          };
+                          if (preview !== undefined) {
+                            chipProps.onMouseEnter = event => showTip(event, preview, turnNo);
+                            chipProps.onMouseLeave = hideTip;
+                            chipProps.onFocus = event => showTip(event, preview, turnNo);
+                            chipProps.onBlur = hideTip;
+                            // 气泡在场且正是这一轮时，用 aria-describedby 把它挂到 chip：读屏焦点也能播报预览内容。
+                            chipProps['aria-describedby'] = tip !== null && tip.turnNo === turnNo ? 'atb-mgr-tip' : undefined;
+                          }
+                          return h('button', chipProps, turnText(t, turnNo));
+                        }),
                       ),
                       h('div', { className: 'atb_mgr_foot' },
                         h('span', { className: 'atb_mgr_count' }, countText(t, record.turns.length)),
@@ -1310,7 +1401,20 @@ window.__ModuleLoader__.load({
         );
       }
 
-      return h('div', { className: 'atb_mgr' }, children);
+      const page = h('div', { className: 'atb_mgr' }, children);
+      if (tip === null) return page;
+      const tipNode = h('div', {
+        key: 'atb-tip',
+        id: 'atb-mgr-tip',
+        className: 'atb_mgr_tip',
+        role: 'tooltip',
+        style: { position: 'fixed', top: tip.top + 'px', left: tip.left + 'px', width: tip.width + 'px' },
+      },
+        h('div', { className: 'atb_mgr_tip_prompt' }, tip.prompt),
+        tip.response !== '' ? h('div', { className: 'atb_mgr_tip_response' }, tip.response) : null,
+      );
+      if (typeof document === 'undefined' || createPortal === null) return h(React.Fragment, null, page, tipNode);
+      return h(React.Fragment, null, page, createPortal(tipNode, document.body));
     }
 
     /** main 面板的页面壳：layout 的 .mainPanel 不给滚动/内边距，这里补上（与 Adg 设置同口径）。 */

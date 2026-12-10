@@ -2,7 +2,7 @@
 title: turn-bookmarks 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-10
 ---
 
 # testing-guide.md — turn-bookmarks 验证
@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 35 / pass 35 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 48 / pass 48 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -28,6 +28,17 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | parseStore 容错：坏 JSON、错形状、缺 turns 一律当空列表 | 任何一种坏输入都不抛错 |
 | serializeStore 与 parseStore 往返一致，且带 version 与结尾换行 | 往返相等 + 文本以换行结尾 |
 | sessionDirCandidates：两种目录形态都给，且不含非法候选 | 含裸 id 与 `session-` 形态；坏 id 被过滤 |
+
+### `test/outline.test.mjs`（纯规则：轮次问答预览折叠）
+
+| 用例 | 钉住什么 |
+|---|---|
+| 预算常量与 dsh turnOutline 一致 | `PROMPT_PREVIEW_LIMIT === 50`、`RESPONSE_PREVIEW_LIMIT === 120` |
+| previewText：拼接/忽略非文本/压缩空白/非数组空 | 文本块空格拼接、非文本块与非法输入一律空；超预算截到 `limit-1` 再补 `…`、长度恰为 `limit` |
+| foldTurnPreviews：起轮/首问/提交回答 | `turn/start` 起轮、首条 `source.kind==='user'` 作 prompt、`turn/end` 提交最新 assistant 文本作 response |
+| foldTurnPreviews：被顶替的中间轮（无 turn/end）保留 prompt、response 留空 | 对齐 turnOutline：条目保留不整轮丢弃，草稿不提交 |
+| foldTurnPreviews：steering 不覆盖、reasoning 不冒充回答、顺序护栏、进行中只给 prompt | 同轮后续 user 不覆盖首问；assistant 只有 reasoning → response 空；倒序 start 被丢弃；无 turn/end 时 response 留空 |
+| parseEventLines：半行/坏行/非对象跳过 | 只吃 `{` 开头的行，坏 JSON 不抛 |
 
 ### `test/routing.test.mjs`（假 ctx / 假 req-res）
 
@@ -62,6 +73,9 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | 星标进操作栏行、交付卡不挤占 | 源码里有 `[data-turn-tail]{…column…position:relative…}`；星标绝对定位被 `[data-actions-reveal]` 门控（无操作栏的 `closing === null` 轮次不浮起），末子项 `margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))` 同样门控；星标尺寸是 `calc(28px + var(--dsh-content-font-delta,0px))`；正则挡住 `flex-direction:row` 与 `flex-flow:…row`（回归根因护栏） |
 | 星标默认隐藏、悬停/聚焦/已收藏才淡入 | 源码里 `.atb_star` 带 `cursor:pointer;opacity:0;transition:opacity 120ms ease,…`；`[data-turn-tail]:hover .atb_star,[data-chat-turn]:hover .atb_star,.atb_star:hover,.atb_star:focus-visible,.atb_star[data-on="1"]{opacity:1}`；`@media (hover:none){.atb_star{opacity:1}}`；正则挡住 `visibility:hidden`（不得把星标移出键盘焦点） |
 | DS Bot 皮肤解禁原生轮次导航 + 用户气泡让位（重叠需真机量） | 源码里 `@media (min-width:900px){body[data-bt-layout] div:has(> nav [class*="_marks"]){display:block!important}…>nav{display:block!important}… .bt-umsg [class*="_bubble"]{margin-right:60px!important}}`；断言命中用户消息层 `.bt-umsg [class*="_bubble"]`、不再给 `[data-chat-flow]` 加 padding、无 `padding-right:40px`；正则挡住 `eGxaPq_`/`pI_x6G_` 哈希；`startBotRail()` 派发一次 `resize` 并随 effect 卸载。实际气泡右缘/轨道左缘必须在 3080 真机量（源码测不出压字） |
+| GET 聚合：附带每个书签轮的问答预览 | 造 plain `session.v4.jsonl`（3 轮事件）、sidecar `[1,3]`；断言 `record.previews` 只含 turn 1/3（不补未收藏的 2）、prompt/response 与事件一致；并在状态用例里断言坏 zstd → `previews:[]` 不抛 |
+| 书签管理页：hover 轮次 chip 弹出仿原生问答预览 | R17：源码有 `cleanPreviews`、`record.previews instanceof Map`、`onMouseEnter/onMouseLeave/onFocus/onBlur`、`role:'tooltip'`、`position:'fixed'`、`atb_mgr_tip_prompt`/`atb_mgr_tip_response`（`-webkit-line-clamp` 1/3）、滚动捕获收起、`createPortal(tipNode, document.body)`、`id:'atb-mgr-tip'` + chip `aria-describedby` |
+| hover 预览定位（行为级） | 从 `@adg-tip-helpers` 抽 `placeTooltip`：贴右缘左移、上方不够翻下方、宽度夹 160..320、极窄视口不越右缘 |
 
 ## 测试测不到的（必须真机量）
 
@@ -94,5 +108,6 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **已观测布局、未观测交互**：星标位置与尺寸已在上表实测（同行、28px、不挤压、无操作栏轮次不浮起）；尚未观测「点一下是否变实心并带 `aria-pressed="true"`、并落到 sidecar」。量法：重启 dsh → 新建会话 → 点某轮末尾星标，看星变实心、`aria-pressed` 变 `true`，刷新后仍为实心。
 - **未观测**：刷新页面 / 重启 dsh 后收藏是否还在；量法：收藏后刷新页面，看星标是否仍为实心、轨道是否仍为粉色（读的是 sidecar）。
 - **未观测**：悬停刻度弹出的问题预览（dsh 自带）是否不受影响；量法：鼠标悬停任一**未收藏**与**已收藏**的刻度，确认气泡仍正常出现、文字颜色未被粉色污染。
+- **未观测**：装插件后，书签管理页悬停轮次 chip 是否弹出与会话页右侧轨道**同字**的问答预览（提问一行 + 回答三行、空提问退「第 N 轮」）、气泡是否不被窄侧边栏横向裁切、滚动时是否收起；量法：重启 dsh → 打开书签管理（侧边栏与「更多 → 设置」两处都看）→ 悬停某个已收藏轮次的 chip，与该会话右侧轨道悬停同一轮的气泡逐字比较；在窄侧边栏里悬停看气泡是否完整可见；滚动页面看气泡是否随即消失。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
 - **未观测**：左侧边栏「扩展」区是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题/轮次 chip 是否打开该会话并**自动定位到该书签轮次**；量法：重启 dsh → 点左侧边栏「扩展」区的「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 切到别的面板再回来，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题或某轮 chip，确认切到该会话且视口/目录栏定位到该轮（不是只打开会话顶部）。

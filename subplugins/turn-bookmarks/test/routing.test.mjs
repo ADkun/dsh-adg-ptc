@@ -28,6 +28,16 @@ function loadJumpHelpers() {
 }
 const jump = loadJumpHelpers();
 
+/** 抽出 client.js 里 @adg-tip-helpers 标记的纯函数（hover 预览的视口落点）。 */
+function loadTipHelpers() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('// @adg-tip-helpers-begin');
+  const end = source.indexOf('// @adg-tip-helpers-end', begin + 1);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带 hover 预览定位纯函数标记');
+  const body = source.slice(begin, end);
+  return new Function('"use strict";' + body + '\nreturn { placeTooltip };')();
+}
+
 /** 一个假刻度：只实现自动定位真的用到的 DOM 面，不做完整 DOM 模拟。 */
 function fakeButton(index, turn, nav) {
   const attrs = { 'data-index': String(index), 'aria-label': '跳转到第 ' + turn + ' 轮' };
@@ -270,6 +280,7 @@ test('GET 聚合：按磁盘真值标注 active / archived / deleted 三种状�
   assert.equal(byId['session-active'].status, 'active');
   assert.equal(byId['session-archived'].status, 'archived');
   assert.equal(byId['session-deleted'].status, 'deleted');
+  assert.deepEqual(byId['session-active'].previews, [], '坏 zstd（内容为 x）解不出事件：预览退化为空数组，不抛错');
   assert.deepEqual(json.counts, { active: 1, archived: 1, deleted: 1 });
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -671,4 +682,73 @@ test('DS Bot 皮肤解禁原生轮次导航，让位命中用户气泡内容层�
     true,
     'startBotRail 必须随插件 effect 安装/卸载，不留全局观察器',
   );
+});
+
+test('GET 聚合：附带每个书签轮的问答预览（折叠会话日志，缺轮不补，多轮各归各位）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-turn-bookmarks-'));
+  const dir = path.join(root, 'D-slug', 'session-prev');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, STORE_FILE), serializeStore([1, 3]));
+  const line = (type, data) => JSON.stringify({ type, data });
+  const lines = [
+    line('turn/start', { turn: 1 }),
+    line('user/message', { content: [{ type: 'text', text: '第一个问题' }], source: { kind: 'user' } }),
+    line('assistant/message', { message: { content: [{ type: 'reasoning', text: '想' }, { type: 'text', text: '第一个回答' }] } }),
+    line('turn/end', { turn: 1 }),
+    line('turn/start', { turn: 2 }),
+    line('user/message', { content: [{ type: 'text', text: '第二个问题' }], source: { kind: 'user' } }),
+    line('assistant/message', { message: { content: [{ type: 'text', text: '第二个回答' }] } }),
+    line('turn/end', { turn: 2 }),
+    line('turn/start', { turn: 3 }),
+    line('user/message', { content: [{ type: 'text', text: '第三个问题' }], source: { kind: 'user' } }),
+    line('assistant/message', { message: { content: [{ type: 'text', text: '第三个回答' }] } }),
+    line('turn/end', { turn: 3 }),
+  ];
+  fs.writeFileSync(path.join(dir, 'session.v4.jsonl'), lines.join('\n') + '\n');
+  const route = harness(root);
+  const { status, json } = await request(route, 'GET', '');
+  assert.equal(status, 200);
+  const record = json.sessions.find(item => item.sessionId === 'session-prev');
+  assert.ok(record, '聚合里要有这条会话');
+  assert.equal(Array.isArray(record.previews), true, '每会话带 previews 数组');
+  const byTurn = Object.fromEntries(record.previews.map(entry => [entry.turn, entry]));
+  assert.deepEqual(Object.keys(byTurn).map(Number).sort((a, b) => a - b), [1, 3], '只给书签轮 1、3，不补未收藏的第 2 轮');
+  assert.deepEqual(byTurn[1], { turn: 1, prompt: '第一个问题', response: '第一个回答' });
+  assert.deepEqual(byTurn[3], { turn: 3, prompt: '第三个问题', response: '第三个回答' });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('书签管理页：hover 轮次 chip 弹出仿原生问答预览（viewport-fixed tooltip）', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes('function cleanPreviews(raw)'), true, '聚合回包的 previews 要收成 Map');
+  assert.equal(source.includes('previews: cleanPreviews(record.previews)'), true, 'cleanSessions 要带上每会话预览');
+  assert.equal(source.includes('record.previews instanceof Map ? record.previews.get(turnNo)'), true, 'chip 从 Map 取该轮预览');
+  assert.equal(source.includes('onMouseEnter = event => showTip(event, preview, turnNo)'), true, '悬停 chip 弹预览');
+  assert.equal(source.includes('onMouseLeave = hideTip'), true, '移开收起');
+  assert.equal(source.includes('onFocus = event => showTip(event, preview, turnNo)'), true, '键盘聚焦也弹');
+  assert.equal(source.includes('onBlur = hideTip'), true, '失焦收起');
+  assert.equal(source.includes("role: 'tooltip'"), true, '预览气泡带 role="tooltip"');
+  assert.equal(source.includes("position: 'fixed'"), true, 'viewport-fixed，窄容器(侧边栏)下不被裁切');
+  assert.equal(source.includes("className: 'atb_mgr_tip_prompt'"), true, 'prompt 行');
+  assert.equal(source.includes("className: 'atb_mgr_tip_response'"), true, 'response 行');
+  assert.equal(source.includes('.atb_mgr_tip_prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;'), true, 'prompt 单行截断');
+  assert.equal(source.includes('.atb_mgr_tip_response{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;'), true, 'response 三行截断');
+  assert.equal(source.includes("window.addEventListener('scroll', hide, true)"), true, '滚动即收起，避免气泡与 chip 脱位');
+  assert.equal(source.includes("require('react-dom')"), true, 'react-dom 提供 createPortal');
+  assert.equal(source.includes('createPortal(tipNode, document.body)'), true, '气泡 portal 到 body：不被 overflow 裁切、不被 transform 祖先错位');
+  assert.equal(source.includes("id: 'atb-mgr-tip'"), true, '气泡带稳定 id 供 aria-describedby 引用');
+  assert.equal(source.includes("tip.turnNo === turnNo ? 'atb-mgr-tip'"), true, 'chip 用 aria-describedby 关联当前气泡（读屏焦点也播报）');
+});
+
+test('hover 预览定位（行为级）：贴右缘左移、上方不够翻到下方、宽度夹在视口内、左缘不小于 margin', () => {
+  const tip = loadTipHelpers();
+  const right = tip.placeTooltip({ left: 1100, top: 400, right: 1160, bottom: 430 }, 1200, 92);
+  assert.equal(right.left, 1200 - right.width - 8, '右侧放不下就贴右缘左移');
+  assert.ok(right.left >= 8);
+  assert.equal(right.top, 300, '上方放得下就放 chip 上方（top - 高度 - 间隙）');
+  const flip = tip.placeTooltip({ left: 100, top: 20, right: 160, bottom: 50 }, 1200, 92);
+  assert.equal(flip.top, 58, '上方越界就翻到 chip 下方（bottom + 间隙）');
+  const narrow = tip.placeTooltip({ left: 10, top: 300, right: 70, bottom: 330 }, 200, 92);
+  assert.ok(narrow.width >= 160 && narrow.width <= 320, '宽度夹在 160..320');
+  assert.ok(narrow.left >= 8 && narrow.left + narrow.width <= 200, '极窄视口也不越右缘');
 });

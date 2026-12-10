@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import {
   MAX_TURNS,
@@ -27,6 +28,7 @@ import {
   serializeStore,
   sessionDirCandidates,
 } from './lib/bookmarks.mjs';
+import { foldTurnPreviews, parseEventLines } from './lib/outline.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 id。 */
 export const name = 'adg-turn-bookmarks';
@@ -124,6 +126,78 @@ export function locateSessionDir(root, sessionId) {
     }
   }
   return undefined;
+}
+
+const LOG_FILE_RE = /\.jsonl(\.zstd)?$/i;
+
+/** 会话目录里的日志文件（按名排序）；没有则空数组。 */
+function sessionLogFiles(dir) {
+  let files;
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return files.filter(name => LOG_FILE_RE.test(name)).sort();
+}
+
+/** 读一个会话目录的全部日志并解码为文本（.zstd 解压失败/无 zstd 支持则跳过该文件）；多文件按名拼接。 */
+function readSessionLogText(dir) {
+  const files = sessionLogFiles(dir);
+  if (files.length === 0) return '';
+  const parts = [];
+  for (const name of files) {
+    let buffer;
+    try {
+      buffer = fs.readFileSync(path.join(dir, name));
+    } catch {
+      continue;
+    }
+    try {
+      if (/\.zstd$/i.test(name)) {
+        if (typeof zlib.zstdDecompressSync !== 'function') continue; // 旧 node 无 zstd：预览留空，不报错
+        parts.push(zlib.zstdDecompressSync(buffer).toString('utf8'));
+      } else {
+        parts.push(buffer.toString('utf8'));
+      }
+    } catch {
+      // 坏 zstd 帧等：跳过这一份，别让整页 500
+    }
+  }
+  return parts.join('\n');
+}
+
+/** 日志签名（文件名:大小:mtime），用于折叠缓存失效；日志没动就不重算。 */
+function logSignature(dir) {
+  return sessionLogFiles(dir)
+    .map(name => {
+      try {
+        const stat = fs.statSync(path.join(dir, name));
+        return name + ':' + stat.size + ':' + stat.mtimeMs;
+      } catch {
+        return name + ':?';
+      }
+    })
+    .join('|');
+}
+
+/** 目录 -> {sig, previews} 的折叠缓存（同一日志签名命中即复用）。 */
+const previewsCache = new Map();
+
+/**
+ * 某会话"全部轮次"的问答预览（带缓存，按日志签名失效）。
+ * 供聚合与测试复用；读不到日志、坏帧、无 zstd 支持都退化为空对象，绝不抛。
+ * @param {string} dir 会话目录绝对路径
+ * @returns {Record<string, {prompt: string, response: string}>}
+ */
+export function sessionTurnPreviews(dir) {
+  const sig = logSignature(dir);
+  const cached = previewsCache.get(dir);
+  if (cached !== undefined && cached.sig === sig) return cached.previews;
+  const text = readSessionLogText(dir);
+  const previews = text === '' ? {} : foldTurnPreviews(parseEventLines(text));
+  previewsCache.set(dir, { sig, previews });
+  return previews;
 }
 
 /** 读 sidecar（不存在或损坏都当空列表）。 */
@@ -271,12 +345,21 @@ export async function listBookmarkedSessions(ctx) {
       const hasLog = dirHasSessionLog(dirPath);
       const isArchived =
         hasLog && sessionDirCandidates(session.name).some((candidate) => archived.has(normSessionId(candidate)));
+      const allPreviews = hasLog ? sessionTurnPreviews(dirPath) : {};
+      const previews = [];
+      for (const turn of turns) {
+        const entry = allPreviews[String(turn)];
+        if (entry !== undefined && (entry.prompt !== '' || entry.response !== '')) {
+          previews.push({ turn, prompt: entry.prompt, response: entry.response });
+        }
+      }
       records.push({
         sessionId: session.name,
         project: slug.name,
         updatedAt,
         turns,
         status: hasLog ? (isArchived ? 'archived' : 'active') : 'deleted',
+        previews,
       });
     }
   }

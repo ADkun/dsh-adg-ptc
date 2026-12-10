@@ -2,7 +2,7 @@
 
 本模块 = 一个 dsh 插件包 **`adg-turn-bookmarks`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在每轮回答末尾的尾部槽（`conversation.chat.turnTail`）放一颗星标按钮；点一下把这一轮收藏，再点一下取消。已收藏的轮次在**右侧目录栏（TurnNavigator）的轨道条**上染成粉色，正文里那一轮的**提问行左侧**也加一道粉线。轨道条本身就是按钮，**左键**由 dsh 原生跳转 —— 本插件不另造跳转，也绝不拦左键；在刻度条上**右键**即收藏/取消这一轮（与星标同一个开关）。另外在**左侧边栏「扩展」区**与**「更多 → 设置」**各注册一个**「书签管理」入口**（共用同一个页面）（同时注册同名 main 面板；图标由同一注册项提供，DSH 自己的 `sidebar.panel.icon` 工厂按 id 回头渲染它）：按会话列出**跨会话**的书签总览，书签**按所属工作区分组**（组名可折叠/展开，工具栏一键折叠全部），卡上只留会话标题；顶部按**「活跃 / 已归档」**分页（被归档的会话归「已归档」页，已删除会话的书签点**「维护」**一键清理，并按 `status` 标出 `active`/`archived`/`deleted`）；**一个「编辑」按钮统一切换全页可删态**（防误触），点会话标题或轮次 chip 走 `ctx.uiWorkspace.openSession(sessionId)` 打开会话，**并自动定位到该书签轮次**（先确认 `openSession` 真发起，再借 dsh 原生轨道按钮；目标刻度被虚拟化时按公开 DOM 契约探测 `scrollTop` 让它进窗口后点一次，不另造跳转、不接管 `click`；已归档卡不可跳）；进页面用模块级缓存**秒开**（入口靠 `main` + `sidebar.panellist` + `settings.section`（图标两处复用同一个组件），数据走 `GET` 聚合路由并按磁盘日志+归档集标注 `status`；标题取 `ctx.sessions.list`、工作区取 `ctx.workspaces`）。
+- **浏览器半边**（`client.js`）：在每轮回答末尾的尾部槽（`conversation.chat.turnTail`）放一颗星标按钮；点一下把这一轮收藏，再点一下取消。已收藏的轮次在**右侧目录栏（TurnNavigator）的轨道条**上染成粉色，正文里那一轮的**提问行左侧**也加一道粉线。轨道条本身就是按钮，**左键**由 dsh 原生跳转 —— 本插件不另造跳转，也绝不拦左键；在刻度条上**右键**即收藏/取消这一轮（与星标同一个开关）。另外在**左侧边栏「扩展」区**与**「更多 → 设置」**各注册一个**「书签管理」入口**（共用同一个页面）（同时注册同名 main 面板；图标由同一注册项提供，DSH 自己的 `sidebar.panel.icon` 工厂按 id 回头渲染它）：按会话列出**跨会话**的书签总览，书签**按所属工作区分组**（组名可折叠/展开，工具栏一键折叠全部），卡上只留会话标题；**悬停/聚焦某轮的轮次 chip 弹出该轮问答预览（仿 TurnNavigator：提问一行强 + 回答三行 caption，`createPortal` 到 body 的 viewport-fixed 气泡，空提问退「第 N 轮」）**；顶部按**「活跃 / 已归档」**分页（被归档的会话归「已归档」页，已删除会话的书签点**「维护」**一键清理，并按 `status` 标出 `active`/`archived`/`deleted`）；**一个「编辑」按钮统一切换全页可删态**（防误触），点会话标题或轮次 chip 走 `ctx.uiWorkspace.openSession(sessionId)` 打开会话，**并自动定位到该书签轮次**（先确认 `openSession` 真发起，再借 dsh 原生轨道按钮；目标刻度被虚拟化时按公开 DOM 契约探测 `scrollTop` 让它进窗口后点一次，不另造跳转、不接管 `click`；已归档卡不可跳）；进页面用模块级缓存**秒开**（入口靠 `main` + `sidebar.panellist` + `settings.section`（图标两处复用同一个组件），数据走 `GET` 聚合路由并按磁盘日志+归档集标注 `status`；标题取 `ctx.sessions.list`、工作区取 `ctx.workspaces`）。
 - **宿主半边**（`index.mjs`）：把某个会话的书签存成**该会话目录里的一个 sidecar 文件** `adg-turn-bookmarks.json`，并用一条同源栅栏保护的路由读写它。
 
 不注册任何工具。设计与不变量见 [design.md](design.md)，验证见 [testing-guide.md](testing-guide.md)。
@@ -28,7 +28,7 @@ node --test test                        # 单元测试：纯规则 + 路由（�
 node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必须加这个 flag
 ```
 
-零第三方依赖：只用 Node 内建能力与本模块的 `lib/bookmarks.mjs`；没有构建步骤，`main` 直接指 `./index.mjs`。
+零第三方依赖：只用 Node 内建能力（含 `node:zlib` 的 zstd 解压）与本模块的 `lib/bookmarks.mjs`（存储规则）与 `lib/outline.mjs`（轮次问答预览折叠，镜像 dsh `turnOutline`）；没有构建步骤，`main` 直接指 `./index.mjs`。
 
 ## 红线
 
@@ -50,6 +50,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 - **R14 书签管理页的标题取客户端会话目录（`ctx.sessions.list` 的 `SessionSummary.displayTitle`）、工作区取 `ctx.workspaces`（分组键用 id/路径、显示名用 `WorkspaceView.title`）但只作分组头（卡片不得重复显示工作区、反查不到统一归「未分组工作区」）；点标题（或轮次 chip）只在 `status==='active'` 且有 summary 时经 `ctx.uiWorkspace.openSession(sessionId)` 打开会话，只有 `openSession` 真发起后才登记 pending jump（10 秒过期、带探测位置），画家在目标会话按 DSH 轨道的 10px/轮契约探测 `scrollTop`、等刻度进虚拟窗口后对 dsh 原生轨道按钮补一次 `.click()`（轨道未渲染时先等它出现，不拿正文行回退提前消费；轨道已出现但候选耗尽才退而 `scrollIntoView` 到用户提问行；`aria-label` 读不到数字时按 `data-index` + `railTurns` 回退轮次；waiting 也按 150ms 节流，唤醒延迟由 `nextWakeDelay` 纯函数给出，早退由 `wakePendingJump` 的 `setTimeout` 自唤醒、清理时取消）；main 面板没有 `close`，设置页入口拿到 DSH 给的 `close` 时在登记 pending 后调用，避免会话在设置弹层后面打开；删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮。** 理由：标题是 dsh 会话日志投影出来的、工作区是会话所属目录的唯一可信来源，自造会与真实值漂移；跳转与定位都借 dsh 自己的机制（不改 dsh 代码、不新增 `click` 监听）；全局单编辑是为了防误触并省下每卡按钮的占位。载体：[机检] `test/routing.test.mjs` 的「点标题定位到书签」「点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click」+ 读 `client.js` 的 `jumpTo` / `consumePendingJump` / `@adg-jump-helpers` 纯函数 / `BookmarkManagerPage`。
 - **R15 书签管理页的「活跃 / 已归档 / 已删除」三态必须以磁盘真值为准：会话日志文件（`session*.jsonl(.zstd)?`）还在才算活跃或已归档（再看 id 是否在归档集 `ctx.get('workspaceRegistry').archivedSessionIds`，兜底读 `<DSH_HOME>/storages/workspace.json` 的 `global.archivedSessionIds`），没有日志文件就是已删除；「维护」只逐条 `DELETE` `status==='deleted'` 的 sidecar。禁止让 `GET /` 再调 `sessionPersistence.list()`。** 理由：被归档的会话仍在 `sessions.list` 里、被删除的会话已从 `sessions.list` 消失但 sidecar 还留着，只有磁盘日志能区分二者；`sessionPersistence.list()` 要读全库 header，进页面会慢。载体：[机检] `test/routing.test.mjs` 的「GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态」。
 - **R16 书签管理页必须「一个全局编辑按钮」而非逐卡编辑、工作区只作分组头（卡片不得再显示工作区）、分组用稳定键（同名不串组、同组不拆组）、组名可折叠/展开且工具栏有一个「折叠全部/展开全部」按钮（折叠键按 tab 隔离、不跨页、面板重开保留）、进页面秒开（模块级缓存 stale-while-revalidate，不每次全量重扫）。** 理由：逐卡编辑按钮多、易误点且占位；工作区提升为分组后一屏能看更多会话，重复画在每张卡上是冗余；用显示名当键会串组/拆组、短 id 当组名不可读；分组多了需要一键收拢；每次进页面都全量重扫会卡。载体：[机检] `test/routing.test.mjs` 的「书签管理页：…按工作区分组」与「书签管理页：按稳定键分组、组可折叠/展开、一键折叠不跨页」+ 读 `client.js` 的 `BookmarkManagerPage`（`editing` 布尔、`collapsed` 集合、`groupKeyOf`、`toggleGroup`、`allCollapsed`、`collapsedGroups`、`aggregateCache`、`useMemo` 分组映射）。
+- **R17 书签管理页的轮次问答预览必须与 dsh 的 `turnOutline` 同口径折叠会话日志、且只读不写：prompt/response 预算 50/120 字、只认 `source.kind==='user'` 首问、response 在 `turn/end` 提交最新 assistant 文本，镜像实现只在 `lib/outline.mjs`（不 import 任何 dsh 包）；`GET /` 只读日志、按日志签名缓存、坏帧/无 zstd 支持一律退化为空不抛；hover 气泡 `createPortal` 到 `document.body` 做 viewport-fixed，避开 `.atb_mgr_page` 的 overflow 裁切与弹层 transform 祖先错位。** 理由：自造预览格式会与"会话页轨道"显示不一致（同一轮两套字）；直接 import dsh 包会因包名随版本改名而脆断；预览是只读装饰，读日志绝不能引入写盘或 500。载体：[机检] `test/outline.test.mjs` 全表 + `test/routing.test.mjs` 的「GET 聚合：附带每个书签轮的问答预览」「书签管理页：hover 轮次 chip 弹出仿原生问答预览」「hover 预览定位（行为级）」+ 读 `index.mjs` 的 `sessionTurnPreviews` / `client.js` 的 `placeTooltip`。
 
 ## 跨模块路由
 
@@ -60,6 +61,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改路由或同源栅栏 | `index.mjs`（栅栏写法与 `subplugins/settings/index.js` 同源） | [testing-guide.md](testing-guide.md) 的「用例总表」 |
 | 加/改侧边栏与设置页的书签管理入口 | `client.js` 的 `BookmarkManagerPage` / `SECTION_ID` / `jumpTo` / `consumePendingJump` | [design.md](design.md) 的「书签管理页」 |
 | 改书签管理页的状态分类 / 维护 / 分页 | `index.mjs` 的 `listBookmarkedSessions` / `archivedIdSet` / `dirHasSessionLog` | [design.md](design.md) §3 的「聚合列表」与 §4b |
+| 改轮次问答预览（hover 气泡 / 折叠口径） | `lib/outline.mjs`（唯一折叠源）+ `index.mjs` 的 `sessionTurnPreviews` | [design.md](design.md) §3 的「轮次问答预览」与 §4b |
 | 改装载形状 | `install.ps1` 的 2b-7 / 4c-14 / 4c-15 步 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
@@ -78,4 +80,4 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 部署由 `install.ps1` 的第 2b-7 步（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与第 4c-14 / 4c-15 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `tool-parallel` 也没管）—— Windows 上装本模块走 `install.ps1`。
 
-**未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线；以及左侧边栏「扩展」区与「更多 → 设置」是否都出现「书签管理」入口并能列出书签、按**工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、卡上只留会话标题、按**活跃/已归档**分页、用**一个编辑按钮**统一删除、「维护」清掉已删除会话的书签、点标题/轮次打开会话并**自动定位到该书签轮次**。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写、状态分类与随滚动的重染。量法见同文件「未观测项」。
+**未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线；以及左侧边栏「扩展」区与「更多 → 设置」是否都出现「书签管理」入口并能列出书签、按**工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、卡上只留会话标题、按**活跃/已归档**分页、用**一个编辑按钮**统一删除、「维护」清掉已删除会话的书签、点标题/轮次打开会话并**自动定位到该书签轮次**、**悬停轮次 chip 是否弹出与会话页轨道同字的问答预览**。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写、状态分类与随滚动的重染。量法见同文件「未观测项」。
