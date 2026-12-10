@@ -66,14 +66,14 @@ window.__ModuleLoader__.load({
     /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
     const LOCALE_NS = 'adg-pinned-sessions';
     const DICT = {
-      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', moveUp: '上移', moveDown: '下移', renameFailed: '重命名失败', unread: '未读' },
-      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', moveUp: 'Move up', moveDown: 'Move down', renameFailed: 'Rename failed', unread: 'Unread' },
-      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', moveUp: '上へ移動', moveDown: '下へ移動', renameFailed: '名前の変更に失敗しました', unread: '未読' },
-      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', moveUp: 'Subir', moveDown: 'Bajar', renameFailed: 'Error al cambiar el nombre', unread: 'No leído' },
-      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', moveUp: 'Monter', moveDown: 'Descendre', renameFailed: 'Échec du renommage', unread: 'Non lu' },
-      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', moveUp: 'Nach oben', moveDown: 'Nach unten', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen' },
-      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', moveUp: 'Вверх', moveDown: 'Вниз', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано' },
-      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', moveUp: 'Mover para cima', moveDown: 'Mover para baixo', renameFailed: 'Falha ao renomear', unread: 'Não lido' },
+      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', moveUp: '上移', moveDown: '下移', renameFailed: '重命名失败', unread: '未读', locate: '定位', locateFailed: '无法定位到原工作区' },
+      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', moveUp: 'Move up', moveDown: 'Move down', renameFailed: 'Rename failed', unread: 'Unread', locate: 'Locate', locateFailed: 'Unable to locate in its workspace' },
+      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', moveUp: '上へ移動', moveDown: '下へ移動', renameFailed: '名前の変更に失敗しました', unread: '未読', locate: '場所を表示', locateFailed: '元のワークスペースで見つかりません' },
+      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', moveUp: 'Subir', moveDown: 'Bajar', renameFailed: 'Error al cambiar el nombre', unread: 'No leído', locate: 'Ubicar', locateFailed: 'No se pudo ubicar en su espacio de trabajo' },
+      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', moveUp: 'Monter', moveDown: 'Descendre', renameFailed: 'Échec du renommage', unread: 'Non lu', locate: 'Localiser', locateFailed: 'Introuvable dans son espace de travail' },
+      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', moveUp: 'Nach oben', moveDown: 'Nach unten', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen', locate: 'Verorten', locateFailed: 'Im Arbeitsbereich nicht auffindbar' },
+      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', moveUp: 'Вверх', moveDown: 'Вниз', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано', locate: 'Показать', locateFailed: 'Не удалось найти в рабочей области' },
+      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', moveUp: 'Mover para cima', moveDown: 'Mover para baixo', renameFailed: 'Falha ao renomear', unread: 'Não lido', locate: 'Localizar', locateFailed: 'Não foi possível localizar no espaço de trabalho' },
     };
     /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
     const ACTION_PIN = 'workspace/pinSession';
@@ -303,6 +303,51 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 「定位」要按顺序展开的组键：从最外层注册祖先到会话所属工作区。规则与 dsh 的
+     * owningGroupKey + 工作区树嵌套（按注册目录取最近祖先）一致 —— 只是反过来给出「从根到叶」
+     * 的展开次序，好让被折叠祖先挡住的会话也能被逐层展开、显出来。会话不属于任何工作区时
+     * 返回 ['']（Ungrouped 组的行键是空串）。纯函数，坏输入返回 []，绝不抛。
+     */
+    function revealGroupPath(items, sessionId) {
+      if (!Array.isArray(items)) return [];
+      const norm = p => {
+        const text = String(p === undefined || p === null ? '' : p);
+        const bs = String.fromCharCode(92);
+        // 对齐 dsh 的 folderPath：只有 Windows 形态（盘符或 UNC）才把反斜杠当分隔符；
+        // POSIX 路径里的反斜杠是合法文件名字符，原样保留，免得把不相干目录误判成父子。
+        const windows = /^[A-Za-z]:/.test(text)
+          || (text.length > 1 && text.charCodeAt(0) === 92 && text.charCodeAt(1) === 92);
+        return (windows ? text.split(bs).join('/') : text).replace(/\/+$/, '');
+      };
+      const owner = items.find(item => item && Array.isArray(item.sessionIds)
+        && item.sessionIds.some(raw => String(raw) === String(sessionId)));
+      if (!owner) return [''];
+      const chain = [];
+      const seen = new Set();
+      let current = owner;
+      while (current && !seen.has(String(current.workspaceId))) {
+        seen.add(String(current.workspaceId));
+        chain.unshift(String(current.workspaceId));
+        const currentPath = norm(current.path);
+        let parent = null;
+        let longest = -1;
+        if (currentPath !== '') {
+          for (const item of items) {
+            if (!item || typeof item.path !== 'string' || item.path === '') continue;
+            const candidate = norm(item.path);
+            if (candidate !== '' && candidate !== currentPath
+              && currentPath.startsWith(candidate + '/') && candidate.length > longest) {
+              parent = item;
+              longest = candidate.length;
+            }
+          }
+        }
+        current = parent;
+      }
+      return chain;
+    }
+
+    /**
      * 样式：尺寸与间距全部取自 dsh 自己的主题变量（行高 32、行内边距 12 − 3 的绘制内缩、
      * 圆角 --dsw-radius-md、分组间距 4、组内行距 2），所以这个目录看起来就是原生分组，
      * 与主题（深/浅/自定义色）同进同退。颜色只走变量，一个常量色都没有。
@@ -403,6 +448,10 @@ window.__ModuleLoader__.load({
 .adg-ps-modal-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .adg-ps-modal-primary{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary))}
 .adg-ps-modal-primary:hover{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary))}
+/* 「定位」高亮：给宿主会话行临时描一圈业务色，1.3s 淡出后由脚本摘掉属性、不留痕（只加在原生行上的自有属性，不碰 data-row-key）。 */
+[data-adg-reveal]{box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary);animation:adg-ps-reveal 1.3s ease-out forwards}
+@keyframes adg-ps-reveal{0%{box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary)}100%{box-shadow:inset 0 0 0 2px transparent}}
+@media (prefers-reduced-motion:reduce){[data-adg-reveal]{animation:none}}
 `;
 
     /**
@@ -500,6 +549,8 @@ window.__ModuleLoader__.load({
       const setUnread = options.setUnread || (() => {});
       const rename = options.rename || (() => Promise.resolve());
       const copyId = options.copyId || (() => Promise.resolve(false));
+      // 「定位」：把会话在侧边栏原工作区里滚出来并高亮（不打开会话）。失败由调用方弹一句 toast。
+      const locate = options.locate || (() => Promise.resolve(false));
       // 拖动排序 / 上移下移算出新顺序后，交回 apply 落本地并重画（mount 自己不碰存储）。
       const reorder = options.reorder || (() => {});
       // 文案按当前语言现取：菜单 / 弹窗每次打开都读一次，换语言后下次打开即变。
@@ -507,6 +558,7 @@ window.__ModuleLoader__.load({
         markRead: () => 'Mark as read', markUnread: () => 'Mark as unread',
         rename: () => 'Rename', copyId: () => 'Copy Session ID',
         copied: () => 'Session ID copied', copyFailed: () => 'Copy failed',
+        locate: () => 'Locate', locateFailed: () => 'Unable to locate in its workspace',
         renameFailed: () => 'Rename failed',
         renameTitle: () => 'Rename Session', cancel: () => 'Cancel',
       };
@@ -921,6 +973,14 @@ window.__ModuleLoader__.load({
           closeMenu();
           reorderVisible(row.id, 1);
         }, !canDown));
+        items.push(menuItem(labels.locate(), () => {
+          closeMenu();
+          Promise.resolve(locate(row.id, trigger)).then(ok => {
+            if (!ok) showToast(labels.locateFailed());
+          }).catch(() => {
+            showToast(labels.locateFailed());
+          });
+        }));
         items.push(menuItem(labels.rename(), () => {
           closeMenu();
           openRename(row);
@@ -1610,10 +1670,83 @@ window.__ModuleLoader__.load({
         };
       }
 
+      /**
+       * 「定位」：在侧边栏**原工作区**里把会话找出来 —— 展开它所属的分组（工作区树模式下连同
+       * 折叠着的祖先一起逐层展开），需要时点分组自己的「显示更多」越过行数水位线，最后滚到那一行
+       * 并给它 1.3s 高亮。**不打开会话**（点行才是打开）：定位只负责让用户看清它在哪。
+       * 全程只走公开 DOM 契约（[data-sidebar-list-area] / [data-row-key] / [role=tree]）与宿主数据
+       * （workspaces.list 的 sessionIds / path）；成功返回 true，找不到（rail 收起 / 搜索态 /
+       * 结构不符）返回 false 由调用方给一句 toast —— 绝不抛。
+       */
+      async function locateSession(sessionId, trigger) {
+        // 只在触发这一行所在的那个会话树座里找（万一将来有第二个会话面板，别定位到错的）；
+        // trigger 已被换掉/脱离时退回全页第一个 [data-sidebar-list-area]。
+        const scan = () => {
+          const near = trigger && typeof trigger.closest === 'function' ? trigger.closest('[data-sidebar-list-area]') : null;
+          const host = near !== null ? near : document.querySelector('[data-sidebar-list-area]');
+          return host === null ? [] : host.querySelectorAll('[data-row-key]');
+        };
+        const keyOf = element => element.getAttribute('data-row-key');
+        const findRow = () => {
+          for (const element of scan()) if (keyOf(element) === SESSION_PREFIX + sessionId) return element;
+          return null;
+        };
+        const findHeader = key => {
+          for (const element of scan()) if (keyOf(element) === 'workspace:' + key) return element;
+          return null;
+        };
+        const findOverflow = key => {
+          for (const element of scan()) if (keyOf(element) === 'overflow:' + key) return element;
+          return null;
+        };
+        // 滚到那一行并高亮：只加自己的属性 data-adg-reveal（样式见 STYLE），1.3s 后摘掉。
+        const reveal = element => {
+          if (typeof element.scrollIntoView === 'function') {
+            try { element.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+            catch (error) { try { element.scrollIntoView(); } catch (ignored) { /* 极旧环境没有无参重载，忽略 */ } }
+          }
+          element.setAttribute('data-adg-reveal', '');
+          window.setTimeout(() => {
+            try { element.removeAttribute('data-adg-reveal'); } catch (ignored) { /* 行已被换掉 */ }
+          }, 1300);
+        };
+        const snapshot = workspaces.list.getSnapshot();
+        const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
+        const keys = revealGroupPath(items, sessionId);
+        if (keys.length === 0) return false;
+        const ownerKey = keys[keys.length - 1];
+        const wait = ms => new Promise(resolve => { window.setTimeout(resolve, ms); });
+        for (let step = 0; step < 40; step += 1) {
+          const row = findRow();
+          if (row !== null) { reveal(row); return true; }
+          const owner = findHeader(ownerKey);
+          if (owner !== null) {
+            // 所属分组已在 DOM：折起就展开它；展开后行还没出来，就点它自己的「显示更多」越过水位线。
+            if (owner.getAttribute('aria-expanded') !== 'true') { owner.click(); await wait(60); continue; }
+            const more = findOverflow(ownerKey);
+            if (more !== null && more.getAttribute('aria-expanded') !== 'true') { more.click(); await wait(60); continue; }
+            return false;
+          }
+          // 所属分组被折叠的祖先挡住了（工作区树模式）：从最外层还看得见的祖先逐层往下展开。
+          let ancestor = null;
+          for (let index = 0; index < keys.length - 1; index += 1) {
+            const header = findHeader(keys[index]);
+            if (header !== null && header.getAttribute('aria-expanded') !== 'true') { ancestor = header; break; }
+          }
+          if (ancestor === null) return false;
+          ancestor.click();
+          await wait(60);
+        }
+        const settled = findRow();
+        if (settled !== null) { reveal(settled); return true; }
+        return false;
+      }
+
       view = mount({
         doc: document,
         read,
         openSession: id => { uiWorkspace.openSession(id); },
+        locate: locateSession,
         // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时：记一条 warn +
         // 在那一行上留 1.2 秒错误色（原生那边会弹自己的 toast，插件没有那个服务）。
         pin: (id, action, hostElement) => {
@@ -1634,6 +1767,8 @@ window.__ModuleLoader__.load({
           markUnread: () => own('markUnread'),
           moveUp: () => own('moveUp'),
           moveDown: () => own('moveDown'),
+          locate: () => own('locate'),
+          locateFailed: () => own('locateFailed'),
           rename: () => t('rename'),
           copyId: () => t('menu.sessionId'),
           copied: () => t('toast.sessionIdCopied'),
@@ -1674,6 +1809,7 @@ window.__ModuleLoader__.load({
     exports.name = 'adg-pinned-sessions';
     exports.followMembers = followMembers;
     exports.applyOrder = applyOrder;
+    exports.revealGroupPath = revealGroupPath;
     exports.statusRank = statusRank;
     exports.statusOf = statusOf;
     exports.effectiveStatus = effectiveStatus;

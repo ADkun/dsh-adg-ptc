@@ -424,3 +424,26 @@ test('applyOrder：未列出的行锚定在「默认顺序里前面最近的已�
   // 新增行 x（默认最前）在 order 里没有、也没有前驱 → 排最前。
   assert.deepEqual(ids(client.applyOrder([{ id: 'x' }, { id: 'a' }, { id: 'b' }], ['a', 'b'])), ['x', 'a', 'b']);
 });
+
+test('revealGroupPath：会话所属工作区（含工作区树祖先）按从根到叶给出，未分组落到空串', () => {
+  const posix = [
+    { workspaceId: 'root', path: '/proj', sessionIds: ['x'] },
+    { workspaceId: 'child', path: '/proj/app', sessionIds: ['s'] },
+    { workspaceId: 'other', path: '/other', sessionIds: [] },
+  ];
+  assert.deepEqual(client.revealGroupPath(posix, 's'), ['root', 'child'], '按注册路径取最近祖先，从根到叶');
+  assert.deepEqual(client.revealGroupPath(posix, 'x'), ['root'], '只属于根工作区就只有它一层');
+  assert.deepEqual(client.revealGroupPath(posix, 'missing'), [''], '不属于任何工作区 = Ungrouped 组（行键空串）');
+  assert.deepEqual(client.revealGroupPath(null, 's'), [], '坏输入返回空数组，不抛');
+  const windows = [
+    { workspaceId: 'a', path: 'D:\\work', sessionIds: [] },
+    { workspaceId: 'b', path: 'D:\\work\\app', sessionIds: ['w'] },
+  ];
+  assert.deepEqual(client.revealGroupPath(windows, 'w'), ['a', 'b'], 'Windows 反斜杠路径也能认出父子');
+  // POSIX 路径里的字面反斜杠是文件名字符、不是分隔符：不许把 '/root/sub' 误判成 '/root\sub\deep' 的祖先。
+  const posixBackslash = [
+    { workspaceId: 'a', path: '/root/sub', sessionIds: [] },
+    { workspaceId: 'b', path: '/root\\sub\\deep', sessionIds: ['q'] },
+  ];
+  assert.deepEqual(client.revealGroupPath(posixBackslash, 'q'), ['b'], 'POSIX 反斜杠不当分隔符，不误判父子');
+});

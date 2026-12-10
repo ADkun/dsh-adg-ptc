@@ -505,7 +505,7 @@ test('执行层：右键 → 标记已读 → 清掉 dsm 存储里的未读、�
   const menu = document.querySelector('[data-adg-follow-menu]');
   assert.ok(menu, '右键应弹出菜单');
   const items = menu.querySelectorAll('[role="menuitem"]');
-  assert.equal(items.length, 5, '五项：标记 / 上移 / 下移 / 重命名 / 复制');
+  assert.equal(items.length, 6, '六项：标记 / 上移 / 下移 / 定位 / 重命名 / 复制');
   assert.equal(items[0].textContent, 'T:markRead', 'b 处于未读 → 第一项是「标记已读」（文案来自自己词表）');
   items[0].click();
   assert.equal(document.querySelector('[data-adg-follow-menu]'), null, '点完菜单要收起');
@@ -609,5 +609,152 @@ test('执行层：点一行只打开会话（拖动不误触点击打开、点�
   const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
   rowB.querySelector('.adg-ps-pin').click();
   assert.deepEqual(opened, ['p'], '点图钉（置顶）不打开会话');
+  disposeAll();
+});
+
+test('执行层：右键 → 定位 → 在原生行上加高亮并滚入视野，但不打开会话', async () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  // 原生工作区分组已展开，目标会话行已在树上（模拟默认的「工作区」分组视图）。
+  tree.querySelector('[data-row-key="workspace:w1"]').setAttribute('aria-expanded', 'true');
+  const nativeRow = document.createElement('div');
+  nativeRow.setAttribute('data-row-key', 'session:b');
+  tree.appendChild(nativeRow);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const opened = [];
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, openSession: id => opened.push(id), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const items = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]');
+  assert.equal(items[3].textContent, 'T:locate', '第四项是定位（文案来自自己词表）');
+  items[3].click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(nativeRow.getAttribute('data-adg-reveal'), '', '原生行被加上定位高亮');
+  assert.deepEqual(opened, [], '定位不打开会话（点行才是打开）');
+  disposeAll();
+});
+
+test('执行层：右键 → 定位 → 原工作区里找不到时报一句 toast（不静默）', async () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  // 分组已展开，但目标行不在树上、也没有「显示更多」→ 找不到。
+  tree.querySelector('[data-row-key="workspace:w1"]').setAttribute('aria-expanded', 'true');
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[3].click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const toast = document.querySelector('[data-adg-follow-toast]');
+  assert.ok(toast, '定位失败要弹一句 toast，不许静默');
+  assert.equal(toast.textContent, 'T:locateFailed');
+  disposeAll();
+});
+
+test('执行层：右键 → 定位 → 所属分组折着时先点开它，再定位到行并高亮', async () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const header = tree.querySelector('[data-row-key="workspace:w1"]');
+  header.setAttribute('aria-expanded', 'false');
+  const nativeRow = document.createElement('div');
+  nativeRow.setAttribute('data-row-key', 'session:b');
+  // 模拟原生 onToggle：点一下组头就把行挂出来并把 aria-expanded 置 true。
+  header.addEventListener('click', () => {
+    header.setAttribute('aria-expanded', 'true');
+    if (nativeRow.parentNode === null) tree.appendChild(nativeRow);
+  });
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const opened = [];
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, openSession: id => opened.push(id), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[3].click();
+  for (let i = 0; i < 6 && nativeRow.getAttribute('data-adg-reveal') === null; i += 1) {
+    flush();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.equal(header.getAttribute('aria-expanded'), 'true', '定位点开了折叠的所属分组');
+  assert.equal(nativeRow.getAttribute('data-adg-reveal'), '', '展开后定位到那一行并高亮');
+  assert.deepEqual(opened, [], '定位不打开会话');
+  disposeAll();
+});
+
+test('执行层：右键 → 定位 → 行被行数水位线挡住时点「显示更多」越过它', async () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const header = tree.querySelector('[data-row-key="workspace:w1"]');
+  header.setAttribute('aria-expanded', 'true');
+  const nativeRow = document.createElement('div');
+  nativeRow.setAttribute('data-row-key', 'session:b');
+  const overflow = document.createElement('button');
+  overflow.setAttribute('data-row-key', 'overflow:w1');
+  overflow.setAttribute('aria-expanded', 'false');
+  overflow.addEventListener('click', () => {
+    overflow.setAttribute('aria-expanded', 'true');
+    if (nativeRow.parentNode === null) tree.appendChild(nativeRow);
+  });
+  tree.appendChild(overflow);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[3].click();
+  for (let i = 0; i < 6 && nativeRow.getAttribute('data-adg-reveal') === null; i += 1) {
+    flush();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.equal(overflow.getAttribute('aria-expanded'), 'true', '定位点开了「显示更多」');
+  assert.equal(nativeRow.getAttribute('data-adg-reveal'), '', '越过水位线后定位到那一行并高亮');
+  disposeAll();
+});
+
+test('执行层：右键 → 定位 → 工作区树里逐层展开折叠的祖先直到露出会话', async () => {
+  const { document, window, flush } = createDom();
+  const area = document.createElement('div');
+  area.setAttribute('data-sidebar-list-area', '');
+  document.body.appendChild(area);
+  const tree = document.createElement('div');
+  tree.setAttribute('role', 'tree');
+  area.appendChild(tree);
+  const headerA = document.createElement('div');
+  headerA.setAttribute('data-row-key', 'workspace:A');
+  headerA.setAttribute('aria-expanded', 'false');
+  tree.appendChild(headerA);
+  const headerC = document.createElement('div');
+  headerC.setAttribute('data-row-key', 'workspace:C');
+  const nativeRow = document.createElement('div');
+  nativeRow.setAttribute('data-row-key', 'session:b');
+  headerA.addEventListener('click', () => {
+    headerA.setAttribute('aria-expanded', 'true');
+    if (headerC.parentNode === null) { headerC.setAttribute('aria-expanded', 'false'); tree.appendChild(headerC); }
+  });
+  headerC.addEventListener('click', () => {
+    headerC.setAttribute('aria-expanded', 'true');
+    if (nativeRow.parentNode === null) tree.appendChild(nativeRow);
+  });
+  const client = loadExports(document, window);
+  const snapshot = { items: [
+    { workspaceId: 'A', path: '/x', title: 'A', sessionIds: [] },
+    { workspaceId: 'C', path: '/x/c', title: 'C', sessionIds: ['b'] },
+  ], pinnedSessionIds: ['b'], archivedSessionIds: [] };
+  const { ctx, disposeAll } = makeContext({ snapshot, list: BASE_LIST, statuses: new Map(), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[3].click();
+  for (let i = 0; i < 8 && nativeRow.getAttribute('data-adg-reveal') === null; i += 1) {
+    flush();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.equal(headerA.getAttribute('aria-expanded'), 'true', '展开了外层祖先 A');
+  assert.equal(nativeRow.getAttribute('data-adg-reveal'), '', '逐层展开后露出会话并高亮');
   disposeAll();
 });

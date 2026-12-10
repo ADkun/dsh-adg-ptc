@@ -10,7 +10,7 @@ last_reviewed: 2026-12-09
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 65 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 72 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -206,9 +206,21 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 拖动改序 | `dragstart → dragover（clientY 落在首行中点之上）→ dragend` → 顺序落本地、DOM 行序交换 | 执行层（runtime） |
 | 点行打开 | 点行调用 `openSession`；点图钉（置顶）不打开会话 | 执行层（runtime） |
 
+## 本次新增用例（右键「定位」）
+
+| 用例 | 判据 | 层 |
+|---|---|---|
+| revealGroupPath | 会话所属工作区（含工作区树祖先按注册路径取最近前缀）从根到叶给出；未分组落到 `['']`；坏输入返回 `[]`；Windows 反斜杠路径认父子、POSIX 路径里的字面反斜杠不当分隔符 | 单元（members） |
+| 定位契约 | 菜单有 `labels.locate()`、八语言 `locate`/`locateFailed` 各 8 条；纯函数 `revealGroupPath` 导出；`locateSession` 接到 mount 的 `locate`；高亮用 `data-adg-reveal`、不写 `data-row-key`；`locateSession` 体内不调 `openSession` | 文本契约（contract） |
+| 定位高亮 | 原生行已在树上时右键→定位：那一行加上 `data-adg-reveal`，且 `openSession` 一次都没被调用（定位不打开会话） | 执行层（runtime） |
+| 定位失败 | 所属分组已展开却找不到行、也没有「显示更多」：右键→定位后弹出 `data-adg-follow-toast`（文案 `locateFailed`），不静默 | 执行层（runtime） |
+| 定位·展开分组 | 组头初始 `aria-expanded=false`（点它挂出行的替身）：右键→定位后组头被点开、那一行加上 `data-adg-reveal` | 执行层（runtime） |
+| 定位·越水位线 | 组已展开、行被行数水位线挡着、有 `overflow` 且 `aria-expanded=false`：右键→定位后点开「显示更多」、行出现并高亮 | 执行层（runtime） |
+| 定位·展开祖先 | 工作区树里 A 折着（挂着 C 的替身）、C 折着（挂着行的替身）：右键→定位逐层展开 A→C 直到行出现并高亮 | 执行层（runtime） |
+
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（65 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（72 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读）；两者都没有时整组不出现。
@@ -218,6 +230,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 8. 鼠标停在某一行上，行右侧那组「标签 / 时间 / 常显钉」应整条换成**一颗图钉**（置顶行是实心钉、活动行是空心钉）：置顶行点它是取消置顶（那一行立刻从置顶段消失，若此刻还有状态就落到活跃段），只因状态进来的行点它是置顶（它挪进置顶段，此后状态消失也不走）；两种情况下原生工作区分组里的置顶块都应同步变化，主视图该是哪个会话还是哪个。
 
 9. 把某一关注行拖到另一个位置（或右键它点上移 / 下移），行应即时停到新位置；刷新页面后这个顺序应保持；右键菜单底色应与原生右键菜单一致（半透明玻璃感、整体 80% 不透明）。
+10. 右键关注里某一行 → 「定位」：侧边栏应切到该会话所属的工作区分组（折着就展开；工作区树模式下连折叠的祖先一起展开；行被行数水位线挡着就点该组「显示更多」越过），那一行滚入视野并短暂描一圈高亮；**主视图不变、会话不打开**。切到 rail / 搜索态再点定位应弹「无法定位到原工作区」。
 
 ## 未观测项
 
@@ -252,3 +265,4 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：真机上拖动排序的手感与落点（HTML5 拖拽在不同 WebView / 触屏上的 ghost 与 auto-scroll 行为），以及拖完顺序是否真的重画成同一序；量法：重启后在侧边栏把一行从中间拖到最上 / 最下，看松手后行是否停在拖到的位置、刷新页面后仍在（`adg.following.order` 已写）。
 - **未观测**：右键「上移 / 下移」在真机上把顺序写进 `adg.following.order` 并即时重排；首行「上移」、末行「下移」的 `aria-disabled` 置灰在真机上的视觉与键盘行为；量法：重启后对中间一行右键上移，看它上移一格；对首行右键看「上移」是否灰。
 - **未观测**：新菜单材质（`--dsw-menu-surface-fill` 半透明 + `--dsw-menu-backdrop-filter` 背景模糊 + `--dsw-elevation-panel` 投影 + `opacity:.8`）在真实深 / 浅主题下与原生右键菜单并排时是否观感一致、文字对比度是否够；量法：把本面板右键菜单与原生行右键菜单并排截图，取 `getComputedStyle` 的 `background-color` / `backdrop-filter` / `opacity` 与原生菜单比对，并肉眼确认文字读得清。
+- **未观测**：右键「定位」在**真实侧边栏**里三种分组模式（工作区 / 工作区树 / 扁平）下的表现 —— 展开所属分组、工作区树模式下逐层展开折叠祖先、行被行数水位线挡着时点「显示更多」越过、`scrollIntoView` 是否滚到正确位置、`data-adg-reveal` 高亮观感，以及 rail 收起 / 搜索态下是否如约弹「无法定位到原工作区」；量法：重启后在三种分组模式下各对一个跨工作区 / 本工作区的关注行右键「定位」，看侧边栏是否停在那一行并高亮、主视图是否没变；再把侧边栏收成 rail、在搜索框输入后再点定位，看是否弹 toast。

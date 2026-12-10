@@ -354,3 +354,24 @@ test('右键菜单材质：与原生菜单同源（菜单面填充 + 背景模�
   // 兜底仍在（surface-fill 缺失时退回 bg-overlay）：只要求不是「拿 bg-overlay 当唯一底色」。
   assert.equal(/\.adg-ps-menu\{[^}]*background:var\(--dsw-alias-bg-overlay\)[;}]/.test(clientSource), false, '菜单底色不再直接用实心 bg-overlay');
 });
+
+test('右键「定位」：只靠公开 DOM 契约把会话在原工作区滚出来并高亮，绝不打开会话', () => {
+  assert.ok(clientSource.includes('labels.locate()'), '菜单里有定位项');
+  assert.ok(clientSource.includes("locate: () => own('locate')"), '定位文案来自自有八语言词表');
+  assert.ok(clientSource.includes("locateFailed: () => own('locateFailed')"), '定位失败有 toast 文案');
+  assert.ok(clientSource.includes('exports.revealGroupPath = revealGroupPath'), '展开路径由纯函数 revealGroupPath 给出并导出供单测');
+  assert.ok(clientSource.includes('async function locateSession'), '定位逻辑由 locateSession 承担');
+  assert.ok(clientSource.includes('locate: locateSession'), 'locateSession 接到 mount 的 locate 回调');
+  assert.ok(clientSource.includes("element.setAttribute('data-adg-reveal', '')"), '高亮用自有属性 data-adg-reveal（不写 data-row-key）');
+  assert.ok(clientSource.includes('scrollIntoView'), '滚到那一行');
+  assert.ok(clientSource.includes("'overflow:'"), '行数水位线挡着时点分组自己的「显示更多」');
+  assert.ok(clientSource.includes('[data-sidebar-list-area]'), '定位只认公开契约做锚');
+  assert.equal((clientSource.match(/locate: '/g) || []).length, 8, '八语言都要有 locate 文案');
+  assert.equal((clientSource.match(/locateFailed: '/g) || []).length, 8, '八语言都要有 locateFailed 文案');
+  // 定位是只读动作：locateSession 体内不许打开会话。
+  const start = clientSource.indexOf('async function locateSession');
+  const end = clientSource.indexOf('view = mount({', start);
+  const body = clientSource.slice(start, end);
+  assert.equal(body.includes('openSession'), false, '定位不许打开会话（点行才是打开）');
+  assert.equal(body.includes('setAttribute(\'data-row-key\''), false, '不许往宿主行上写 data-row-key');
+});
