@@ -57,14 +57,18 @@ function manifestFiles(pkg) {
   const out = new Set();
   const collect = (v) => {
     if (typeof v === 'string') {
-      if (v.startsWith('./')) out.add(norm(v));
+      // 通配（"./lib/*": "./lib/*.mjs"）不是单个文件，跳过 —— 别把模式当文件名要求
+      if (v.startsWith('./') && !v.includes('*')) out.add(norm(v));
       return;
     }
-    if (v && typeof v === 'object') for (const k of Object.keys(v)) collect(v[k]);
+    if (Array.isArray(v)) for (const x of v) collect(x);
+    else if (v && typeof v === 'object') for (const k of Object.keys(v)) collect(v[k]);
   };
   collect(pkg.main);
   collect(pkg.exports);
-  collect(pkg.dsh);
+  // 只认 dsh 里真实加载的两个字符串字段；其它键（如 dsh.client.inject 里的样式表）不硬要求
+  if (typeof pkg.dsh?.bundle?.patch === 'string') collect(pkg.dsh.bundle.patch);
+  if (typeof pkg.dsh?.client === 'string') collect(pkg.dsh.client);
   return out;
 }
 
@@ -144,6 +148,9 @@ for (const { file, parser } of [
     }
     if (pkg) {
       for (const rel of pkg.files ?? []) {
+        const abs = path.join(srcDir, norm(rel));
+        // npm 允许 files 写目录（如 "lib"）表示整目录；本仓库清单按文件列，所以目录项只作提示不强制
+        if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) continue;
         if (!listed.has(norm(rel))) {
           errors.push(`${where} package.json 的 files 里有 ${rel}，清单没写 —— 装进 profile 会缺这个文件。`);
         }

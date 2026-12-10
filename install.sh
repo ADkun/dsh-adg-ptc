@@ -975,7 +975,14 @@ for (const pair of pairs) {
     const copy = path.join(profilesDir, name, "node_modules", pkg);
     if (!fs.existsSync(copy)) continue;
     const missing = expected.filter(r => !fs.existsSync(path.join(copy, r)));
-    if (missing.length) console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本缺 " + missing.length + " 个文件（" + missing[0] + "…）—— 关掉 dsh 后重跑本脚本，或 dsh plugin --profile " + name + " add \"file:" + dest + "\"");
+    if (missing.length) {
+      for (const r of missing) {
+        const to = path.join(copy, r);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        try { fs.linkSync(path.join(dest, r), to); } catch (e) { fs.copyFileSync(path.join(dest, r), to); }
+      }
+      console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本缺 " + missing.length + " 个文件（" + missing[0] + "…）—— 已从稳定副本补齐，重启 dsh 后生效");
+    }
   }
 }' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest" "adg-context-tools=$ctx_tools_dest"
 

@@ -128,7 +128,7 @@ last_reviewed: 2026-10-05
 
 模块的运行期文件在**三处**各写一遍：模块自己的 `package.json` 的 `files`（给打包用）、`install.ps1` 的 `$<key>Files`、`install.sh` 的 `for <key>_rel in …`（给稳定副本用）。三处任一处漏一个被 import 的文件，那个模块装进 profile 后启动即 `ERR_MODULE_NOT_FOUND`，且**不报装配错误、只报插件不激活**（真实故障：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs`）。
 
-这个脚本把三处对齐变成机检，**不手写"模块 → 目录"的映射表**：它从两份安装脚本自身解析 `$<key>Src` ↔ `$<key>Files`、`<key>_src` ↔ `for <key>_rel in` 的配对，所以加模块、改变量名都不需要动它。判据三条（每条一个 ERROR）：
+这个脚本把三处对齐变成机检，**不手写"模块 → 目录"的映射表**：它从两份安装脚本自身解析 `$<key>Src` ↔ `$<key>Files`、`<key>_src` ↔ `for <key>_rel in` 的配对，所以加模块、改变量名都不需要动它。判据五条（每条一个 ERROR）：
 
 1. 清单项在源目录里真实存在（清单指向不存在的文件）；
 2. 源 `package.json` 的 `files` 每一项都在清单里；
@@ -136,7 +136,7 @@ last_reviewed: 2026-10-05
 4. 清单里**每个 JS 文件**都当入口，按**相对 import 递归**收集到的每个本地文件都在清单里（相对路径按引用者所在目录解析 —— `lib/user-settings.mjs` 里的 `'./toast.mjs'` 指 `lib/toast.mjs`；`cli.mjs` 这类不在 `index` import 图上的入口也算）；
 5. 同一模块同时出现在两份安装脚本里时，两份清单逐项一致；每个带 `package.json` 的 `subplugins/<dir>` 至少被一个 `install.ps1` 部署块覆盖（新增模块不会静默漏配）。
 
-清单有重复项只判 WARN。**不负责**：证明拷贝真能成功（权限、盘满）、证明装进 profile 后运行期效果（那是真实重启验收）。
+清单有重复项只判 WARN、不判失败。**不负责**：证明两处拷贝动作真的成功（权限、盘满；`install.ps1` 部署后自己会按清单复查稳定副本、并把清单外残留报出来，那是安装脚本的职责，不在本脚本）、证明装进 profile 后运行期效果（那是真实重启验收）。**边界**：只覆盖 ESM 静态 `import` / `from`，`require('./x.cjs')` 与 `fs.readFileSync(new URL(...))` 这类字符串路径加载不在闭包里（当前全仓库 ESM、无此写法，将来引 CJS 要补一条 `require(` 正则）；只比「存在性」不比内容（补齐用硬链接时内容随稳定副本同步，独立副本才会漂）。
 
 **未观测**：`install.sh` 那半（本机 Windows，PowerShell 那份是实际在跑的那份）；量法：在 Linux/macOS 上跑一次 `install.sh`，看它是否把 `for <key>_rel` 清单里的文件都拷进稳定副本，再比对 `cmp -s` 全等。
 

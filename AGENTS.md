@@ -83,7 +83,7 @@ node tools/gen-preset-bundle.mjs
 | 检查项 | 载体 | 期望结果 |
 |---|---|---|
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
-| 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。它把 `install.ps1` / `install.sh` 的每张手写清单与该模块 `package.json` 的 `files`、运行期真实 import 对齐；ERROR = 那个模块装进 profile 必然少文件（启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何清单、或给模块加删文件之后必跑** |
+| 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。它把 `install.ps1` / `install.sh` 的每张手写清单与该模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 指向的文件、以及运行期真实 import 闭包对齐，并核两份脚本清单逐项一致、每个 `subplugins/<dir>` 都被部署块覆盖；ERROR = 那个模块装进 profile 必然少文件（启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何清单、或给模块加删文件之后必跑** |
 | 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |

@@ -1669,26 +1669,32 @@ if (Test-Path -LiteralPath $installSrc) {
 # lib\user-settings.mjs 漏进了 notify 的拷贝清单）。这里统一**补齐并报出来**：直接从稳定副本逐文件复制到
 # 该 profile 副本，不走 dsh / pnpm（dsh plugin add 对 manifest 里已有的依赖是空操作，补不了缺文件）；dsh 在跑时改动要重启后才被加载。
 foreach ($spec in @(
-    @{ Pkg = 'adg-notify'; Dest = $notifyDest },
-    @{ Pkg = 'adg-delegate'; Dest = $delegateDest },
-    @{ Pkg = 'adg-settings'; Dest = $settingsDest },
-    @{ Pkg = 'adg-skill-inject'; Dest = $injectDest },
-    @{ Pkg = 'adg-context-tools'; Dest = $ctxToolsDest },
-    @{ Pkg = 'adg-tool-parallel'; Dest = $parallelDest },
-    @{ Pkg = 'adg-turn-bookmarks'; Dest = $tbDest },
-    @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest },
-    @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest },
-    @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest },
-    @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest },
-    @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest })) {
+    @{ Pkg = 'adg-notify'; Dest = $notifyDest; Files = $notifyFiles },
+    @{ Pkg = 'adg-delegate'; Dest = $delegateDest; Files = $delegateFiles },
+    @{ Pkg = 'adg-settings'; Dest = $settingsDest; Files = $settingsFiles },
+    @{ Pkg = 'adg-skill-inject'; Dest = $injectDest; Files = $injectFiles },
+    @{ Pkg = 'adg-context-tools'; Dest = $ctxToolsDest; Files = $ctxToolsFiles },
+    @{ Pkg = 'adg-tool-parallel'; Dest = $parallelDest; Files = $parallelFiles },
+    @{ Pkg = 'adg-turn-bookmarks'; Dest = $tbDest; Files = $tbFiles },
+    @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest; Files = $harnessFiles },
+    @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest; Files = $sandboxFiles },
+    @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest; Files = $ttmFiles },
+    @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest; Files = $pinFiles },
+    @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest; Files = $scrFiles })) {
+  if ($SkipPackages) { break }
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
-  $expected = @()
-  foreach ($f in Get-ChildItem -LiteralPath $spec.Dest -Recurse -File) {
-    $rel = $f.FullName.Substring($spec.Dest.Length + 1)
-    if ($rel -eq 'cli.mjs') { continue }
-    if ($rel -like 'node_modules*') { continue }
-    $expected += $rel
+  # 稳定副本自检：清单里每个文件都必须真的拷进来了（Copy-Item 不建中间目录，多层路径会静默失败），
+  # 清单外的文件必须报出来（它们会被当成 expected 复制进各 profile —— 2026-12 已发现 test/ 与 client.js 两类残留）。
+  $destMissing = @($spec.Files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $spec.Dest $_)) })
+  if ($destMissing.Count -gt 0) {
+    $installNotes += "稳定副本 $($spec.Pkg) 缺 $($destMissing.Count) 个清单内文件（$($destMissing[0])…）—— 拷贝没落地（目录建不出来？），该插件会装不完整"
   }
+  $destExtra = @(Get-ChildItem -LiteralPath $spec.Dest -Recurse -File | ForEach-Object { $_.FullName.Substring($spec.Dest.Length + 1) } | Where-Object { $spec.Files -notcontains $_ })
+  if ($destExtra.Count -gt 0) {
+    $installNotes += "稳定副本 $($spec.Pkg) 有 $($destExtra.Count) 个清单外文件（$($destExtra[0])…）—— 不是本脚本装的，建议删掉（否则会被复制进各 profile）"
+  }
+  # 只按清单补（不按目录树）—— 清单外的历史残留不该被复制进任何 profile；源里没有的项已在 $destMissing 报过
+  $expected = @($spec.Files | Where-Object { $_ -ne 'cli.mjs' -and (Test-Path -LiteralPath (Join-Path $spec.Dest $_)) })
   foreach ($copyDir in (Get-ChildItem -Path (Join-Path $root "profiles\*\node_modules\$($spec.Pkg)") -Directory -ErrorAction SilentlyContinue)) {
     $missing = @($expected | Where-Object { -not (Test-Path -LiteralPath (Join-Path $copyDir.FullName $_)) })
     if ($missing.Count -gt 0) {
@@ -1697,7 +1703,8 @@ foreach ($spec in @(
         $to = Join-Path $copyDir.FullName $m
         $toDir = Split-Path -Parent $to
         if (-not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
-        Copy-Item -Force -LiteralPath (Join-Path $spec.Dest $m) -Destination $to
+        try { New-Item -ItemType HardLink -Path $to -Target (Join-Path $spec.Dest $m) -Force | Out-Null }
+        catch { Copy-Item -Force -LiteralPath (Join-Path $spec.Dest $m) -Destination $to }
       }
       $installNotes += "$($copyDir.Parent.Parent.Name) : $($spec.Pkg) 的 profile 副本缺 $($missing.Count) 个文件（$($missing[0])…）—— 已从稳定副本补齐，重启 dsh 后生效"
     }
