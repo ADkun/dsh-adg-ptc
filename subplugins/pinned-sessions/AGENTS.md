@@ -2,7 +2,7 @@
 
 本模块 = 一个 dsh 插件包 **`adg-pinned-sessions`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「关注」目录**，里面是两批会话的并集 —— **所有工作区**里被**置顶**的，加上没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**；点开之后状态消失，那一行就自己离开（置顶的留着）。行首那一格与原生会话行同款地画**状态**（运行中 / 子代理运行中＝转环、待处理＝黄点、未读完成＝绿点、手动标记未读＝蓝点、其余留空），行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧露出**一颗与原生行同款的图钉：置顶行上是取消置顶，只因状态进来的行上是置顶**（钉住就不再随状态消失）。行可**拖动排序**（顺序只记本地）；**行上右键**弹一张自建菜单：标记已读 / 标记未读、上移、下移、定位、重命名、复制 Session ID。除此之外只读：不新增路由、不落盘文件；本地只写三个界面偏好键（折叠、手动未读、顺序），取消未读时可能回删 dsm 的那份键，重命名走宿主 `sessions.using`。
+- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「关注」目录**，里面是两批会话的并集 —— **所有工作区**里被**置顶**的，加上没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**；点开后它会**暂留**在最上面，直到你切到别的会话（置顶的那批一直留着）。行首那一格与原生会话行同款地画**状态**（运行中 / 子代理运行中＝转环、待处理＝黄点、未读完成＝绿点、手动标记未读＝蓝点、其余留空），行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧露出**一颗与原生行同款的图钉：置顶行上是取消置顶，只因状态进来的行上是置顶**（钉住就不再随状态消失）。行可**拖动排序**（顺序只记本地）；**行上右键**弹一张自建菜单：标记已读 / 标记未读、上移、下移、定位、重命名、复制 Session ID。除此之外只读：不新增路由、不落盘文件；本地只写三个界面偏好键（折叠、手动未读、顺序），取消未读时可能回删 dsm 的那份键，重命名走宿主 `sessions.using`。
 - **宿主半边**（`index.mjs`）：**空的**。置顶集合本来就在宿主的工作区注册表里（`workspaces.list` 的 `pinnedSessionIds`）、状态本来就在 `uiSession` 里，客户端直接读，所以这里不需要路由、不需要 sidecar。
 
 **不注册任何工具。** 设计与不变量见 [design.md](design.md)，验证与真机读数见 [testing-guide.md](testing-guide.md)。
@@ -26,7 +26,7 @@
 下列命令的 cwd 都是仓库的 `subplugins/pinned-sessions/` 目录：
 
 ```sh
-node --test test                        # 72 个用例：纯规则 + 文本契约 + 真跑 apply 的执行层用例（含拖动排序 / 上移下移 / 点行打开 / 定位含展开分组·越水位线·展开祖先）
+node --test test                        # 76 个用例：纯规则 + 文本契约 + 真跑 apply 的执行层用例（含拖动排序 / 上移下移 / 点行打开与点开暂留 / 定位含展开分组·越水位线·展开祖先）
 node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必须加这个 flag
 ```
 
@@ -45,7 +45,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 - **R7 卸载必须回收：断开观察器 / 定时器 / `scroll` 与 `resize` 监听、移除 `storage` 监听、摘掉自己的浮窗节点、删掉自己插的 `<style>`（删之前按 DOM 判据：树上还有 `[data-adg-follow-group]` 或 `[data-adg-follow-tip]` 就说明别的模块副本还在用），并且**只回收自己那一份**（每个 mount 实例在组上写 `data-adg-follow-owner`，卸载只清带自己记号的节点；记号必须**全局唯一** —— 两份模块副本各有自己的自增计数器，撞号就等于把幸存者的组一起摘掉）。** 理由：不回收会在宿主 DOM 上留孤儿节点与孤儿样式；而**多收**同样是缺陷 —— 页面上同时活着两个模块副本（HMR / 重装 / 探针）时，先卸载的那个会把幸存者的组和共享样式一起带走，幸存者当场变回无样式方块（`refresh` 每轮会把自己的 `<style>` 补回来，所以样式只是闪一下，组丢了就真的丢了）。载体：[机检] `test/runtime.test.mjs` 的「两份模块副本并存时…」与「…下一轮 refresh 会补回来」+ [评] 读 `client.js` 的 `dispose()`。
 - **R8 不写死本机绝对路径。** 理由：源码出现盘符路径就换了机器跑不了（落点由安装脚本按环境变量解析）。载体：[机检] 「不写盘符路径」用例。
 - **R9 悬停浮窗只准往行的右边长：左边缘 = 行的右边缘 + 8，右边不够就收窄换行，绝不往左翻；且必须 `position:fixed` 挂在 `document.body` 上、`pointer-events:none`、不用原生 `title` 属性。** 理由：往左翻就会盖住侧边栏里的会话标题（用户点名要求不许挡）；放进会话树会被侧边栏的滚动容器裁掉；原生 `title` 与本浮窗同时存在会叠出两个提示。文字只准用 `--dsw-alias-hovercard-label-*` 那一族：卡片底色两种主题都是深色，而正文标签族在浅色主题里近黑（对比度 1.4:1，整句话读不出来）。载体：[机检] `test/contract.test.mjs` 的「浮窗文字只用悬停卡片那一族令牌」+「悬停浮窗：挂在 body 上、只往行的右边长、不抢指针事件、不用原生 title」+ [testing-guide.md](testing-guide.md) 的浮窗真机读数（`left 280 = 行右 272 + 8`）。
-- **R10 一个会话最多出现一行，且只在「在 `pinnedSessionIds` 里」或「状态不是 idle（在跑 / 子代理在跑 / 待处理 / 未读完成）」时出现；「子代理在跑」由 `runningChildCount` 按原生 `runningChildCount` 同源从 `sessions.list.projectionsBySession` 现算；剔除规则照抄原生（归档 / `blank` / `origin==='subagent'` / 摘要缺失），活跃段只在 `sessions.list.ids` 里挑（`byId` 里还有只作保留用的行，原生不画它们），唯一的例外是归档 —— 原生按 `archivedFilter` 三档显示，而那个状态在侧边栏的组件内 store 里、插件读不到，所以**归档一律不进关注**（有意不同，写在 design 的「成员规则」里）。待处理只认 `approval` / `plan-review` / `question` 三种 kind（开放字符串的白名单）。无状态表时 running 仍按摘要自身 running 回落（原生同链），但不凭空补待处理 / 未读完成。** 理由：关注里出现的行必须与各自工作区分组里出现的行一一对应，多一行、少一行都会让用户以为会话丢了；拿不到状态时凭空补一个「已完成」是编造。载体：[机检] `test/members.test.mjs` 的「关注成员：」全组用例（含「无状态表只剩置顶」）。
+- **R10 一个会话最多出现一行，且只在「在 `pinnedSessionIds` 里」或「状态不是 idle（在跑 / 子代理在跑 / 待处理 / 未读完成）」时出现；「子代理在跑」由 `runningChildCount` 按原生 `runningChildCount` 同源从 `sessions.list.projectionsBySession` 现算；剔除规则照抄原生（归档 / `blank` / `origin==='subagent'` / 摘要缺失），活跃段只在 `sessions.list.ids` 里挑（`byId` 里还有只作保留用的行，原生不画它们），唯一的例外是归档 —— 原生按 `archivedFilter` 三档显示，而那个状态在侧边栏的组件内 store 里、插件读不到，所以**归档一律不进关注**（有意不同，写在 design 的「成员规则」里）。另有一处**点开暂留**：刚被点开、仍是主视图里那个会话的行也出现（`retained`，切走即收，见 design 的「成员规则」里那段「点开暂留」）。待处理只认 `approval` / `plan-review` / `question` 三种 kind（开放字符串的白名单）。无状态表时 running 仍按摘要自身 running 回落（原生同链），但不凭空补待处理 / 未读完成。** 理由：关注里出现的行必须与各自工作区分组里出现的行一一对应，多一行、少一行都会让用户以为会话丢了；拿不到状态时凭空补一个「已完成」是编造。载体：[机检] `test/members.test.mjs` 的「关注成员：」全组用例（含「无状态表只剩置顶」）。
 
 - **R11 自己的节点不写 `data-row-key`，行键只写在 `data-adg-key` 上。** 理由：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被 `cloneNode(true)` 成「离场覆盖层」淡出；我们的组永远不在那个集合里（`session:<id>` 还会与原生行同键相撞）。载体：[机检] `test/contract.test.mjs` 的「自己的行键不叫 data-row-key」。
 
@@ -57,7 +57,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 | 你要做什么 | 先读 | 再读 |
 |---|---|---|
-| 改「谁进关注」（排序、两段划分、剔除规则、标题取值） | `client.js` 的 `followMembers` / `runningChildCount` / `effectiveStatus` / `statusRank` / `statusFor` | `test/members.test.mjs` 的用例 + [design.md](design.md) 的「成员规则」 |
+| 改「谁进关注」（排序、两段划分、剔除规则、标题取值、点开暂留） | `client.js` 的 `followMembers` / `runningChildCount` / `effectiveStatus` / `statusRank` / `statusFor` / `RETAINED_RANK`；`apply` 的 `retained` / `retainedSeen` 与 `read()` 里的去留判定 | `test/members.test.mjs` 与 `test/runtime.test.mjs` 的「点开暂留」用例 + [design.md](design.md) 的「成员规则」（点开暂留段） |
 | 改行首那颗状态指示（转环 / 圆点 / 排序 / 尺寸） | `client.js` 的 `statusOf` / `effectiveStatus` / `runningChildCount` / `makeDot` / `makeSpinner` / `STYLE` 的 `.adg-ps-dot` 与 `.adg-ps-spin-*` | [design.md](design.md) 的「状态指示」+ [testing-guide.md](testing-guide.md) 的状态读数（原生 `StateDot` 的 `data-state`） |
 | 改行右侧那格文案（待处理标签 / 相对时间） | `client.js` 的 `badgeText` / `timeText` / `relativeTime` | dsh 的 `workspace` 命名空间键表（`status.compact.*` / `time.*`） |
 | 改外观（尺寸、间距、hover） | `client.js` 的 `STYLE` | [testing-guide.md](testing-guide.md) 的「真机读数」 |

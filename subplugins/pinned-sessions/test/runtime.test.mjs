@@ -612,6 +612,113 @@ test('执行层：点一行只打开会话（拖动不误触点击打开、点�
   disposeAll();
 });
 
+test('执行层：点开只因状态进来的行后暂留，切到别的会话才离开', () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const list = {
+    ids: ['p', 'b'],
+    byId: {
+      p: { id: 'p', title: 'pinned one', updatedAt: 2000, running: false, retainedBy: { mainView: 0 } },
+      b: { id: 'b', title: 'busy one', updatedAt: 1000, running: false, retainedBy: { mainView: 0 } },
+    },
+  };
+  const statuses = new Map([['b', { completionUnread: true }]]);
+  const { ctx, services: svc, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list,
+    statuses,
+    // 模拟宿主：点开一个会话 = 把它切进主视图，并清掉它的「未读完成」。
+    openSession: id => {
+      for (const key of Object.keys(list.byId)) list.byId[key].retainedBy = { mainView: key === id ? 1 : 0 };
+      svc.uiSession.sessionStatus.push(new Map([['b', { completionUnread: false }]]));
+    },
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.ok(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), '未读完成时它在关注里');
+  tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]').dispatch('click', {});
+  flush();
+  assert.ok(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), '点开后状态清了，但它暂留');
+  // 切到置顶的 p：主视图换成 p。
+  for (const key of Object.keys(list.byId)) list.byId[key].retainedBy = { mainView: key === 'p' ? 1 : 0 };
+  svc.sessions.list.push(list);
+  flush();
+  assert.equal(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), null, '切到别的会话后它离开关注');
+  assert.ok(tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]'), '置顶的 p 一直在');
+  disposeAll();
+});
+
+test('执行层：点的是正在看的这一行时，切走那一刻暂留仍会收走', () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const list = {
+    ids: ['p', 'b'],
+    byId: {
+      p: { id: 'p', title: 'pinned one', updatedAt: 2000, running: false, retainedBy: { mainView: 0 } },
+      b: { id: 'b', title: 'busy one', updatedAt: 1000, running: false, retainedBy: { mainView: 1 } },
+    },
+  };
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, services: svc, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list,
+    statuses,
+    // 点已经打开的这个会话：宿主状态没有变化，不会发出任何通知。
+    openSession: () => {},
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.ok(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), '在跑时在关注里');
+  tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]').dispatch('click', {});
+  flush();
+  // 切到 p 的同时 b 跑完：全程只有这一次通知。
+  for (const key of Object.keys(list.byId)) list.byId[key].retainedBy = { mainView: key === 'p' ? 1 : 0 };
+  svc.uiSession.sessionStatus.push(new Map([['b', { running: false, completionUnread: false }]]));
+  svc.sessions.list.push(list);
+  flush();
+  assert.equal(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), null, '切走即收，不残留');
+  disposeAll();
+});
+
+test('执行层：点开暂留后紧接着点置顶行，旧暂留当场收掉（不残留）', () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const list = {
+    ids: ['p', 'b'],
+    byId: {
+      p: { id: 'p', title: 'pinned one', updatedAt: 2000, running: false, retainedBy: { mainView: 0 } },
+      b: { id: 'b', title: 'busy one', updatedAt: 1000, running: false, retainedBy: { mainView: 0 } },
+    },
+  };
+  const statuses = new Map([['b', { completionUnread: true }]]);
+  const { ctx, services: svc, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list,
+    statuses,
+    // 只记不回：让「主视图切过去」的通知由用例自己给，好卡在两次点击之间那一拍。
+    openSession: () => {},
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  // 主视图当时不在 b 上 → 点开 b 后 retainedSeen 仍是 false（暂留还没被认下）。
+  tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]').dispatch('click', {});
+  // 这一刻用户已经点了置顶行 p：切走的事实成立，b 的暂留必须当场作废。
+  tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]').dispatch('click', {});
+  for (const key of Object.keys(list.byId)) list.byId[key].retainedBy = { mainView: key === 'p' ? 1 : 0 };
+  svc.uiSession.sessionStatus.push(new Map([['b', { completionUnread: false }]]));
+  svc.sessions.list.push(list);
+  flush();
+  assert.equal(tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]'), null, '旧暂留不残留');
+  assert.ok(tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]'), '置顶的 p 一直在');
+  disposeAll();
+});
+
 test('执行层：右键 → 定位 → 在原生行上加高亮并滚入视野，但不打开会话', async () => {
   const { document, window } = createDom();
   const { tree } = seedSessionTree(document);

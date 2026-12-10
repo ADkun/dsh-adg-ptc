@@ -235,7 +235,7 @@ test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的
   // 组与行的内部标识、折叠键都跟着改名：旧的「pinned」只留在包名与类前缀里。
   assert.ok(clientSource.includes("const GROUP_ROW_KEY = 'workspace:adg-following'"));
   assert.ok(clientSource.includes("const COLLAPSED_KEY = 'adg.following.collapsed'"));
-  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses), readOrder())'), 'read() 在默认顺序上叠本地显式顺序');
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained), readOrder())'), 'read() 在默认顺序上叠本地显式顺序');
   assert.match(clientSource, /const action = row\.pinned \? ACTION_UNPIN : ACTION_PIN/);
 });
 
@@ -330,7 +330,7 @@ test('拖动排序：本地顺序键、纯函数 applyOrder 与上移 / 下移�
   assert.ok(clientSource.includes("const ORDER_KEY = 'adg.following.order'"), '本地顺序存 adg.following.order（纯界面偏好）');
   assert.ok(clientSource.includes('function applyOrder(members, order)'), '重排是纯函数 applyOrder');
   assert.ok(clientSource.includes('exports.applyOrder = applyOrder'), 'applyOrder 导出，便于单测');
-  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses), readOrder())'), 'read() 把本地顺序叠在默认顺序上');
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained), readOrder())'), 'read() 把本地顺序叠在默认顺序上');
   // 行可拖动、拖动中带标记、dragover 实时搬动、dragend 落本地。
   assert.ok(clientSource.includes("element.setAttribute('draggable', 'true')"), '行可拖动');
   assert.ok(clientSource.includes("element.setAttribute('data-adg-dragging', '')"), '拖动中的行有标记（淡出反馈）');

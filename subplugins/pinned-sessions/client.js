@@ -193,6 +193,9 @@ window.__ModuleLoader__.load({
       return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(PENDING, kind) ? kind : null;
     }
 
+    /** 点开后暂留的那一行（可能已经 idle）排在活跃段最末：它不属于任何状态档位，只是还没走。 */
+    const RETAINED_RANK = 4;
+
     /**
      * 状态档位：等待答复 0、运行中 1、子代理运行中 2、未读完成 3、其余（idle）null —— 与原生
      * `Rows.tsx` 的 `sessionStatuses` 同一套先后（`pending > running > subagents > completed`）。
@@ -214,7 +217,7 @@ window.__ModuleLoader__.load({
      * 两种行都要过同一道筛：已归档（默认过滤下不可见）、占位(blank)、子代理起源都不算，
      * 摘要不在客户端目录里的也不算（那是别的 profile 或已删除的会话）。
      */
-    function followMembers(list, snapshot, statuses) {
+    function followMembers(list, snapshot, statuses, retainedId) {
       const out = [];
       if (!list || !list.byId || !snapshot) return out;
       const archived = new Set((snapshot.archivedSessionIds || []).map(String));
@@ -226,6 +229,8 @@ window.__ModuleLoader__.load({
         if (!summary || summary.blank || summary.origin === 'subagent') return null;
         return summary;
       };
+      // 刚被点开、还留在主视图里的那一行（见 read()）：它可能已经 idle，也要能进活跃段。
+      const keep = retainedId === null || retainedId === undefined ? null : String(retainedId);
       const rowOf = (id, summary, pinned, subagentCount) => ({
         id,
         title: (summary.title || '').trim(),
@@ -253,9 +258,19 @@ window.__ModuleLoader__.load({
         if (summary === null) continue;
         const subagentCount = runningChildCount(list, id, statuses);
         const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary, subagentCount));
-        if (rank === null) continue;
+        // 点开暂留的那一行即使已经 idle（点开即清掉未读完成）也留在活跃段末尾，
+        // 直到用户切到别的会话 —— 否则「点一下就不见了」。
+        if (rank === null && id !== keep) continue;
         seen.add(id);
-        active.push({ rank, row: rowOf(id, summary, false, subagentCount) });
+        active.push({ rank: rank === null ? RETAINED_RANK : rank, row: rowOf(id, summary, false, subagentCount) });
+      }
+      // 暂留行不在目录快照里（刚点开、列表还没跟上）时也留下它。
+      if (keep !== null && !seen.has(keep)) {
+        const summary = usable(keep);
+        if (summary !== null) {
+          seen.add(keep);
+          active.push({ rank: RETAINED_RANK, row: rowOf(keep, summary, false, runningChildCount(list, keep, statuses)) });
+        }
       }
       active.sort((a, b) =>
         a.rank - b.rank
@@ -857,7 +872,7 @@ window.__ModuleLoader__.load({
         // 归到最近的祖先 fiber（工作区分组/树根）上，可能触发它自己的处理。截在自己这里。
         element.addEventListener('click', event => {
           event.stopPropagation();
-          if (!disposed) openSession(row.id);
+          if (!disposed) openSession(row.id, row.pinned);
         });
         element.addEventListener('keydown', event => {
           // 焦点在行里那颗图钉上时，Enter / Space 属于那颗按钮，不是「打开这个会话」。
@@ -867,7 +882,7 @@ window.__ModuleLoader__.load({
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
           event.stopPropagation();
-          if (!disposed) openSession(row.id);
+          if (!disposed) openSession(row.id, row.pinned);
         });
         element.addEventListener('contextmenu', event => {
           event.preventDefault();
@@ -1500,6 +1515,11 @@ window.__ModuleLoader__.load({
       }, 'adg-pinned-sessions: 文案');
       const stops = [];
       let view = null;
+      // 点开后暂留在关注列表里的会话，以及它是否已经出现在主视图里。
+      // 点开一个会话会清掉它的「未读完成」（ui-session 的 isMain 判据），不这一手那行会在点下的
+      // 同一刻消失；用户要的是「切到别的会话之前先留着」。
+      let retained = null;
+      let retainedSeen = false;
       let repaintTimer = 0;
       const repaint = () => { if (view !== null) view.refresh(); };
       /** 权限回调可能在 read() 里同步触发：重画推到下一拍，免得 refresh 套 refresh。 */
@@ -1509,6 +1529,11 @@ window.__ModuleLoader__.load({
       };
       const watch = source => {
         if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(repaint));
+      };
+      /** 主视图里正在看的那个会话（与原生行选中态同一判据）；面板打开或拿不到时为 null。 */
+      const currentSession = () => {
+        const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
+        return panel === null ? mainViewSessionId(sessions.list.getSnapshot()) : null;
       };
 
       // 手动「标记未读」= 面板自己的一份 ∪ dsh-sessions-manager 的那一份（只读镜像）。
@@ -1631,10 +1656,26 @@ window.__ModuleLoader__.load({
         const statuses = uiSession === undefined ? undefined : uiSession.sessionStatus.getSnapshot();
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
         const current = panel === null ? mainViewSessionId(list) : null;
+        // 点开暂留：那一行还是主视图里这个会话就留着；换成别的会话（或它已经不可用）就放走。
+        // retainedSeen 挡住「点了、但主视图还没切过去」那一拍，免得被误判成已经切走。
+        if (retained !== null) {
+          const summary = list && list.byId ? list.byId[retained] : undefined;
+          const archivedIds = snapshot && Array.isArray(snapshot.archivedSessionIds) ? snapshot.archivedSessionIds : [];
+          const archived = archivedIds.some(id => String(id) === retained);
+          if (!summary || summary.blank || summary.origin === 'subagent' || archived) {
+            retained = null;
+            retainedSeen = false;
+          } else if (current === retained) {
+            retainedSeen = true;
+          } else if (retainedSeen && current !== null) {
+            retained = null;
+            retainedSeen = false;
+          }
+        }
         const now = Date.now();
         const unreadIds = readUnreadIds();
-        // 先算默认顺序（置顶段 + 活跃段），再按用户本地保存的显式顺序叠加一层重排。
-        const members = applyOrder(followMembers(list, snapshot, statuses), readOrder());
+        // 先算默认顺序（置顶段 + 活跃段，外加点开后暂留的那一行），再按用户本地保存的显式顺序叠加一层重排。
+        const members = applyOrder(followMembers(list, snapshot, statuses, retained), readOrder());
         // 行消失（取消置顶 / 归档 / 状态被清掉）或者换了方向时，把过期的权限登记一起摘掉，
         // 不然会一直挂到页面刷新。
         const wanted = new Set();
@@ -1745,7 +1786,17 @@ window.__ModuleLoader__.load({
       view = mount({
         doc: document,
         read,
-        openSession: id => { uiWorkspace.openSession(id); },
+        openSession: (id, pinned) => {
+          // 只因状态进来的行点开后会清掉未读完成：先把账记下来，切走前别让它走。
+          // 置顶行本来就在列表里、不产生暂留 —— 它还是一道兜底：点完非置顶行紧接着点置顶行时，
+          // 上一条暂留（那一拍主视图还没切过去，retainedSeen 还是 false）会因此当场收掉，
+          // 不会永远挂在关注里。
+          retained = pinned === true ? null : String(id);
+          // 点的就是眼下正在看的这一行时不会产生任何状态通知，也就等不到「主视图切过去」那一拍：
+          // 当场认下，否则这次暂留永远收不回来。
+          retainedSeen = retained !== null && currentSession() === retained;
+          uiWorkspace.openSession(id);
+        },
         locate: locateSession,
         // 只有这一对写入口（就是原生那两颗按钮干的同一件事）。被宿主拒掉时：记一条 warn +
         // 在那一行上留 1.2 秒错误色（原生那边会弹自己的 toast，插件没有那个服务）。

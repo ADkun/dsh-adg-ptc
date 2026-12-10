@@ -122,6 +122,27 @@ test('关注成员：只因状态进来的会话也在里面，排在所有置�
   assert.deepEqual(rows.map(row => row.pinned), [true, false, false]);
 });
 
+test('关注成员：点开暂留的那一行即使已经 idle 也留在活跃段末尾（切走前不走）', () => {
+  const list = { ids: ['p', 'r', 'b'], byId: { p: summary('p'), r: summary('r'), b: summary('b') } };
+  const snapshot = { pinnedSessionIds: ['p'], archivedSessionIds: [] };
+  const statuses = statusMap({ r: { running: true } });
+  // 不传 retainedId：idle 的 b 不进来。
+  assert.deepEqual(client.followMembers(list, snapshot, statuses).map(row => row.id), ['p', 'r']);
+  // 传 retainedId='b'：b 留在活跃段最末（运行中的 r 在它前面），且仍是「非置顶」行。
+  const rows = client.followMembers(list, snapshot, statuses, 'b');
+  assert.deepEqual(rows.map(row => row.id), ['p', 'r', 'b']);
+  assert.deepEqual(rows.map(row => row.pinned), [true, false, false]);
+  // 暂留行不在目录快照里（刚点开、列表还没跟上）时也留下它。
+  const stale = { ids: ['p'], byId: { ...list.byId } };
+  assert.deepEqual(client.followMembers(stale, snapshot, statuses, 'b').map(row => row.id), ['p', 'b']);
+  // 仍要过同一道筛：归档的暂留 id 一律不出现。
+  assert.deepEqual(
+    client.followMembers(list, { pinnedSessionIds: ['p'], archivedSessionIds: ['b'] }, statuses, 'b').map(row => row.id),
+    ['p', 'r'],
+    '归档的暂留行不出现（在跑的 r 照旧）',
+  );
+});
+
 test('关注成员：活跃行按 等待答复 > 运行中 > 未读完成，同档最近更新在前，再同就按 id', () => {
   const list = {
     ids: ['q', 'r1', 'r2', 'd2', 'd1', 'i'],
