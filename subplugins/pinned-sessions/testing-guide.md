@@ -10,7 +10,7 @@ last_reviewed: 2026-12-09
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 56 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 65 个用例（含一组真跑 apply 的执行层用例）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
@@ -51,7 +51,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
 | 只碰自己的节点 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / `data-adg-follow-menu` / `data-adg-follow-toast` / `data-adg-follow-modal` 都在；类名一律 `adg-ps-` 前缀 |
 | 未读蓝点 | `makeDot(doc,'unread')` 取 `data-state="unread"`、颜色 `--dsw-alias-state-business-primary`；`readUnreadIds` = `adg.following.unread` ∪ `dsm-manual-unread-v1` 并集；行首命中未读时画蓝点、不画状态指示 |
-| 右键菜单三项 | `openContextMenu` 建 `role=menu` 浮层：第一项文案随 `row.unread` 在 `markRead/markUnread` 间切换（调 `setUnread(id,!row.unread)`），第二项 `rename` → `openRename` / `renameSession`，第三项 `copyId` → `copySessionId`（剪贴板 + `showToast`）；菜单用 `data-adg-follow-menu`、气泡 `data-adg-follow-toast`、弹窗 `data-adg-follow-modal` |
+| 右键菜单（标记 / 重命名 / 复制；上移下移与材质另两条用例覆盖） | `openContextMenu` 建 `role=menu` 浮层：第一项文案随 `row.unread` 在 `markRead/markUnread` 间切换（调 `setUnread(id,!row.unread)`），第二项 `rename` → `openRename` / `renameSession`，第三项 `copyId` → `copySessionId`（剪贴板 + `showToast`）；菜单用 `data-adg-follow-menu`、气泡 `data-adg-follow-toast`、弹窗 `data-adg-follow-modal` |
 | 自己的行键 | 行键写在 `data-adg-key` 上，源码里**没有** `setAttribute('data-row-key'`；`data-row-key` 只出现在 `anchorHeader` 找原生行的那条选择器里（否则会被 `AnimatedRows` 当离场行克隆） |
 | 浮窗延迟同拍 | `TIP_DELAY_MS = 800`，与原生 `openDelayMs={800}` 同值 |
 | 折叠兜底 | `readCollapsed` / `writeCollapsed` 走 `storage()`（无 `window` 或 `localStorage` 抛错都退到模块级内存），存储不可用时点折叠仍然有效；`.adg-ps-rows` 有 `margin-top:2px`（原生 `.groupSection > * + *` 那 2px） |
@@ -194,9 +194,21 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 右键 → 标记未读 | 右键一个非未读行 → 菜单点「标记未读」→ `adg.following.unread` 里出现该 id、行首出现蓝点 |
 
 **这一段证明的是「代码能跑通、跨作用域没错」**：它仍用假服务与假 DOM，不证明真机布局与真宿主响应。
+## 本次新增用例（拖动排序 / 上移下移 / 菜单材质）
+
+| 用例 | 判据 | 层 |
+|---|---|---|
+| applyOrder 重排 | 空 / 坏注入原样返回；显式顺序整体重排（忽略不存在 id、重复认第一次）；未列出的行锚定到默认前驱之后（无则最前），不被甩到末尾 | 单元（members） |
+| 拖动排序契约 | `ORDER_KEY = adg.following.order`、`applyOrder` 导出并在 `read()` 叠加、行 `draggable`、`dragover` / `dragend`、菜单有 `moveUp` / `moveDown` 且禁用项走 `aria-disabled` | 文本契约（contract） |
+| 菜单材质契约 | `.adg-ps-menu` 底色 `--dsw-menu-surface-fill`、`backdrop-filter:var(--dsw-menu-backdrop-filter)`、`box-shadow:var(--dsw-elevation-panel)`、`opacity:.8` | 文本契约（contract） |
+| 上移改序 | 右键 b 行 → 点上移 → `adg.following.order` 变 `['b','p']`，DOM 行序随之交换 | 执行层（runtime） |
+| 首末置灰 | 首行「上移」、末行「下移」`aria-disabled="true"`；点置灰项不写本地 | 执行层（runtime） |
+| 拖动改序 | `dragstart → dragover（clientY 落在首行中点之上）→ dragend` → 顺序落本地、DOM 行序交换 | 执行层（runtime） |
+| 点行打开 | 点行调用 `openSession`；点图钉（置顶）不打开会话 | 执行层（runtime） |
+
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（56 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（65 个用例，含执行层那一组）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
 4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读）；两者都没有时整组不出现。
@@ -204,6 +216,8 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 6. 点组头折叠 / 展开；点某一行应切到那个会话（并定位到它所属的工作区高亮）；刷新页面后折叠状态应保持。
 7. 鼠标停在一行上约 0.8 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
 8. 鼠标停在某一行上，行右侧那组「标签 / 时间 / 常显钉」应整条换成**一颗图钉**（置顶行是实心钉、活动行是空心钉）：置顶行点它是取消置顶（那一行立刻从置顶段消失，若此刻还有状态就落到活跃段），只因状态进来的行点它是置顶（它挪进置顶段，此后状态消失也不走）；两种情况下原生工作区分组里的置顶块都应同步变化，主视图该是哪个会话还是哪个。
+
+9. 把某一关注行拖到另一个位置（或右键它点上移 / 下移），行应即时停到新位置；刷新页面后这个顺序应保持；右键菜单底色应与原生右键菜单一致（半透明玻璃感、整体 80% 不透明）。
 
 ## 未观测项
 
@@ -235,3 +249,6 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：浅色主题下浮窗三层文字的实测对比度（代码现在用的是 `--dsw-alias-hovercard-label-*` 那一族，逐档取值由评审脚本算出 13.94 / 9.25 / 6.53；本机当前是深色主题，浅色下的实际观感没看过）；量法：设置里切浅色主题后悬停一行，取 `getComputedStyle` 的 `color` 与卡片背景色算 WCAG，并肉眼确认三行都读得出。
 - **未观测**：`MutationObserver` 挂在 `body` 子树 + 每帧全量读的开销（流式输出时 DOM 每秒变几十次）；量法：一个会话持续输出时录 10 秒 Performance，看 `refresh` 与回调的占用；若明显，先收到的优化是把观察范围收窄到会话树所在的容器。
 - **未观测**：为「关注」组新加的**整组外框**（`1px solid --dsw-alias-border-l2`、16px 圆角、4px 内边距、`box-sizing:border-box`）在**真实侧边栏**里的观感、对比度与几何（组内容因此比原生分组右移约 5px）都没在真机量过 —— 目前证据只到「离线复刻」：用 client.js 里真实的 `STYLE` + 深色/浅色两套真实主题令牌，在无头 Chrome 里分别渲染，确认边框淡而可见、16 圆角与 12 行圆角同心、悬停/选中底色不溢出圆角、折叠态成一张只含组头的卡片（离线渲染不是真侧边栏，不能当实测）。量法：装进 profile 重启后，用 DevTools 取 `.adg-ps-group` 的 `getComputedStyle`（`border-top-width/color`、`border-radius`、`padding`）与 `getBoundingClientRect`（组头标题 `x` 应 ≈ 原生组头 + 5px），并在深/浅两套主题下肉眼确认边框「淡而可见、不抢内容」。
+- **未观测**：真机上拖动排序的手感与落点（HTML5 拖拽在不同 WebView / 触屏上的 ghost 与 auto-scroll 行为），以及拖完顺序是否真的重画成同一序；量法：重启后在侧边栏把一行从中间拖到最上 / 最下，看松手后行是否停在拖到的位置、刷新页面后仍在（`adg.following.order` 已写）。
+- **未观测**：右键「上移 / 下移」在真机上把顺序写进 `adg.following.order` 并即时重排；首行「上移」、末行「下移」的 `aria-disabled` 置灰在真机上的视觉与键盘行为；量法：重启后对中间一行右键上移，看它上移一格；对首行右键看「上移」是否灰。
+- **未观测**：新菜单材质（`--dsw-menu-surface-fill` 半透明 + `--dsw-menu-backdrop-filter` 背景模糊 + `--dsw-elevation-panel` 投影 + `opacity:.8`）在真实深 / 浅主题下与原生右键菜单并排时是否观感一致、文字对比度是否够；量法：把本面板右键菜单与原生行右键菜单并排截图，取 `getComputedStyle` 的 `background-color` / `backdrop-filter` / `opacity` 与原生菜单比对，并肉眼确认文字读得清。

@@ -2,7 +2,7 @@
 
 本模块 = 一个 dsh 插件包 **`adg-pinned-sessions`**，两半各干一件事：
 
-- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「关注」目录**，里面是两批会话的并集 —— **所有工作区**里被**置顶**的，加上没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**；点开之后状态消失，那一行就自己离开（置顶的留着）。行首那一格与原生会话行同款地画**状态**（运行中 / 子代理运行中＝转环、待处理＝黄点、未读完成＝绿点、手动标记未读＝蓝点、其余留空），行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧露出**一颗与原生行同款的图钉：置顶行上是取消置顶，只因状态进来的行上是置顶**（钉住就不再随状态消失）。**行上右键**弹一张自建菜单：标记已读 / 标记未读、重命名、复制 Session ID。除此之外只读：不新增路由、不落盘文件；本地只写两个界面偏好键（折叠、手动未读），取消未读时可能回删 dsm 的那份键，重命名走宿主 `sessions.using`。
+- **浏览器半边**（`client.js`）：在侧边栏**会话树的最上方**插一个**「关注」目录**，里面是两批会话的并集 —— **所有工作区**里被**置顶**的，加上没置顶但**此刻有事**的（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除**；点开之后状态消失，那一行就自己离开（置顶的留着）。行首那一格与原生会话行同款地画**状态**（运行中 / 子代理运行中＝转环、待处理＝黄点、未读完成＝绿点、手动标记未读＝蓝点、其余留空），行上不写工作区，**悬停给一张浮窗**告诉你它属于哪个工作区（工作区名 + 路径）；同一时刻行右侧露出**一颗与原生行同款的图钉：置顶行上是取消置顶，只因状态进来的行上是置顶**（钉住就不再随状态消失）。行可**拖动排序**（顺序只记本地）；**行上右键**弹一张自建菜单：标记已读 / 标记未读、上移、下移、重命名、复制 Session ID。除此之外只读：不新增路由、不落盘文件；本地只写三个界面偏好键（折叠、手动未读、顺序），取消未读时可能回删 dsm 的那份键，重命名走宿主 `sessions.using`。
 - **宿主半边**（`index.mjs`）：**空的**。置顶集合本来就在宿主的工作区注册表里（`workspaces.list` 的 `pinnedSessionIds`）、状态本来就在 `uiSession` 里，客户端直接读，所以这里不需要路由、不需要 sidecar。
 
 **不注册任何工具。** 设计与不变量见 [design.md](design.md)，验证与真机读数见 [testing-guide.md](testing-guide.md)。
@@ -17,6 +17,7 @@
 | 行 id（= 插件模块的 `export const name` = 浏览器工厂 id） | `adg-pinned-sessions` | `cordis.patch.yml` 的 `id:`；`client.js` 的 `__ModuleLoader__.load({ id })` |
 | 组的行键 | `workspace:adg-following` | `client.js` 的 `GROUP_ROW_KEY`；写在 `data-adg-key` 上（不写 `data-row-key`，见 R11），保留的假 id，不与真工作区撞名 |
 | 折叠状态的本地键 | `adg.following.collapsed` | `client.js` 的 `COLLAPSED_KEY`；`'1'` = 收起，没有该键 = 展开（旧键 `adg.pinnedSessions.collapsed` 不迁移） |
+| 顺序的本地键 | `adg.following.order` | `client.js` 的 `ORDER_KEY`；一串原始会话 id（与 `row.id` 同形）；拖动排序 / 上移下移写这一键，空 / 缺省 = 默认顺序（置顶段 + 活跃段） |
 | DOM 标记 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / `data-adg-follow-menu`（右键菜单）/ `data-adg-follow-toast`（复制气泡）/ `data-adg-follow-modal`（重命名弹窗）/ 实例记号 `data-adg-follow-owner` / 行键 `data-adg-key` / 失败态 `data-adg-pin-failed` / 类前缀 `adg-ps-` | `client.js`；也是卸载时回收的判据 |
 | 工具名 | **无**（不注册工具） | 不进 preset 的任何 `allow`，也不进 `delegate` 的 `tools` |
 
@@ -25,7 +26,7 @@
 下列命令的 cwd 都是仓库的 `subplugins/pinned-sessions/` 目录：
 
 ```sh
-node --test test                        # 56 个用例：纯规则 + 文本契约 + 真跑 apply 的执行层用例
+node --test test                        # 65 个用例：纯规则 + 文本契约 + 真跑 apply 的执行层用例（含拖动排序 / 上移下移 / 点行打开）
 node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必须加这个 flag
 ```
 
@@ -48,7 +49,9 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 
 - **R11 自己的节点不写 `data-row-key`，行键只写在 `data-adg-key` 上。** 理由：dsh 的 `AnimatedRows.readPositions()` 用 `querySelectorAll('[data-row-key]')` 建 FLIP 位置表，凡不在它这次渲染集合里的键都会被 `cloneNode(true)` 成「离场覆盖层」淡出；我们的组永远不在那个集合里（`session:<id>` 还会与原生行同键相撞）。载体：[机检] `test/contract.test.mjs` 的「自己的行键不叫 data-row-key」。
 
-- **R12 行右键菜单只做三件事，各走一条既有入口，成不成功都回给用户：标记已读 / 未读（本地 `adg.following.unread` ∪ 镜像读取 `dsh-sessions-manager` 的 `dsm-manual-unread-v1`——显示只读、取消未读点不到原生点时回删它）、重命名（宿主 `sessions.using(id,{source:'workspaceOperation'},ref=>ref.binding.session.rename(title))`，退回 `sessions.rename`）、复制 Session ID（`navigator.clipboard.writeText`）。不提供删除 / 批量已读 / 移动；不做乐观更新（成败由存储 / 宿主 / 剪贴板回报，失败在行上、弹窗或气泡里可见，不许只剩 console）。对 dsm 的 `[data-dsm-dot]` 与 `[data-row-key="session:…"]` 是**受 try/catch 保护的可选互操作**（用的是 R2 允许的公开属性），dsm 不在或结构对不上就退回删存储，绝不影响面板自身。** 理由：注入行没有 React fiber，原生 portal 菜单挂不上，只能自建 `role=menu` 浮层；这三件事都是用户在原生行上做惯了的，聚合视图里做不了就得回去找。载体：[机检] `test/runtime.test.mjs` 的三条「dsm 未读 → 蓝点 / 标记已读 / 标记未读」执行层用例 + [评] 读 `client.js` 的 `openContextMenu` / `setUnread` / `clearDsmUnread` / `renameSession` / `copySessionId`。
+- **R12 行右键菜单只做五件事，各走一条既有入口，成不成功都回给用户：标记已读 / 未读（本地 `adg.following.unread` ∪ 镜像读取 `dsh-sessions-manager` 的 `dsm-manual-unread-v1`——显示只读、取消未读点不到原生点时回删它）、上移 / 下移（改本地顺序键 `adg.following.order`，边界行用 `aria-disabled` 置灰、点了不动）、重命名（宿主 `sessions.using(id,{source:'workspaceOperation'},ref=>ref.binding.session.rename(title))`，退回 `sessions.rename`）、复制 Session ID（`navigator.clipboard.writeText`）。不提供删除 / 批量已读 / 跨工作区移动；不做乐观更新（成败由存储 / 宿主 / 剪贴板回报，失败在行上、弹窗或气泡里可见，不许只剩 console）。对 dsm 的 `[data-dsm-dot]` 与 `[data-row-key="session:…"]` 是**受 try/catch 保护的可选互操作**（用的是 R2 允许的公开属性），dsm 不在或结构对不上就退回删存储，绝不影响面板自身。** 理由：注入行没有 React fiber，原生 portal 菜单挂不上，只能自建 `role=menu` 浮层；这些事都是用户在原生行上做惯了的，聚合视图里做不了就得回去找。载体：[机检] `test/runtime.test.mjs` 的「dsm 未读 → 蓝点 / 标记已读 / 标记未读 / 上移 / 置灰」执行层用例 + [评] 读 `client.js` 的 `openContextMenu` / `menuItem` / `setUnread` / `clearDsmUnread` / `renameSession` / `copySessionId` / `reorderVisible`。
+
+- **R13 拖动排序只改本地顺序，不碰宿主、不改会话去留；键盘用户有一条不依赖拖拽的路（右键上移 / 下移）。** 顺序键 `adg.following.order`（一串原始会话 id）是纯界面偏好；`applyOrder` 在默认顺序（置顶段 + 活跃段）之上叠一层**稀疏**重排：列入的行按列入次序排，未列入的行锚定到默认前驱之后（无则最前），所以新置顶 / 新起状态的会话仍落在默认位置附近、不被甩到最末。拖动走 HTML5 拖拽（`dragstart` → `dragover` 实时搬 DOM → `dragend` 落本地），行 `draggable="true"`、图钉按钮 `draggable="false"`。**理由：** 用户要把最关心的会话钉在自己顺手的位置；把顺序做成纯本地偏好，就不必为它新增设置项、路由或任何宿主写操作，也不改变「行的去留由置顶 + 状态决定」这条不变量。载体：[机检] `test/members.test.mjs` 的 `applyOrder` 三例 + `test/runtime.test.mjs` 的上移 / 拖动 / 置灰三例 + `test/contract.test.mjs` 的「拖动排序…」+ [评] 读 `client.js` 的 `applyOrder` / `readOrder` / `writeOrder` / `reorderVisible` 与行上的 drag 监听。
 
 ## 跨模块路由
 
@@ -62,7 +65,8 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改卸载与回收（谁收、收什么） | `client.js` 的 `dispose` / `addStyles` 的 `ensure` / `ownerId` 与 `data-adg-follow-owner` | [design.md](design.md) 的「视图与自愈」 |
 | 改那颗图钉（两个方向 / 字形 / 权限 / 失败处理） | `client.js` 的 `buildRow` 里那颗 `button.adg-ps-pin`、`apply` 的 `trackPin` / `pinAllowed` / `pinKey` / `pin` / `markFailed` | [design.md](design.md) 的「行右侧那颗图钉：两个方向」+ [testing-guide.md](testing-guide.md) 的图钉读数 |
 | 改悬停浮窗的内容 / 摆位 / 时机（延迟与原生同为 800ms） | `client.js` 的 `showTip` / `placeTip` / `realignTip` / `armTip` / `TIP_DELAY_MS` / `STYLE` 的 `.adg-ps-tip` | [design.md](design.md) 的「浮窗：这一行属于哪个工作区」+ [testing-guide.md](testing-guide.md) 的浮窗读数 |
-| 改右键菜单 / 未读标记 / 重命名 / 复制（三项、文案、dsm 联动） | `client.js` 的 `openContextMenu` / `menuItem` / `showToast` / `openRename`，`apply` 的 `readUnreadIds` / `setUnread` / `clearDsmUnread` / `renameSession` / `copySessionId` | [design.md](design.md) 的「行首那颗蓝点：手动标记未读」与「行右键菜单：标记已读 / 重命名 / 复制 Session ID」+ [testing-guide.md](testing-guide.md) 的未读 / 右键读数 |
+| 改右键菜单 / 未读标记 / 重命名 / 复制（五项、文案、dsm 联动） | `client.js` 的 `openContextMenu` / `menuItem` / `showToast` / `openRename`，`apply` 的 `readUnreadIds` / `setUnread` / `clearDsmUnread` / `renameSession` / `copySessionId` | [design.md](design.md) 的「行首那颗蓝点：手动标记未读」与「行右键菜单：标记已读 / 上移 / 下移 / 重命名 / 复制 Session ID」+ [testing-guide.md](testing-guide.md) 的未读 / 右键读数 |
+| 改拖动排序 / 上移下移 / 顺序持久化 | `client.js` 的 `applyOrder` / `readOrder` / `writeOrder` / `reorderVisible` 与行上的 `dragstart` / `dragend`、`rowsBox` 的 `dragover` | [design.md](design.md) 的「拖动排序与上移 / 下移」+ [testing-guide.md](testing-guide.md) 的拖动 / 上移用例 |
 | 改装载方式 | `install.ps1` 的 2b-11 / 4c-22 / 4c-23 步 | `subplugins/turn-bookmarks/AGENTS.md` 的「生效方式」（同一种装法） |
 
 ## 文档（真相与判据）

@@ -49,6 +49,12 @@ window.__ModuleLoader__.load({
      * 让关注面板与原生侧栏显示同一批蓝点；清理由点它自己的圆点完成（见 clearDsmUnread）。
      */
     const DSM_UNREAD_KEY = 'dsm-manual-unread-v1';
+    /**
+     * 关注列表的本地显式顺序（拖动排序 / 上移下移的落点）：一条 JSON 数组，元素是原始会话 id
+     * （不带 session: 前缀，与 row.id 同形）。和折叠、手动未读一样是纯界面偏好 —— 不落盘文件、
+     * 不改宿主任何东西；为空或缺省就用默认顺序（置顶段 + 活跃段，见 followMembers）。
+     */
+    const ORDER_KEY = 'adg.following.order';
     const STYLE_TAG = 'adg-pinned-sessions';
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
@@ -60,14 +66,14 @@ window.__ModuleLoader__.load({
     /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
     const LOCALE_NS = 'adg-pinned-sessions';
     const DICT = {
-      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', renameFailed: '重命名失败', unread: '未读' },
-      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', renameFailed: 'Rename failed', unread: 'Unread' },
-      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', renameFailed: '名前の変更に失敗しました', unread: '未読' },
-      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', renameFailed: 'Error al cambiar el nombre', unread: 'No leído' },
-      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', renameFailed: 'Échec du renommage', unread: 'Non lu' },
-      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen' },
-      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано' },
-      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', renameFailed: 'Falha ao renomear', unread: 'Não lido' },
+      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', moveUp: '上移', moveDown: '下移', renameFailed: '重命名失败', unread: '未读' },
+      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', moveUp: 'Move up', moveDown: 'Move down', renameFailed: 'Rename failed', unread: 'Unread' },
+      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', moveUp: '上へ移動', moveDown: '下へ移動', renameFailed: '名前の変更に失敗しました', unread: '未読' },
+      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', moveUp: 'Subir', moveDown: 'Bajar', renameFailed: 'Error al cambiar el nombre', unread: 'No leído' },
+      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', moveUp: 'Monter', moveDown: 'Descendre', renameFailed: 'Échec du renommage', unread: 'Non lu' },
+      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', moveUp: 'Nach oben', moveDown: 'Nach unten', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen' },
+      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', moveUp: 'Вверх', moveDown: 'Вниз', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано' },
+      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', moveUp: 'Mover para cima', moveDown: 'Mover para baixo', renameFailed: 'Falha ao renomear', unread: 'Não lido' },
     };
     /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
     const ACTION_PIN = 'workspace/pinSession';
@@ -260,6 +266,43 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 把默认顺序（followMembers 给的「置顶段 + 活跃段」）按用户本地保存的显式顺序重排。
+     * order 是**稀疏的**（只含用户手动排过的会话 id）：在 order 里的行按 order 的相对次序排；
+     * 不在 order 里的行，插在「它在默认顺序里前面最近的一个已在 order 里的行」之后（前面没有
+     * 就排最前）—— 这样新置顶 / 新起状态的会话仍落在它默认该在的位置附近，不会被一律甩到末尾。
+     * 纯函数，不读存储；坏输入（非数组 / 空）原样返回。重复 id 只认第一次。
+     */
+    function applyOrder(members, order) {
+      if (!Array.isArray(members) || members.length === 0 || !Array.isArray(order) || order.length === 0) return members;
+      const pos = new Map();
+      for (const raw of order) {
+        const id = String(raw);
+        if (!pos.has(id)) pos.set(id, pos.size);
+      }
+      const defaultIndex = new Map();
+      for (let i = 0; i < members.length; i += 1) defaultIndex.set(members[i].id, i);
+      const known = [];
+      const anchored = new Map();
+      for (const row of members) {
+        if (pos.has(row.id)) { known.push(row); continue; }
+        let anchor = '';
+        for (let i = defaultIndex.get(row.id) - 1; i >= 0; i -= 1) {
+          if (pos.has(members[i].id)) { anchor = members[i].id; break; }
+        }
+        if (!anchored.has(anchor)) anchored.set(anchor, []);
+        anchored.get(anchor).push(row);
+      }
+      known.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+      const out = [];
+      for (const row of anchored.get('') || []) out.push(row);
+      for (const row of known) {
+        out.push(row);
+        for (const extra of anchored.get(row.id) || []) out.push(extra);
+      }
+      return out;
+    }
+
+    /**
      * 样式：尺寸与间距全部取自 dsh 自己的主题变量（行高 32、行内边距 12 − 3 的绘制内缩、
      * 圆角 --dsw-radius-md、分组间距 4、组内行距 2），所以这个目录看起来就是原生分组，
      * 与主题（深/浅/自定义色）同进同退。颜色只走变量，一个常量色都没有。
@@ -274,6 +317,8 @@ window.__ModuleLoader__.load({
 /* 悬停底色与原生一样门控在 hover:hover 里：触屏没有真 hover，不门控就会「点一下粘住一行」。 */
 @media (hover:hover){.adg-ps-head:hover,.adg-ps-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}
 .adg-ps-row[aria-selected="true"]{background-color:var(--dsw-alias-interactive-bg-hover)}
+/* 拖动中的那一行淡出，给「正在搬动它」一个即时反馈；松手后重画即复原。 */
+.adg-ps-row[data-adg-dragging]{opacity:.45}
 .adg-ps-head:focus-visible,.adg-ps-row:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .adg-ps-slot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;color:var(--dsw-alias-label-tertiary)}
 .adg-ps-chevron{display:none;color:var(--dsw-alias-label-caption)}
@@ -335,11 +380,15 @@ window.__ModuleLoader__.load({
 .adg-ps-tip-path{font-size:12px;line-height:16px;color:var(--dsw-alias-hovercard-label-tertiary,var(--dsw-alias-label-caption))}
 /* 手动「标记未读」的蓝点：占行首同一个状态槽（原生 StateDot 让位）；与 dsm 同色，尺寸随本状态槽（10px 槽内实心点，dsm 是 8px 实心）。 */
 .adg-ps-dot[data-state="unread"]{color:var(--dsw-alias-state-business-primary)}
-/* 行右键菜单：与 dsh 自带 portal 菜单同款卡片（overlay 底 + lv3 阴影 + 12 圆角 + 4 内边距），
-   文字一律走 label 令牌；fixed 挂在 body 上，免得被侧栏滚动容器裁掉。 */
-.adg-ps-menu{position:fixed;top:0;left:0;z-index:101;box-sizing:border-box;min-width:168px;padding:4px;display:flex;flex-direction:column;gap:0;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,12px);box-shadow:var(--dsw-shadow-lv3)}
-.adg-ps-menu-item{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}
+/* 行右键菜单：与 dsh 自带 portal 菜单同一套材质 —— 半透明菜单面（--dsw-menu-surface-fill）
+   + 背景模糊（--dsw-menu-backdrop-filter）+ 面板投影（--dsw-elevation-panel，与原生浮层同族），文字走 label 令牌；
+   fixed 挂在 body 上，免得被侧栏滚动容器裁掉。整体再叠 80% 不透明度，做出玻璃感的半透效果。
+   圆角取 radius-lg（16，与原生菜单面一致），不再自带描边（分离靠投影里的发丝描边）。 */
+.adg-ps-menu{position:fixed;top:0;left:0;z-index:101;box-sizing:border-box;min-width:168px;padding:4px;display:flex;flex-direction:column;gap:0;border:0;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-menu-surface-fill,var(--dsw-alias-bg-overlay));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));box-shadow:var(--dsw-elevation-panel,var(--dsw-shadow-lv3));opacity:.8}
+.adg-ps-menu-item{display:flex;align-items:center;width:100%;min-height:34px;padding:6px 8px;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;text-align:left;cursor:pointer;white-space:nowrap}
 .adg-ps-menu-item:hover,.adg-ps-menu-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}
+.adg-ps-menu-item[aria-disabled="true"]{opacity:.4;cursor:default}
+.adg-ps-menu-item[aria-disabled="true"]:hover,.adg-ps-menu-item[aria-disabled="true"]:focus-visible{background:transparent}
 /* 复制反馈：底部居中气泡，1.6s 自动消失（单例）。 */
 .adg-ps-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:102;box-sizing:border-box;max-width:min(80vw,360px);padding:8px 14px;border-radius:999px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-shadow-lv3);font-size:12px;line-height:16px;cursor:pointer}
 /* 重命名弹窗：居中遮罩 + 卡片，输入框与按钮全走主题令牌。 */
@@ -451,6 +500,8 @@ window.__ModuleLoader__.load({
       const setUnread = options.setUnread || (() => {});
       const rename = options.rename || (() => Promise.resolve());
       const copyId = options.copyId || (() => Promise.resolve(false));
+      // 拖动排序 / 上移下移算出新顺序后，交回 apply 落本地并重画（mount 自己不碰存储）。
+      const reorder = options.reorder || (() => {});
       // 文案按当前语言现取：菜单 / 弹窗每次打开都读一次，换语言后下次打开即变。
       const labels = options.labels || {
         markRead: () => 'Mark as read', markUnread: () => 'Mark as unread',
@@ -489,6 +540,9 @@ window.__ModuleLoader__.load({
       let pointer = null;
       /** 最近一次输入是鼠标/触摸（true）还是键盘（false）：点行不该弹卡，Tab 到该弹。 */
       let byPointer = false;
+      /** 正在被拖动的行节点（HTML5 拖拽期间非 null）；dragMoved 记这一趟是否真的挪过位置。 */
+      let dragging = null;
+      let dragMoved = false;
 
       function cancelTip() {
         if (tipTimer === 0) return;
@@ -538,6 +592,39 @@ window.__ModuleLoader__.load({
           if (child.getAttribute(KEY_ATTR) === key) return child;
         }
         return null;
+      }
+
+      /** 拖拽时指针落在「哪一行的前面」：返回该行节点，落在全部之后返回 null。中点以上算「插到它前面」。 */
+      function rowAfterPointer(y) {
+        if (rowsBox === null) return null;
+        for (const child of rowsBox.children) {
+          if (child === dragging) continue;
+          const rect = child.getBoundingClientRect();
+          if (y < rect.top + rect.height / 2) return child;
+        }
+        return null;
+      }
+
+      /** 把当前 DOM 里的行序读成 id 列表，交回 apply 落本地并重画（拖拽松手时用）。 */
+      function persistDragOrder() {
+        if (rowsBox === null) return;
+        const ids = [];
+        for (const child of rowsBox.children) {
+          const key = child.getAttribute(KEY_ATTR);
+          if (key !== null && key.indexOf(SESSION_PREFIX) === 0) ids.push(key.slice(SESSION_PREFIX.length));
+        }
+        if (ids.length > 0) reorder(ids);
+      }
+
+      /** 上移 / 下移一格：在当前可见行序里把 targetId 挪 delta 位，落本地并重画。 */
+      function reorderVisible(targetId, delta) {
+        if (state === null) return;
+        const ids = state.rows.map(row => row.id);
+        const at = ids.indexOf(targetId);
+        const to = at + delta;
+        if (at < 0 || to < 0 || to >= ids.length) return;
+        ids.splice(to, 0, ids.splice(at, 1)[0]);
+        reorder(ids);
       }
 
       function showTip(rowElement) {
@@ -638,6 +725,8 @@ window.__ModuleLoader__.load({
         element.setAttribute('tabindex', '0');
         element.setAttribute(KEY_ATTR, SESSION_PREFIX + row.id);
         element.setAttribute('data-adg-follow-row', '');
+        // 可拖动排序：HTML5 原生拖拽（dragstart / dragover / dragend），键盘用户走右键菜单的上移 / 下移。
+        element.setAttribute('draggable', 'true');
         element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
         // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
         element.setAttribute('data-adg-title', row.title);
@@ -695,6 +784,7 @@ window.__ModuleLoader__.load({
           const button = doc.createElement('button');
           button.type = 'button';
           button.className = 'adg-ps-pin';
+          button.setAttribute('draggable', 'false');
           button.setAttribute('data-action', action);
           button.setAttribute('aria-label', row.pinLabel);
           // 方向必须从字形上看得出来：原生是「已置顶→实心钉、可置顶→空心钉」。
@@ -732,6 +822,28 @@ window.__ModuleLoader__.load({
           event.stopPropagation();
           if (!disposed) openContextMenu(event, row, element);
         });
+        // 拖动排序：拿起这一行 → dragover 里实时搬动 DOM（见 rowsBox 的处理）→ 松手把新行序落本地。
+        element.addEventListener('dragstart', event => {
+          if (disposed) return;
+          hideTip();
+          dragging = element;
+          dragMoved = false;
+          element.setAttribute('data-adg-dragging', '');
+          if (event.dataTransfer) {
+            try {
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', row.id);
+            } catch (error) { /* 某些环境没有 dataTransfer：拖拽降级为不可用，不抛 */ }
+          }
+        });
+        element.addEventListener('dragend', () => {
+          if (dragging !== element) return;
+          const moved = dragMoved;
+          dragging = null;
+          dragMoved = false;
+          element.removeAttribute('data-adg-dragging');
+          if (moved) persistDragOrder();
+        });
         element.addEventListener('mouseenter', () => { armTip(element); });
         element.addEventListener('mouseleave', () => { hideTip(); });
         element.addEventListener('focus', () => { if (!byPointer) showTip(element); });
@@ -739,10 +851,10 @@ window.__ModuleLoader__.load({
         return element;
       }
 
-      // ── 行右键菜单：标记已读 / 重命名 / 复制 Session ID ─────────────────────────
+      // ── 行右键菜单：标记已读 / 上移 / 下移 / 重命名 / 复制 Session ID ───────────
       // 注入的行没有 React fiber，原生那套 portal 菜单挂不到它上面，所以这里自建一张轻量
-      // 浮层（role=menu）。三件事各走自己的入口：标记落本地并联动 dsm、重命名走宿主
-      // sessions.using、复制走剪贴板；都不做乐观更新，成不成功由存储 / 宿主回报。
+      // 浮层（role=menu）。五件事各走自己的入口：标记落本地并联动 dsm、上移下移改写本地顺序、
+      // 重命名走宿主 sessions.using、复制走剪贴板；都不做乐观更新，成不成功由存储 / 宿主回报。
       let menu = null;
       let menuClose = null;
       let menuReturn = null;
@@ -755,15 +867,19 @@ window.__ModuleLoader__.load({
         dispose();
       }
 
-      function menuItem(label, onActivate) {
+      function menuItem(label, onActivate, disabled) {
         const item = doc.createElement('button');
         item.type = 'button';
         item.className = 'adg-ps-menu-item';
         item.setAttribute('role', 'menuitem');
+        // 用 aria-disabled 而不是 disabled：不可用时仍能 Tab 进去（读屏也读得到），只是点了没反应，
+        // 与原生菜单的「首项不能再上移 / 末项不能再下移」一致。
+        if (disabled) item.setAttribute('aria-disabled', 'true');
         item.textContent = label;
         item.addEventListener('click', event => {
           event.preventDefault();
           event.stopPropagation();
+          if (disabled) return;
           onActivate();
         });
         return item;
@@ -787,11 +903,24 @@ window.__ModuleLoader__.load({
         panel.className = 'adg-ps-menu';
         panel.setAttribute('role', 'menu');
         panel.setAttribute('data-adg-follow-menu', '');
+        // 上移 / 下移要知道这一行在当前可见行序里的位置：state 就是本次渲染的 rows。
+        const ordered = state === null ? [] : state.rows;
+        const at = ordered.findIndex(entry => entry.id === row.id);
+        const canUp = at > 0;
+        const canDown = at >= 0 && at < ordered.length - 1;
         const items = [];
         items.push(menuItem(row.unread ? labels.markRead() : labels.markUnread(), () => {
           closeMenu();
           setUnread(row.id, !row.unread);
         }));
+        items.push(menuItem(labels.moveUp(), () => {
+          closeMenu();
+          reorderVisible(row.id, -1);
+        }, !canUp));
+        items.push(menuItem(labels.moveDown(), () => {
+          closeMenu();
+          reorderVisible(row.id, 1);
+        }, !canDown));
         items.push(menuItem(labels.rename(), () => {
           closeMenu();
           openRename(row);
@@ -1015,6 +1144,22 @@ window.__ModuleLoader__.load({
 
         rowsBox = doc.createElement('div');
         rowsBox.className = 'adg-ps-rows';
+        // 拖拽排序：dragover 里把被拖的行实时搬到位（指针落在某行中点之上 → 插到它前面），
+        // 松手在行的 dragend 里把新行序交给 apply 落本地并重画。
+        rowsBox.addEventListener('dragover', event => {
+          if (dragging === null || disposed) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+          const next = rowAfterPointer(event.clientY);
+          const kids = rowsBox.children;
+          const from = Array.prototype.indexOf.call(kids, dragging);
+          const currentNext = from >= 0 ? (kids[from + 1] || null) : null;
+          if (next === currentNext) return;
+          if (next === null) rowsBox.appendChild(dragging);
+          else rowsBox.insertBefore(dragging, next);
+          dragMoved = true;
+        });
+        rowsBox.addEventListener('drop', event => { if (dragging !== null) event.preventDefault(); });
         box.append(head, rowsBox);
         box.addEventListener('mousemove', event => { pointer = { x: event.clientX, y: event.clientY }; });
         return box;
@@ -1081,6 +1226,9 @@ window.__ModuleLoader__.load({
 
       function refresh() {
         if (disposed) return;
+        // 拖动进行中不重建行：否则并发的一次状态 / 相对时间变化会让签名改变、整批 replaceChildren，
+        // 把正在拖的节点换掉，这一次拖动就白拖了。松手后 dragend 会主动 reorder→repaint 补一次刷新。
+        if (dragging !== null) return;
         styles.ensure();
         const next = read();
         const anchor = anchorHeader();
@@ -1173,6 +1321,30 @@ window.__ModuleLoader__.load({
       const store = storage();
       if (store === null) return;
       try { store.setItem(key, JSON.stringify([...set])); } catch (error) { /* 隐私模式：忽略 */ }
+    }
+
+    /** 读本地显式顺序：坏 JSON / 非数组 / 存储不可用一律当空（= 用默认顺序），绝不抛。 */
+    function readOrder() {
+      const store = storage();
+      if (store === null) return [];
+      try {
+        const raw = store.getItem(ORDER_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    /** 写本地显式顺序；空数组等于没有顺序（删键），存储不可用时静默。 */
+    function writeOrder(order) {
+      const store = storage();
+      if (store === null) return;
+      try {
+        if (!Array.isArray(order) || order.length === 0) store.removeItem(ORDER_KEY);
+        else store.setItem(ORDER_KEY, JSON.stringify(order.map(String)));
+      } catch (error) { /* 隐私模式：忽略 */ }
     }
 
     function readCollapsed() {
@@ -1401,7 +1573,8 @@ window.__ModuleLoader__.load({
         const current = panel === null ? mainViewSessionId(list) : null;
         const now = Date.now();
         const unreadIds = readUnreadIds();
-        const members = followMembers(list, snapshot, statuses);
+        // 先算默认顺序（置顶段 + 活跃段），再按用户本地保存的显式顺序叠加一层重排。
+        const members = applyOrder(followMembers(list, snapshot, statuses), readOrder());
         // 行消失（取消置顶 / 归档 / 状态被清掉）或者换了方向时，把过期的权限登记一起摘掉，
         // 不然会一直挂到页面刷新。
         const wanted = new Set();
@@ -1454,9 +1627,13 @@ window.__ModuleLoader__.load({
         setUnread,
         rename: renameSession,
         copyId: copySessionId,
+        // 拖动 / 上移下移后的新顺序：只落本地偏好键，再重画（read() 下一轮会 applyOrder 叠上去）。
+        reorder: ids => { writeOrder(ids); repaint(); },
         labels: {
           markRead: () => own('markRead'),
           markUnread: () => own('markUnread'),
+          moveUp: () => own('moveUp'),
+          moveDown: () => own('moveDown'),
           rename: () => t('rename'),
           copyId: () => t('menu.sessionId'),
           copied: () => t('toast.sessionIdCopied'),
@@ -1476,7 +1653,7 @@ window.__ModuleLoader__.load({
         if (uiSession !== undefined) watch(uiSession.sessionStatus);
         if (layout !== undefined) watch(layout.panelInfo);
         const onStorage = event => {
-          if (event.key === COLLAPSED_KEY || event.key === UNREAD_KEY || event.key === DSM_UNREAD_KEY) view.refresh();
+          if (event.key === COLLAPSED_KEY || event.key === UNREAD_KEY || event.key === DSM_UNREAD_KEY || event.key === ORDER_KEY) view.refresh();
         };
         window.addEventListener('storage', onStorage);
         repaint();
@@ -1496,6 +1673,7 @@ window.__ModuleLoader__.load({
     exports.mount = mount;
     exports.name = 'adg-pinned-sessions';
     exports.followMembers = followMembers;
+    exports.applyOrder = applyOrder;
     exports.statusRank = statusRank;
     exports.statusOf = statusOf;
     exports.effectiveStatus = effectiveStatus;

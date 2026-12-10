@@ -235,7 +235,7 @@ test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的
   // 组与行的内部标识、折叠键都跟着改名：旧的「pinned」只留在包名与类前缀里。
   assert.ok(clientSource.includes("const GROUP_ROW_KEY = 'workspace:adg-following'"));
   assert.ok(clientSource.includes("const COLLAPSED_KEY = 'adg.following.collapsed'"));
-  assert.ok(clientSource.includes('const members = followMembers(list, snapshot, statuses)'));
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses), readOrder())'), 'read() 在默认顺序上叠本地显式顺序');
   assert.match(clientSource, /const action = row\.pinned \? ACTION_UNPIN : ACTION_PIN/);
 });
 
@@ -298,7 +298,7 @@ test('标记未读：行首蓝点占状态槽、颜色走 business 令牌、来�
   assert.ok(clientSource.includes('if (row.unreadLabel) spoken.push(row.unreadLabel);'), '未读状态同时进读屏 aria-label');
 });
 
-test('右键菜单：三项（标记已读/未读 · 重命名 · 复制 Session ID），自建浮层挂 body，动作各走真入口，卸载回收', () => {
+test('右键菜单：标记已读/未读 · 重命名 · 复制 Session ID 各走真入口，自建浮层挂 body，卸载回收（上移 / 下移与材质见另两条用例）', () => {
   // 自建 role=menu 浮层（注入行没有 React fiber，原生 portal 菜单挂不上），固定定位避免被滚动容器裁掉。
   assert.ok(clientSource.includes("panel.setAttribute('role', 'menu')"), '菜单走 role=menu');
   assert.ok(clientSource.includes("panel.setAttribute('data-adg-follow-menu', '')"), '菜单带自己的标记属性');
@@ -324,4 +324,33 @@ test('右键菜单：三项（标记已读/未读 · 重命名 · 复制 Session
   // 卸载回收：菜单、弹窗、气泡都不留在宿主 DOM 上。
   assert.ok(clientSource.includes('closeMenu();') && clientSource.includes('closeRename();'), 'dispose 关掉菜单与弹窗');
   assert.ok(clientSource.includes("data-adg-follow-modal"), '弹窗带回收标记');
+});
+
+test('拖动排序：本地顺序键、纯函数 applyOrder 与上移 / 下移菜单项', () => {
+  assert.ok(clientSource.includes("const ORDER_KEY = 'adg.following.order'"), '本地顺序存 adg.following.order（纯界面偏好）');
+  assert.ok(clientSource.includes('function applyOrder(members, order)'), '重排是纯函数 applyOrder');
+  assert.ok(clientSource.includes('exports.applyOrder = applyOrder'), 'applyOrder 导出，便于单测');
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses), readOrder())'), 'read() 把本地顺序叠在默认顺序上');
+  // 行可拖动、拖动中带标记、dragover 实时搬动、dragend 落本地。
+  assert.ok(clientSource.includes("element.setAttribute('draggable', 'true')"), '行可拖动');
+  assert.ok(clientSource.includes("element.setAttribute('data-adg-dragging', '')"), '拖动中的行有标记（淡出反馈）');
+  assert.ok(clientSource.includes("rowsBox.addEventListener('dragover'"), 'dragover 里实时搬动 DOM');
+  assert.ok(clientSource.includes("addEventListener('dragend'"), 'dragend 落本地并重画');
+  assert.ok(clientSource.includes("rowsBox.addEventListener('drop'"), 'drop 阻止默认行为');
+  // 菜单里的上移 / 下移，各走 reorderVisible；边界行用 aria-disabled 置灰（仍可聚焦）。
+  assert.ok(clientSource.includes('labels.moveUp()') && clientSource.includes('labels.moveDown()'), '菜单有上移 / 下移两项');
+  assert.ok(clientSource.includes('reorderVisible(row.id, -1)') && clientSource.includes('reorderVisible(row.id, 1)'), '上移下移各挪一格');
+  assert.ok(clientSource.includes("item.setAttribute('aria-disabled', 'true')"), '禁用项走 aria-disabled（仍可聚焦）');
+  assert.ok(clientSource.includes("moveUp: () => own('moveUp')"), '上移文案来自自己的八语言词表');
+  assert.ok(clientSource.includes("moveDown: () => own('moveDown')"));
+});
+
+test('右键菜单材质：与原生菜单同源（菜单面填充 + 背景模糊 + 面板投影），并叠 80% 不透明度', () => {
+  // 原生菜单面是半透明玻璃：底色 --dsw-menu-surface-fill、背景模糊 --dsw-menu-backdrop-filter、投影 --dsw-elevation-panel。
+  assert.match(clientSource, /\.adg-ps-menu\{[^}]*background:var\(--dsw-menu-surface-fill/, '菜单底用原生的 --dsw-menu-surface-fill（不再是实心 bg-overlay）');
+  assert.match(clientSource, /\.adg-ps-menu\{[^}]*backdrop-filter:var\(--dsw-menu-backdrop-filter/, '背景模糊与原生同源');
+  assert.match(clientSource, /\.adg-ps-menu\{[^}]*box-shadow:var\(--dsw-elevation-panel/, '投影用原生的 elevation-panel');
+  assert.match(clientSource, /\.adg-ps-menu\{[^}]*opacity:\.8/, '整体叠 80% 不透明的半透效果');
+  // 兜底仍在（surface-fill 缺失时退回 bg-overlay）：只要求不是「拿 bg-overlay 当唯一底色」。
+  assert.equal(/\.adg-ps-menu\{[^}]*background:var\(--dsw-alias-bg-overlay\)[;}]/.test(clientSource), false, '菜单底色不再直接用实心 bg-overlay');
 });

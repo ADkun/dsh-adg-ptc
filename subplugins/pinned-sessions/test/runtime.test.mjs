@@ -241,7 +241,7 @@ function observable(value) {
   };
 }
 
-function makeContext({ snapshot, list, statuses, pinSession, unpinSession }) {
+function makeContext({ snapshot, list, statuses, pinSession, unpinSession, openSession }) {
   const effects = [];
   const services = {
     workspaces: { list: observable(snapshot) },
@@ -252,7 +252,7 @@ function makeContext({ snapshot, list, statuses, pinSession, unpinSession }) {
     },
     layout: { panelInfo: observable({ activePanelId: null }) },
     uiWorkspace: {
-      openSession() {},
+      openSession: openSession || (() => {}),
       pinSession,
       unpinSession,
     },
@@ -505,7 +505,7 @@ test('执行层：右键 → 标记已读 → 清掉 dsm 存储里的未读、�
   const menu = document.querySelector('[data-adg-follow-menu]');
   assert.ok(menu, '右键应弹出菜单');
   const items = menu.querySelectorAll('[role="menuitem"]');
-  assert.equal(items.length, 3, '三项：标记 / 重命名 / 复制');
+  assert.equal(items.length, 5, '五项：标记 / 上移 / 下移 / 重命名 / 复制');
   assert.equal(items[0].textContent, 'T:markRead', 'b 处于未读 → 第一项是「标记已读」（文案来自自己词表）');
   items[0].click();
   assert.equal(document.querySelector('[data-adg-follow-menu]'), null, '点完菜单要收起');
@@ -530,5 +530,84 @@ test('执行层：右键 → 标记未读 → 写进面板自己那份集合、�
   assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.unread')), ['b'], '写进面板自己的未读集合');
   const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
   assert.ok(after.querySelector('[data-state="unread"]'), '蓝点出现');
+  disposeAll();
+});
+
+test('执行层：右键 → 上移 → 顺序写进本地、行随之换位', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  let keys = tree.querySelectorAll('[data-adg-follow-row]').map(row => row.getAttribute('data-adg-key'));
+  assert.deepEqual(keys, ['session:p', 'session:b'], '默认：置顶 p 在前、活跃 b 在后');
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const up = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[1];
+  assert.equal(up.textContent, 'T:moveUp', '第二项是上移');
+  assert.equal(up.getAttribute('aria-disabled'), null, 'b 不是第一行，上移可用');
+  up.click();
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.order')), ['b', 'p'], '新顺序落本地');
+  keys = tree.querySelectorAll('[data-adg-follow-row]').map(row => row.getAttribute('data-adg-key'));
+  assert.deepEqual(keys, ['session:b', 'session:p'], '行按新顺序重排');
+  disposeAll();
+});
+
+test('执行层：首行的上移、末行的下移都置灰（aria-disabled，点了不动）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowP = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
+  rowP.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  let items = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]');
+  assert.equal(items[1].getAttribute('aria-disabled'), 'true', '第一行的上移置灰');
+  assert.equal(items[2].getAttribute('aria-disabled'), null, '第一行的下移可用');
+  // 点灰掉的上移：不应写顺序
+  items[1].click();
+  assert.equal(window.localStorage.getItem('adg.following.order'), null, '置灰项点了不写本地');
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  items = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]');
+  assert.equal(items[2].getAttribute('aria-disabled'), 'true', '末行的下移置灰');
+  disposeAll();
+});
+
+test('执行层：拖动一行改变顺序（dragstart → dragover → dragend）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  const rowsBox = tree.querySelector('.adg-ps-rows');
+  const dataTransfer = { effectAllowed: '', dropEffect: '', setData() {}, getData() { return ''; } };
+  rowB.dispatch('dragstart', { dataTransfer });
+  // 指针落在第一行中点之上（替身里每行矩形都是 top:0 / 高 32，midpoint=16）→ 插到最前。
+  rowsBox.dispatch('dragover', { clientY: 0, dataTransfer });
+  rowB.dispatch('dragend', {});
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.order')), ['b', 'p'], '拖拽后新顺序落本地');
+  const keys = tree.querySelectorAll('[data-adg-follow-row]').map(row => row.getAttribute('data-adg-key'));
+  assert.deepEqual(keys, ['session:b', 'session:p'], '行按拖拽后的顺序重排');
+  disposeAll();
+});
+
+test('执行层：点一行只打开会话（拖动不误触点击打开、点图钉不打开）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const statuses = new Map([['b', { running: true }]]);
+  const opened = [];
+  const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, openSession: id => opened.push(id), pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
+  client.apply(ctx);
+  tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]').dispatch('click', {});
+  assert.deepEqual(opened, ['p'], '点行打开对应会话');
+  const rowB = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  rowB.querySelector('.adg-ps-pin').click();
+  assert.deepEqual(opened, ['p'], '点图钉（置顶）不打开会话');
   disposeAll();
 });

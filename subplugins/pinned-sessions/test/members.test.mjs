@@ -397,3 +397,30 @@ test('关注成员：活跃段把子代理运行中排在 运行中 之后、未
   const rows = client.followMembers(list, { pinnedSessionIds: [] }, statuses);
   assert.deepEqual(rows.map(row => row.id), ['r', 'k', 'c'], '运行中(r) > 子代理运行中(k) > 未读完成(c)');
 });
+
+test('applyOrder：空 / 坏注入原样返回默认顺序，不抛', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const ids = list => list.map(row => row.id);
+  assert.deepEqual(ids(client.applyOrder(rows, [])), ['a', 'b', 'c']);
+  assert.deepEqual(ids(client.applyOrder(rows, undefined)), ['a', 'b', 'c']);
+  assert.deepEqual(ids(client.applyOrder(rows, 'nope')), ['a', 'b', 'c']);
+  assert.deepEqual(client.applyOrder([], ['b', 'a']), []);
+});
+
+test('applyOrder：显式顺序把已列出的行整体重排；不存在的 id 忽略、重复只认第一次', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const ids = list => list.map(row => row.id);
+  assert.deepEqual(ids(client.applyOrder(rows, ['c', 'a', 'b'])), ['c', 'a', 'b'], '全部列出 → 完全照它');
+  assert.deepEqual(ids(client.applyOrder(rows, ['c', 'x', 'a', 'b'])), ['c', 'a', 'b'], 'x 不在成员里，忽略');
+  assert.deepEqual(ids(client.applyOrder(rows, ['c', 'c', 'b', 'a'])), ['c', 'b', 'a'], '重复 c 只认第一次');
+});
+
+test('applyOrder：未列出的行锚定在「默认顺序里前面最近的已列出项」之后（新行不被甩到末尾）', () => {
+  const ids = list => list.map(row => row.id);
+  // 只手动排了 c a b，d 未列出；d 默认前驱是 c（已列出）→ 落在 c 之后。
+  assert.deepEqual(ids(client.applyOrder([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }], ['c', 'a', 'b'])), ['c', 'd', 'a', 'b']);
+  // 只排了 c b；a 未列出且默认在最前（前面没有已列出项）→ 锚在「最前」。
+  assert.deepEqual(ids(client.applyOrder([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['c', 'b'])), ['a', 'c', 'b']);
+  // 新增行 x（默认最前）在 order 里没有、也没有前驱 → 排最前。
+  assert.deepEqual(ids(client.applyOrder([{ id: 'x' }, { id: 'a' }, { id: 'b' }], ['a', 'b'])), ['x', 'a', 'b']);
+});
