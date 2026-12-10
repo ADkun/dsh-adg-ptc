@@ -246,6 +246,7 @@ node "$env:DSH_HOME\browser\cli.mjs" close       # 唯一让登录态落盘的�
 
 ```sh
 node tools/check-preset.mjs
+node tools/check-subplugin-deploy.mjs   # 子插件的部署清单是否覆盖了它运行期 import 的每个文件
 ```
 
 通过（exit 0）即可。动了哪个模块就再跑那个模块的测试：`cd subplugins/delegate && node --test test`、`cd browser && node --test test`、`cd desktop && node --test test`、`cd subplugins/notify && node --test test`、`cd subplugins/settings && node --test test`、`cd subplugins/skill-inject && node --test test`、`cd subplugins/tool-parallel && node --test test`、`cd subplugins/turn-bookmarks && node --test test`、`cd subplugins/harness-identity && node --test test`、`cd subplugins/sandbox-notice && node --test test`、`cd subplugins/tool-timeout-mgm && node --test test`、`cd subplugins/pinned-sessions && node --test test`（DSH 沙箱里一律加 `--test-isolation=none`）。自检还会核对承载体积旋钮的那三行是否完好（行在、包名对、没被关掉、`config:` 里没有插件不认识的键）；本 preset 刻意不覆盖任何旋钮，所以它打印出来的是插件出厂默认值。

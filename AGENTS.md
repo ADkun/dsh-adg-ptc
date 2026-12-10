@@ -12,6 +12,9 @@ Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派�
 # preset 静态自检（零依赖，逐行文本扫描）：exit 0 通过 / 1 有 ERROR / 2 读不到目标文件。
 # 它读的就是仓库里的 preset/agent.cordis.yml —— 那是唯一真相源，没有"已安装的第二份"可以传路径。
 node tools/check-preset.mjs
+# 部署清单一致性（改过任何 install.* 的清单、或给某个模块加删文件之后必跑）：exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本。
+# 清单漏一个被 import 的文件 = 那个子插件装进 profile 后启动即 ERR_MODULE_NOT_FOUND、整条插件不激活（只打一行 warning）。
+node tools/check-subplugin-deploy.mjs
 # 生成 preset bundle（产物不入库，落在被 .gitignore 排除的 bundle/adg-<味道>/；install.* 每次按探测结果重跑）
 # 不带旗标 = plain；不传位置参数时才落到缺省目录 bundle/adg-ptc/（install.* 每次都显式传位置参数）
 node tools/gen-preset-bundle.mjs
@@ -80,6 +83,7 @@ node tools/gen-preset-bundle.mjs
 | 检查项 | 载体 | 期望结果 |
 |---|---|---|
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
+| 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。它把 `install.ps1` / `install.sh` 的每张手写清单与该模块 `package.json` 的 `files`、运行期真实 import 对齐；ERROR = 那个模块装进 profile 必然少文件（启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何清单、或给模块加删文件之后必跑** |
 | 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |

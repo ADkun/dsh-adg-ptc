@@ -617,7 +617,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/turn-bookmarks/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $tbDest 'lib') | Out-Null
-  $tbFiles = @('index.mjs', 'client.js', 'lib\bookmarks.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $tbFiles = @('index.mjs', 'client.js', 'lib\bookmarks.mjs', 'lib\outline.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $tbCopied = 0
   $tbMissing = @()
   foreach ($rel in $tbFiles) {

@@ -124,6 +124,20 @@ last_reviewed: 2026-10-05
 
 **未观测**：全部味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：装一份 → 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（把那段说明里的名字写进那次 `tools`），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `context_compact`，`bili+save-token` 应看得见那 5 个，`bili+save-token+weave` 应看得见全部 9 个）。
 
+## 部署清单一致性（`check-subplugin-deploy.mjs`）
+
+模块的运行期文件在**三处**各写一遍：模块自己的 `package.json` 的 `files`（给打包用）、`install.ps1` 的 `$<key>Files`、`install.sh` 的 `for <key>_rel in …`（给稳定副本用）。三处任一处漏一个被 import 的文件，那个模块装进 profile 后启动即 `ERR_MODULE_NOT_FOUND`，且**不报装配错误、只报插件不激活**（真实故障：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs`）。
+
+这个脚本把三处对齐变成机检，**不手写"模块 → 目录"的映射表**：它从两份安装脚本自身解析 `$<key>Src` ↔ `$<key>Files`、`<key>_src` ↔ `for <key>_rel in` 的配对，所以加模块、改变量名都不需要动它。判据三条（每条一个 ERROR）：
+
+1. 清单项在源目录里真实存在（清单指向不存在的文件）；
+2. 源 `package.json` 的 `files` 每一项都在清单里；
+3. 从入口（`index.mjs` / `index.js` / `client.js`）出发、按**相对 import 递归**收集到的每个本地文件都在清单里（相对路径按引用者所在目录解析 —— `lib/user-settings.mjs` 里的 `'./toast.mjs'` 指 `lib/toast.mjs`）。
+
+清单有重复项只判 WARN。**不负责**：证明拷贝真能成功（权限、盘满）、证明装进 profile 后运行期效果（那是真实重启验收）。
+
+**未观测**：`install.sh` 那半（本机 Windows，PowerShell 那份是实际在跑的那份）；量法：在 Linux/macOS 上跑一次 `install.sh`，看它是否把 `for <key>_rel` 清单里的文件都拷进稳定副本，再比对 `cmp -s` 全等。
+
 ## 非功能红线
 
 - 禁止引入第三方依赖或 YAML 库（来源：零依赖是它的部署前提——本仓库没有 `node_modules`，安装脚本与技能都假设"克隆下来直接能跑"）。
@@ -133,6 +147,7 @@ last_reviewed: 2026-10-05
 - 改 tool 行必须同步 `KNOWN_TOOLS`（来源：`restrict()` 实测抛 `names unknown global tool`——漏同步会让合法名字被误报，或让拼错的名字漏报）。
 - **`KNOWN_TOOLS` 里有名字不来自 preset 包本身时，必须同时核实"每个目标 profile 都装了供给它的那个包"。** 现役三个名字：`notify_user` 由本仓库第一方插件包 `adg-notify`（`subplugins/notify/` 模块），`delegate` 与 `ask_user` 由 `adg-delegate`（`subplugins/delegate/` 模块）在**全局层**注册（`delegate` 只有调度者拿得到；`ask_user` 是给子代理的提问通道，owner 是派它的调度者）—— 都是 profile 级 `file:` 安装、顶层 `insert` 行落在全局层，所以 `restrict()` 认它们；`restrict()` 是**挂载期**判据——`allow` 写了名字、profile 却没装那个包，**每一次委派都抛 `names unknown global tool "notify_user"`**。当前前提成立：`install.ps1` / `install.sh` 在**同一次运行**里既部署并安装 `adg-notify` / `adg-delegate`、又生成并链接 preset bundle。**若将来把"装 bundle"与"装插件"拆成可分别跳过的两步，这条义务就变成真实缺陷**——那时要么回滚这些行，要么把插件安装变成硬前置。
 - 禁止在校验过程中写目标文件（来源：评审决定——校验器必须能在只读介质上跑）。
+- 禁止在安装脚本里让"部署清单"与 `package.json` 的 `files` 各自维护而无人对齐（来源：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs` 让 `adg-turn-bookmarks` 启动即 `ERR_MODULE_NOT_FOUND`；载体：`node tools/check-subplugin-deploy.mjs`）。
 
 ## For Agents
 
