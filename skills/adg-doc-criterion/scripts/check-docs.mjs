@@ -15,6 +15,8 @@
  *   11 过程件隔离（changelog/handoff/pending/工作稿只在 git 化的临时目录里）
  *   12 引用形式：无本机绝对路径 / 跨仓库无 ../ / 行号引用 / 跨仓 URL 缺 ref 或裸 main/HEAD / 链接指向被 .gitignore 排除的内容
  *   15 roadmap 机械合规：四节齐、每条有验收判据、状态词表、行数
+ *   16 未归类 .md 提示：非 AGENTS/design/testing-guide/roadmap 又非过程件的 .md → WARN(UNCLASSIFIED)；.artifact.md 单一制件行数预算降 WARN
+ *   基线豁免仅收「引用形式」类（行号/绝对路径/跨仓/死链）；BUDGET/FRONTMATTER/STATUS/ROADMAP/ROOT/PROCESS 恒不入基线
  *
  * 不覆盖（留 [评] / [人]）：语义判断（是否施工流程、理由是否充分、冷启动三问、
  *   模块 AGENTS 三信号、命令能否复跑、跨仓 URL 是否可达、roadmap 已实现项是否删除/进度工时）。
@@ -38,13 +40,16 @@ for (let i = 0; i < argv.length; i++) {
 const root = resolve(rootArg || process.cwd());
 if (!existsSync(root) || !statSync(root).isDirectory()) { console.error('[FATAL] 根目录不可读: ' + root); process.exit(2); }
 
-const COVERAGE = '机检覆盖：7 行数预算 / 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规。不覆盖：[评]/[人] 语义项。';
+const COVERAGE = '机检覆盖：7 行数预算（.artifact.md 单一制件豁免为 WARN）/ 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规 / 未归类 .md 提示(UNCLASSIFIED)。基线仅豁免引用形式类（预算/结构类不入基线）。不覆盖：[评]/[人] 语义项。';
 if (showRule) { console.log(COVERAGE); if (!rootArg) process.exit(0); }
 
 const SKIP_DIR = new Set(['node_modules', '.git', '.hg', '.svn', 'bundle', 'dist', 'build', '.next', 'coverage', 'docs-work']);
 const TEMP_DIR = 'docs-work';
 const STATUS_WORDS = new Set(['draft', 'current', 'deprecated']);
-const FRONTMATTER_DOCS = new Set(['design.md', 'testing-guide.md', 'roadmap.md']);
+const isFrontmatterDoc = (n) => /^design(-.+)?\.md$/.test(n) || /^testing-guide(-.+)?\.md$/.test(n) || n === 'roadmap.md';
+const isArtifact = (n) => /^(design|testing-guide)-.+\.artifact\.md$/.test(n);
+const NON_BASELINEABLE = new Set(['BUDGET', 'FRONTMATTER', 'STATUS', 'ROADMAP', 'ROOT', 'PROCESS']);
+const UNCLASSIFIED_ALLOW = new Set(['README.md', 'README.zh.md', 'CONTRIBUTING.md', 'LICENSE.md', 'CHANGELOG.md', 'CODE_OF_CONDUCT.md']);
 const PROCESS_NAMES = new Set(['changelog.md', 'handoff.md', 'pending.md']);
 const ROADMAP_STATUS = new Set(['approved', 'in-progress', 'needs-decision']);
 const DOCREF_SKIP_PREFIX = ['node_modules/', 'bundle/', 'dist/', 'build/', '.next/', 'coverage/', 'docs-work/', '.git/'];
@@ -54,8 +59,8 @@ function budgetFor(rel) {
   const parts = rel.split('/');
   const name = parts[parts.length - 1];
   if (name === 'AGENTS.md') return parts.length === 1 ? 200 : 120;
-  if (name === 'design.md') return 250;
-  if (name === 'testing-guide.md') return 300;
+  if (/^design(-.+)?\.md$/.test(name)) return 250;
+  if (/^testing-guide(-.+)?\.md$/.test(name)) return 300;
   if (name === 'roadmap.md') return 60;
   return null;
 }
@@ -118,9 +123,15 @@ for (const f of files) {
   const name = basename(f);
 
   const budget = budgetFor(rel);
-  if (budget != null && nLines > budget) add('ERROR', 'BUDGET', rel, null, '行数 ' + nLines + ' 超预算 ' + budget + '（' + name + '）');
+  if (budget != null && nLines > budget) {
+    if (isArtifact(name)) add('WARN', 'BUDGET', rel, null, '单一制件豁免行数预算（' + nLines + ' 行 > ' + budget + '，请评审确认确为不可再分制件：' + name + '）');
+    else add('ERROR', 'BUDGET', rel, null, '行数 ' + nLines + ' 超预算 ' + budget + '（' + name + '）');
+  }
+  if (!isFrontmatterDoc(name) && name !== 'AGENTS.md' && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
+    add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap）：若属版本区文档，请改用 design-<主题>.md / testing-guide-<主题>.md，或移入临时区');
+  }
 
-  if (FRONTMATTER_DOCS.has(name)) {
+  if (isFrontmatterDoc(name)) {
     const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (!m) add('ERROR', 'FRONTMATTER', rel, 1, '缺 frontmatter（需 title/owner/status/last_reviewed）');
     else {
@@ -263,7 +274,7 @@ if (!existsSync(rootAgents)) add('ERROR', 'ROOT', 'AGENTS.md', null, '根目录�
 // 基线豁免：把存量已知问题（多为历史行号引用）登记为 accepted，不让 CI 因存量失败
 const defBaseline = baselinePath ? resolve(baselinePath) : join(root, TEMP_DIR, 'check-docs.baseline.json');
 if (writeBaseline) {
-  const errs = issues.filter((it) => it.level === 'ERROR');
+  const errs = issues.filter((it) => it.level === 'ERROR' && !NON_BASELINEABLE.has(it.code));
   const payload = errs.map((it) => ({ code: it.code, file: it.file, msg: it.msg }));
   try { mkdirSync(dirname(defBaseline), { recursive: true }); writeFileSync(defBaseline, JSON.stringify(payload, null, 2) + '\n', 'utf8'); } catch (e) { console.error('[FATAL] 写基线失败: ' + e.message); process.exit(2); }
   console.log('[BASELINE] 已写入 ' + payload.length + ' 条存量问题到 ' + defBaseline);
@@ -275,7 +286,7 @@ if (existsSync(defBaseline)) {
 }
 let suppressed = 0;
 for (const it of issues) {
-  if (it.level === 'ERROR' && baselineSet && baselineSet.has(it.code + '|' + it.file + '|' + it.msg)) { it.level = 'WARN'; it.msg += '（存量基线豁免）'; suppressed++; }
+  if (it.level === 'ERROR' && !NON_BASELINEABLE.has(it.code) && baselineSet && baselineSet.has(it.code + '|' + it.file + '|' + it.msg)) { it.level = 'WARN'; it.msg += '（存量基线豁免）'; suppressed++; }
 }
 
 const seen = new Set();
