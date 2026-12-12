@@ -40,6 +40,8 @@ Write a self-contained HTML file to the OS temp directory so nothing lands in th
 
 The report uses **Tailwind via CDN** for layout and styling, and **Mermaid via CDN** for diagrams where a graph/flow/sequence reliably communicates the structure. Mix Mermaid with hand-crafted CSS/SVG visuals: use Mermaid when relationships are graph-shaped (call graphs, dependencies, sequences), and hand-built divs/SVG when you want something more editorial (mass diagrams, cross-sections, collapse animations). Each candidate gets a **before/after visualisation**. Be visual.
 
+The report is a **fixed dark theme** — no light variant. Tailwind `slate-950/900/800` surfaces with `slate-100` text and an emerald accent; Mermaid runs `theme: "dark"`. The scaffold in [HTML-REPORT.md](HTML-REPORT.md) already carries this palette, so start from it and never reintroduce `bg-stone-50` / `bg-white` surfaces. Body text keeps ≥ WCAG AA contrast.
+
 For each candidate, render a card with:
 
 - **Files**: which files/modules are involved

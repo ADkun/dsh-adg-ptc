@@ -2,6 +2,16 @@
 
 The architectural review is rendered as a single self-contained HTML file in the OS temp directory. Tailwind and Mermaid both come from CDNs. Mermaid handles graph-shaped diagrams reliably; hand-built divs and inline SVG handle the more editorial visuals (mass diagrams, cross-sections). Mix the two: don't lean on Mermaid for everything, it'll start to look generic.
 
+## Theme (fixed dark)
+
+The report is **always dark** — no light mode, no toggle. Start from the scaffold below; it already carries the palette. Never reintroduce light surfaces (`bg-stone-50`, `bg-white`, `text-slate-900`).
+
+- Surfaces: page `bg-slate-950`, cards `bg-slate-900`, raised panels `bg-slate-800`, borders `border-slate-700`.
+- Text: body `text-slate-100`, muted `text-slate-400`.
+- Accents: emerald for the primary recommendation / good, amber for warnings, red `#f87171` for leakage.
+- Body text on its surface keeps ≥ WCAG AA contrast (≥4.5:1).
+- Mermaid renders in `theme: "dark"` with the theme variables in the scaffold, so diagrams sit in the same palette as the page.
+
 ## Scaffold
 
 ```html
@@ -13,17 +23,30 @@ The architectural review is rendered as a single self-contained HTML file in the
     <script src="https://cdn.tailwindcss.com"></script>
     <script type="module">
       import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        themeVariables: {
+          background: "#020617",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#f1f5f9",
+          primaryBorderColor: "#334155",
+          lineColor: "#475569",
+          fontFamily: "ui-sans-serif, system-ui, sans-serif"
+        }
+      });
     </script>
     <style>
       /* small custom layer for things Tailwind doesn't cover cleanly:
          dashed seam lines, hand-drawn-feeling arrow heads, etc. */
-      .seam { stroke-dasharray: 4 4; }
-      .leak { stroke: #dc2626; }
+      body { background: #020617; color: #f1f5f9; }
+      .seam { stroke-dasharray: 4 4; stroke: #475569; }
+      .leak { stroke: #f87171; }
       .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
     </style>
   </head>
-  <body class="bg-stone-50 text-slate-900 font-sans">
+  <body class="bg-slate-950 text-slate-100 font-sans">
     <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
       <header>...</header>
       <section id="candidates" class="space-y-10">...</section>
@@ -63,13 +86,13 @@ Pick the pattern that fits the candidate. Mix them. Don't make every diagram loo
 Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and look at the mess." Wrap it in a Tailwind-styled card so it doesn't feel parachuted in. Style with classDef to colour leakage edges red and the deep module dark. Sequence diagrams work well for "before: 6 round-trips; after: 1."
 
 ```html
-<div class="rounded-lg border border-slate-200 bg-white p-4">
+<div class="rounded-lg border border-slate-700 bg-slate-900 p-4">
   <pre class="mermaid">
     flowchart LR
       A[OrderHandler] --> B[OrderValidator]
       B --> C[OrderRepo]
       C -.leak.-> D[PricingClient]
-      classDef leak stroke:#dc2626,stroke-width:2px;
+      classDef leak stroke:#f87171,stroke-width:2px;
       class C,D leak
   </pre>
 </div>
@@ -93,8 +116,8 @@ Before: a tree of function calls rendered as nested boxes. After: the same tree 
 
 ## Style guidance
 
-- Lean editorial, not corporate-dashboard. Generous whitespace. Serif optional for headings (`font-serif` works well with stone/slate).
-- Colour sparingly: one accent (emerald or indigo) plus red for leakage and amber for warnings.
+- Lean editorial, not corporate-dashboard. Generous whitespace. Serif optional for headings (`font-serif` works well with the dark slate palette).
+- Colour sparingly: one accent (emerald) plus red for leakage and amber for warnings.
 - Keep diagrams ~320px tall so before/after sits comfortably side by side without scrolling.
 - Use `text-xs uppercase tracking-wider` for module labels inside diagrams, so they read as schematic, not as UI.
 - The only scripts are the Tailwind CDN and the Mermaid ESM import. The report is otherwise static: no app code, no interactivity beyond Mermaid's own rendering.

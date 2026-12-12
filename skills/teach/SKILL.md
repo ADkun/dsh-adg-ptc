@@ -19,6 +19,15 @@ Treat the current directory as a teaching workspace. Workspace paths (`./lessons
 - `./assets/*`: Reusable **components** shared across lessons. See [Assets](#assets).
 - `NOTES.md`: A scratchpad for you to jot down user preferences, or working notes.
 
+## Theme (dark, fixed)
+
+Every HTML you produce here — lessons and reference documents alike — uses one **fixed dark theme**. Never offer or emit a light variant, and never fall back to a white page.
+
+- **One source of colour: the shared stylesheet in `./assets/`.** It defines the palette as CSS custom properties; every lesson and reference document links it and never hard-codes colours inline. It is the first component every workspace earns (see [Assets](#assets)).
+- **Palette (screen):** canvas `#020617`, surface `#0f172a`, raised `#1e293b`, border `#334155`, body text `#f1f5f9`, muted text `#94a3b8`, accent `#34d399`, warning `#fbbf24`, danger `#ef4444`. Body text on canvas keeps ≥ WCAG AA contrast (≥4.5:1).
+- **Typography stays editorial** — serif headings are fine, think Tufte. The theme changes the surface, not the discipline.
+- **Print still has to work.** The shared stylesheet carries an `@media print` block that flips to a white page with near-black text and drops the dark surfaces, so "prints out well" stays true on paper while the screen stays dark.
+
 ## Philosophy
 
 To learn at a deep level, the user needs three things:
@@ -48,7 +57,7 @@ Fluency can give the user an illusory sense of mastery, but storage strength is 
 
 A lesson is the main thing you produce: the unit in which knowledge and skills reach the user. Each lesson is one self-contained HTML file, saved to `./lessons/` and titled `0001-<dash-case-name>.html` where the number increments each time.
 
-A lesson should be **beautiful**, with clean, readable typography and layout, since the user will return to these later to review. Think Tufte.
+A lesson should be **beautiful**, with clean, readable typography and layout, since the user will return to these later to review. Think Tufte. It renders on the fixed dark theme from the shared stylesheet (see [Theme](#theme-dark-fixed)).
 
 The lesson should be short, and completable very quickly. Learners' working memory is very small, and we need to stay within it. But each lesson should give the user a single tangible win that they can build on. It should be directly tied to the mission, and should be in the user's zone of proximal development.
 
@@ -66,7 +75,7 @@ Lessons are built from reusable **components**, stored in `./assets/`: styleshee
 
 Reuse is the default, not the exception. Before authoring a lesson, read `./assets/` and build from the components already there. When a lesson needs something new and reusable, write it as a component in `./assets/` and link to it; never inline code a future lesson would duplicate.
 
-A shared stylesheet is the first component every workspace earns: every lesson links it, so the lessons look like one consistent course rather than a pile of one-offs. As the workspace grows, so should the component library.
+A shared stylesheet is the first component every workspace earns: every lesson links it, so the lessons look like one consistent course rather than a pile of one-offs. It must ship the fixed dark palette and the print override described in [Theme](#theme-dark-fixed). As the workspace grows, so should the component library.
 
 ## The Mission
 
