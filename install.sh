@@ -350,8 +350,13 @@ for skill_dir in "$here"/skills/*/; do
   cp -R "$skill_dir." "$root/skills/$skill_name/"
   skill_count=$((skill_count + 1))
 done
-# 清掉已从仓库移除的旧技能：elegant-framework 不再随包分发（框架注入改由设置页从可用技能里选）。
-rm -rf "$root/skills/elegant-framework"
+# 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
+#   elegant-framework     —— 不再随包分发（框架注入改由设置页从可用技能里选）；
+#   adg-session-handoff   —— 已从仓库删除；
+#   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）。
+for stale_name in elegant-framework adg-session-handoff adg-grill-me; do
+  rm -rf "$root/skills/$stale_name"
+done
 skill_note="用户技能 -> $root/skills（$skill_count 个技能目录，整目录拷贝）"
 
 # ── 2. browser/ 工具链 ─────────────────────────────────────────────────────────

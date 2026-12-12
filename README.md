@@ -16,14 +16,31 @@
 - **`subplugins/tool-timeout-mgm/`** —— 仓库内部第一方子插件 `adg-tool-timeout-mgm`：**不注册任何工具**，在全局层监听 `tools/execute`，在 `run_code` 出队前把设置页里的 `runCodeTimeoutSeconds`（默认 300 秒、范围 1–3600）同步进 PTC 运行时的 `config.timeoutMs`（并保证 `maxTimeoutMs` 不小于它），使「省略 `timeoutMs` 的 `run_code`」以该值为默认执行预算；改完设置页即时生效、不用重启，但装插件本身仍要重启 dsh；
 - **`subplugins/pinned-sessions/`** —— 仓库内部第一方子插件 `adg-pinned-sessions`：**不注册任何工具**，在侧边栏**会话树的最上方**加一个**「关注」目录**，把**所有工作区**里被置顶的会话，加上没置顶但**此刻有事**的会话（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）聚到一起（置顶与状态都是跨工作区的，但 dsh 把它们画在各自所属的工作区里）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图；点开后它会**暂留**在最上方，直到你切到别的会话（置顶的留着）。每行**行首**挂着与原生会话行同款的**状态**：正在跑（或父会话已停、子代理还在跑）是一个转着的圆环、等你答复（审批 / 计划确认 / 提问）是一个黄点、输出结束且你还没打开过是一个绿点，其余留空。行上不写工作区（一列放不下），**鼠标停上去**会在行的右侧浮出一张卡片告诉你它属于哪个工作区（工作区名 + 路径，与 dsh 自己的悬停卡片同款，且不会盖住侧边栏里的任何会话标题）。置顶行右侧另常显一颗小钉（「我钉住了」与「它又有状态了」否则在界面上分不开）；**悬停时整条右侧带换成一颗图钉**：置顶行上是**取消置顶**（实心钉）、只因状态进来的行上是**置顶**（空心钉，钉住就不再随状态消失）—— 这两个是仅有的写操作，判据与原生行同一条资源权限（权限不允许时那颗按钮根本不建）；不提供删除、不落盘、不新增路由；宿主半边是空的（置顶集合本来就在 `workspaces.list` 的 `pinnedSessionIds` 里、状态本来就在 `uiSession` 里）。只依赖公开 DOM 契约（`data-sidebar-list-area` / `data-row-key` / `role=tree` 与主题变量），类名哈希一个都不碰；细节与边界见 `subplugins/pinned-sessions/design.md`；
 - **`subplugins/scroll-memory/`** —— 仓库内部第一方子插件 `adg-scroll-memory`：**不注册任何工具**，把每个会话**最后的阅读位置**（最上面那张可见锚点行 + 它距视口顶的偏移 + 原始 `scrollTop`）记在**浏览器 `localStorage`**；重开该会话时 dsh 先把视图拉到底（它内存里没有跨重启的记忆），本插件随即起一个有限帧循环把 `scrollTop` 对回保存的锚点，**用户一动（滚轮 / 触摸 / 指针 / 翻页键）就收手**、**贴底不记忆**；宿主半边是空的（位置只活在浏览器本地，不落盘、不新增路由）。只依赖公开 DOM 契约（`data-conversation-scroll` / `data-conversation-session` / `data-chat-anchor-key` / `data-chat-following-tail` / `data-composer-seat`）；细节与边界见 `subplugins/scroll-memory/design.md`；
-- **`skills/`** —— 七份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）：
-  - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
-  - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
-  - `adg-grill-me` —— 给**调度智能体自己**看：把方案 / 决策画成设计树，按「轮」追问整个前沿、每问附推荐答案；事实自己查（要子代理就经 `delegate` 现派）、决策一律交用户、**没调 `delegate` 就不许声称派了子代理**、共识达成前不动手。它同时是用户入口（`/adg-grill-me`），取代原先外部的 `dsh-grill-me` 插件；
-  - `adg-session-handoff` —— 给**调度智能体自己**看：用户调用后把当前会话交接给一个**全新会话**，产出一份可直接整块粘贴的**交接提示词**（目标与验收 / 硬约束 / 已定决策与理由 / 当前状态与产物 / 环境事实 / 未决项 / 已排除的路 / 下一步与起手句）；判据是新会话零上下文只读这份字就能不追问、不重走弯路地接着干。它同时是用户入口（`/adg-session-handoff`）；
-  - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `testing-guide.md` 与 `_index.md` 的写作规范、质量红线清单与反模式；
-  - `thinking-framework` —— 给**调度智能体**用：思考框架正文不靠人 read —— 由 `adg-skill-inject` 插件（见上）直接注入调度者系统提示词；技能文件本身是正文的事实源（改完重启即换）；它可加入设置页的「**注入技能列表**」（出厂默认列表只含它自己；可加多份、排序、清空）；
-  - `agsi-elegance` —— 给**做交付的调度者与子代理**看：用户自己的一份准则（`D:/dsh/agsi.md` 的入库版）—— 优雅与审美（结果优雅六条 / 过程优雅三条 / 交付前自问）、执行框架（目标 · 为谁服务 · 范围 · 验证标准 + 三级闭环验证）、程序化与脱敏；与 `thinking-framework` 分工：后者管「怎么想」，它管「做成什么样」；
+- **`skills/`** —— 十九份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分三组：
+  - **本仓库自建**：
+    - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
+    - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
+    - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `testing-guide.md` 与 `_index.md` 的写作规范、质量红线清单与反模式；
+    - `thinking-framework` —— 给**调度智能体**用：思考框架正文不靠人 read —— 由 `adg-skill-inject` 插件（见上）直接注入调度者系统提示词；技能文件本身是正文的事实源（改完重启即换）；它可加入设置页的「**注入技能列表**」（出厂默认列表只含它自己；可加多份、排序、清空）；
+    - `agsi-elegance` —— 给**做交付的调度者与子代理**看：用户自己的一份准则（`D:/dsh/agsi.md` 的入库版）—— 优雅与审美（结果优雅六条 / 过程优雅三条 / 交付前自问）、执行框架（目标 · 为谁服务 · 范围 · 验证标准 + 三级闭环验证）、程序化与脱敏；与 `thinking-framework` 分工：后者管「怎么想」，它管「做成什么样」；
+  - **Matt Pocock 原文**（[mattpocock/skills](https://github.com/mattpocock/skills)，MIT，按上游 SKILL.md 原样收录，附属文件一并带上）：
+    - `grill-me` —— 用户入口：把方案 / 决策画成**设计树**，按「轮」追问整个前沿、每问附推荐答案，直到每个分支都定下来（正文即上游 `grilling` 全文，自含；本仓库不再单列 `grilling`）；
+    - `grill-with-docs` —— 拷问 + 就地建领域词汇表（`GLOSSARY.md`）与 ADR，边聊边沉淀文档（委派 `grill-me` 与 `domain-modeling`）；
+    - `tdd` —— 红-绿-重构的测试驱动，一次一个垂直切片（附 `tests.md` / `mocking.md`）；
+    - `diagnosing-bugs` —— 疑难 bug / 性能回退的纪律化诊断闭环：先建会变红的反馈回路，再最小化→假设→插桩→修→回归（附 `scripts/hitl-loop.template.sh`）；
+    - `code-review` —— 双轴审 diff：规范（本仓库标准 + 坏味道）与 Spec（是否忠实实现原需求），两个子代理并行；
+    - `improve-codebase-architecture` —— 扫全库找「加深模块」的机会，出可视化 HTML 报告（`HTML-REPORT.md`），再挑一条逐层拷问；
+    - `research` —— 对高可信一手资料调研，产出带引用的 Markdown，可丢后台跑；
+    - `retro` —— 一次编码会话后复盘，按严重程度提环境改进（导航 / 自动检查 / 规范 / 工具）；
+    - `handoff` —— 把当前对话压成交接文档，交给另一个 agent 接着干；
+    - `teach` —— 多会话教学，把当前目录当有状态教学工作区（随附 `MISSION-FORMAT.md` / `RESOURCES-FORMAT.md` / `LEARNING-RECORD-FORMAT.md`）；
+    - `wait-what` —— 上一句没听懂就发它：让 agent 带上缺失上下文、用大白话（ASD-STE100）重讲；
+  - **随附依赖**（上面几份「薄壳」原文按名字把活委派给它们，缺了就跑不动，故一并收录）：
+    - `domain-modeling` —— 主动打磨领域模型：挑战术语、边缘场景压测，就地更新 `GLOSSARY.md` 与 ADR（附 `ADR-FORMAT.md` / `GLOSSARY-FORMAT.md`）；
+    - `codebase-design` —— 深模块设计共用语汇：小接口藏大行为、放在干净接缝、可经接口测试（附 `DEEPENING.md` / `DESIGN-IT-TWICE.md`）；
+    - `writing-for-agents` —— 写给 agent 看的文档的写法：skill、`AGENTS.md` / `CLAUDE.md`（`retro` 会调用；附 `SKILL-MECHANICS.md`）。
+
+> 注：`code-review` 原文在没配 issue tracker 时会提示先跑 `/setup-matt-pocock-skills`；该配置技能未随附，需要时按上游说明自行安装即可。
 
 要看**怎么改这个仓库**（命令、红线、模块地图、质量门）请看根 `AGENTS.md`；本文是给人看的：怎么装、怎么用、怎么排错。
 

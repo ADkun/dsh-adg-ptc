@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-adg-ptc
 
-Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十二个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/context-tools/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`；后十个不注册工具）、七份用户技能（`skills/`，其中 `thinking-framework` 的正文由 `adg-skill-inject` 注入调度者；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
+Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十二个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/context-tools/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`；后十个不注册工具）、十九份用户技能（`skills/`：本仓库自建 5 份 + Matt Pocock 原文技能 14 份；其中 `thinking-framework` 的正文由 `adg-skill-inject` 注入调度者；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
 
 本文件是**给改这个仓库的人/agent 看的常驻约束**：只写命令、红线、生效方式、外部依赖 ref 规则、质量门与能力边界；模块在哪、改一块读哪份文件这类导航交给 `dk` 代码索引（见文末「认知与导航」）。**给人看的项目总览与安装/使用说明在 `README.md`**（改任何东西之前先读它对应的小节）。
 
@@ -117,7 +117,7 @@ node tools/gen-preset-bundle.mjs
 - **改完文档的验证**：`node skills/adg-doc-criterion/scripts/check-docs.mjs .` exit 0，且行数在 `adg-doc-criterion` 给的预算内。
 
 <!-- dk:begin -->
-本仓库有索引 .dk/map.txt（一行一文件：职责 / 关系 / 契约 / 约束）。
+本仓库有 dk 索引（一行一文件：职责 / 关系 / 契约 / 约束）。
 · 找该读的文件：dk_map {task} 按任务查，已知路径就 dk_get {paths}；别搜完才动手。
 · 改某个文件前：先 dk_get 看 R（连带要看的文件）与新鲜度；卡 stale 就先重读源码再改。
 · 改完：dk_put 写回你改过的文件（F、R 必写；A、S 没有就省）。

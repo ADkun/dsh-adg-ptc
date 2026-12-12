@@ -248,9 +248,14 @@ foreach ($skillDir in Get-ChildItem -LiteralPath $skillsSrc -Directory -ErrorAct
   Copy-Item -Path (Join-Path $skillDir.FullName '*') -Destination $dest -Recurse -Force
   $skillCopied++
 }
-# 清掉已从仓库移除的旧技能：elegant-framework 不再随包分发（框架注入改由设置页从可用技能里选）。
-$staleElegant = Join-Path $skillsRoot 'elegant-framework'
-if (Test-Path -LiteralPath $staleElegant) { Remove-Item -LiteralPath $staleElegant -Recurse -Force }
+# 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
+#   elegant-framework     —— 不再随包分发（框架注入改由设置页从可用技能里选）；
+#   adg-session-handoff   —— 已从仓库删除；
+#   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）。
+foreach ($staleName in @('elegant-framework', 'adg-session-handoff', 'adg-grill-me')) {
+  $staleDir = Join-Path $skillsRoot $staleName
+  if (Test-Path -LiteralPath $staleDir) { Remove-Item -LiteralPath $staleDir -Recurse -Force }
+}
 $skillNote = "用户技能 -> $skillsRoot（$skillCopied 个技能目录，整目录拷贝）"
 
 # ── 2. browser/ 工具链 ─────────────────────────────────────────────────────────
