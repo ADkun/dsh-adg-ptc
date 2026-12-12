@@ -28,7 +28,7 @@ export const CONTEXT_TOOL_GROUPS = Object.freeze([
   Object.freeze({
     key: 'dsh-adg-compact',
     package: 'dsh-adg-compact',
-    tools: Object.freeze(['fold', 'unfold', 'recall', 'budget']),
+    tools: Object.freeze(['fold', 'unfold', 'recall', 'budget', 'delay']),
   }),
 ]);
 

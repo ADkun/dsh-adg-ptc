@@ -16,7 +16,7 @@ node --test test
 | 映射表 | 四组顺序固定且冻结；billion 四个工具名逐字正确 |
 | 只装 billion-context | 只出现它的四个名字，不出现其它组名字 |
 | 只装 compaction-weave | 四个名字全有，且无 billion / save-token 字样 |
-| 只装 dsh-adg-compact | 只出现 fold / unfold / recall / budget |
+| 只装 dsh-adg-compact | 只出现 fold / unfold / recall / budget / delay |
 | 两个都装 | 名字按表顺序并入同一句，正文逐字相等 |
 | save-token | 只装它时只出现 `save_token_expand` |
 | 都不装 | 正文为空串（整句不出现） |

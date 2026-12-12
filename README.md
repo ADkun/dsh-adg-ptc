@@ -126,7 +126,7 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `billion-context` | `billion-context` | `compress` / `decompress` / `search_context` / `acp_status`（`acp_cache` 是纯诊断，故意不收） |
 | `save-token` | `dsh-plugin-save-token` | `save_token_expand` |
 | `compaction-weave` | `dsh-compaction-weave` | `context_compact` / `history_list` / `history_search` / `history_read` |
-| `dsh-adg-compact` | `dsh-adg-compact` | `fold` / `unfold` / `recall` / `budget` |
+| `dsh-adg-compact` | `dsh-adg-compact` | `fold` / `unfold` / `recall` / `budget` / `delay` |
 
 安装期现在只保留一个**与工具列表无关**的差异：挂了 billion-context 的 profile 会给 preset realm 的 `compaction-basic` 注入 `config.auto: false`（否则 bili 与 dsh 自带自动压缩会抢同一段历史）。因此安装脚本仍按 bili/非 bili 生成两种 bundle；`--save-token` / `--compaction-weave` 旗标与对应目录名保留兼容，但它们不再影响系统提示词里的工具名列表。生成物里若出现旧的「本会话的上下文工具」说明，`tools/check-bundle-flavor.mjs` 会判错。
 

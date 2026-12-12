@@ -111,12 +111,12 @@ test('save-token 组同样动态：只装它时只出现 save_token_expand', () 
   } finally { removeTree(root); }
 });
 
-test('dsh-adg-compact 组同样动态：只装它时只出现 fold / unfold / recall / budget', () => {
+test('dsh-adg-compact 组同样动态：只装它时只出现 fold / unfold / recall / budget / delay', () => {
   const root = makeProfile({ bundles: ['dsh-adg-compact'], packages: ['dsh-adg-compact'] });
   try {
     assert.deepEqual(probeInstalledGroups(root), ['dsh-adg-compact']);
     const text = contextToolsText(['dsh-adg-compact']);
-    for (const tool of ['fold', 'unfold', 'recall', 'budget']) assert.ok(text.includes(tool), tool);
+    for (const tool of ['fold', 'unfold', 'recall', 'budget', 'delay']) assert.ok(text.includes(tool), tool);
     for (const tool of ['compress', 'save_token_expand', 'context_compact']) assert.ok(!text.includes(tool), tool);
   } finally { removeTree(root); }
 });
