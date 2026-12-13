@@ -1,0 +1,51 @@
+{
+  "name": "adg-super-power",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adg 超能开关：按会话注入「预算 + 思维框架」两段提示词；生效的会话在输入框四周显示一圈绿色光晕，点光晕即关（换成同形同宽的灰色光晕，可点回）；状态跨 dsh 重启保留，开着的会话其子代理也开。",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./lib/state.mjs": "./lib/state.mjs",
+    "./lib/text.mjs": "./lib/text.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "client.js",
+    "lib/state.mjs",
+    "lib/text.mjs",
+    "cordis.patch.yml",
+    "defaults/adg-super-power.txt",
+    "AGENTS.md",
+    "design.md",
+    "testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "system-prompt",
+    "super-power"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

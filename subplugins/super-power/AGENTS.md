@@ -1,0 +1,62 @@
+# AGENTS.md — super-power（`adg-super-power` 超能开关）
+
+本模块是仓库的第十三枚第一方子插件：包名 `adg-super-power`，`cordis.patch.yml` 的行 id 与它同名。它把「超能」做成**逐会话**的开关 —— 开着的会话在系统提示词里多两段（`## 预算` 与思考框架正文），并在浏览器里于**输入框（composer 卡片）**四周显示一圈绿色光晕；点光晕即关，关掉的会话**换成同形同宽的灰色光晕**（可点回）。状态只记「关」，因此跨 dsh 重启、跨机器导入的会话默认都是开的；开着的会话其子代理**实时**跟着开。设计细节在 [design.md](design.md)，判据在 [testing-guide.md](testing-guide.md)。
+
+它由两个半边组成：
+- **宿主半边** `index.mjs`：`agent/created` 时给每个 agent 挂两段 `systemPrompt` section（order 99 / 101），每次组装现读状态文件与两份正文；另开一条同源路由 `/api/adg-super-power/session`。
+- **浏览器半边** `client.js`：按 `[data-composer-card]`（输入框那张圆角卡片）的矩形画光晕与四条命中带，点它写状态；会话 id 仍从 `[data-conversation-content]` 读。
+
+它**不注册任何工具**，不进 `KNOWN_TOOLS`，也不写进 `preset/agent.cordis.yml`。
+
+## 命令
+
+零依赖，只要 Node（`package.json` 声明 `>= 22`）。
+
+```sh
+cd subplugins/super-power && node --test test                        # 单元测试（纯函数 + 假 DOM 真跑 mount）
+cd subplugins/super-power && node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必须加这个 flag
+node tools/check-subplugin-deploy.mjs                               # 改过 install.ps1 清单或本包文件后必跑
+```
+
+## 红线
+
+每条只写结论、理由与载体（**违反即返工**）。根 `AGENTS.md` 的「关键红线」同样适用。
+
+| # | 红线 | 理由 | 载体 |
+|---|---|---|---|
+| R1 | 两段必须**是两个** section（`ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101`），禁止合成一段、禁止改序。 | 原来这两段的位置就是「预算最前（order 99）、思维框架最后（order 100/101）」，中间夹着 `adg-skill-inject` 的 `agsi-elegance` 正文。合成一段就必然把框架挤到预算旁边，模型读到的次第就变了。 | `index.mjs` 的常量 + `test/index.test.mjs` |
+| R2 | **禁止把正文复制进本包**：预算正文从 `$DSH_HOME/adg-super-power.md` 现读，框架正文从 `$DSH_HOME/skills/thinking-framework/SKILL.md` 现读。包里的 `defaults/adg-super-power.txt` 只是**首装种子**，安装脚本只在目标文件不存在时拷一次。 | 两份同文必然漂移：技能更新后包里那份就是旧话；用户改了 `adg-super-power.md` 后包里那份就是废纸。 | `lib/text.mjs` 的 `readBudgetText` / `readFrameworkText`；`test/text.test.mjs` |
+| R3 | **禁止把本插件行写进 `preset/agent.cordis.yml`**。 | preset 里的 scoped 注册会随 `composeFrom` 落到每个子代理 scope，等于每个 agent 重复挂一遍；而"给谁开"必须按会话逐个判。 | `cordis.patch.yml` 顶注；`node tools/check-preset.mjs`（preset 里没有它就是对的） |
+| R4 | 状态文件**只记「关」**（`{"v":1,"off":{"<sessionId>":<ms>}}`），上限 500 条按时刻淘汰；禁止改成"记开"。 | 记「开」会让表随使用无界增长（每个新会话一行），而「关」是明确动作、量级天然有限；默认开也是用户定稿的口径（历史会话一起生效，不搞装机扫目录）。 | `lib/state.mjs` 的 `toggleOff` / `trimOff`；`test/state.test.mjs` |
+| R5 | 子代理判据**只走一层且实时求值**：`origin === 'subagent'` 且 `parentSession` 存在 → 取父会话**此刻**的开关。禁止缓存成"出生快照"。 | 父会话中途关掉超能，正在跑的子代理应当立刻跟着停发这两段；缓存会让它继续背着。 | `lib/state.mjs` 的 `effectiveFor`；`test/state.test.mjs` 的「父会话开回来，下一次求值就跟着开」用例 |
+| R6 | 光晕必须由**真元素**承受点击。禁止只用 CSS `outline` / `box-shadow` 当点击目标。 | `outline` 那一圈不接点击，点上去会穿过到下面的内容 —— 看起来能点、其实点不着。所以装饰层 `pointer-events:none`，接点击的是四条真 `div`。 | `client.js` 的 `ensureDom` / `onBandClick`；`test/client.test.mjs` 的点击用例 |
+| R7 | 关闭态是**与开启态同形同宽的灰色光晕**（1.5px 描边 `rgba(148,163,184,.95)` + 18px 外发光 `.42`，只换颜色），悬停转绿并浮出「超能已关 · 点开」；不新增任何常驻控件（图标、按钮、设置项都不加）。 | 用户定稿两条：①不做常驻控件、关闭是常态；②第一版做成 1px 灰线后实测"关掉以后基本看不见，除非 hover" —— 形状不变只换色，既保住"关闭是常态"的分量，又始终看得见这里可以点回来。 | `client.js` 的 `CSS`（`[data-on="0"]` 那一档）；`test/client.test.mjs` 的 CSS 形状用例 |
+| R8 | 浏览器半边只认公开 DOM 契约（`[data-conversation-content]` / `[data-conversation-session]` 取会话 id，`[data-composer-card]` 取输入框几何与圆角），禁止 import dsh 内部模块、禁止读别的插件的私有状态。 | 那是唯一跨版本稳定的接口；读内部模块会在升级时静默碎掉。另：光晕只裹输入框，不裹整页 —— 用户看过实物后的定稿。 | `client.js` 顶部注释；`test/client.test.mjs` 的假 DOM 只提供这三个契约 |
+| R9 | 禁止写死本机绝对路径或用户根。 | 默认路径按 `DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh` 逐级拼（`lib/state.mjs` 的 `homeDir` / `skillsDir`），技能根按 `DSH_HOME` → `~/.dsh`。 | `lib/state.mjs` |
+| R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时 pnpm 报 `os error 32` 是**预期**；安装脚本如实报告并继续。 | `install.ps1` 第 2b-13 / 4c-26 / 4c-27 步 |
+| R11 | 路由必须走同源栅栏（回环 Host + 非 cross-site + Origin/Referer 与 Host 同源），禁止放宽成"任意 Host 都能写"。 | 它写的是会影响系统提示词的状态；放开就等于给任意网页一个改提示词的入口。 | `index.mjs` 的 `rejectionFor`；`test/index.test.mjs` 的栅栏用例 |
+
+## 跨模块路由
+
+| 你要做什么 | 先读 | 再读 |
+|---|---|---|
+| 改开关判据 / 状态文件形状 / 上限 | [design.md](design.md) 的「状态模型」 | `lib/state.mjs`（唯一事实源）+ `test/state.test.mjs` |
+| 改注入正文的来源或 section 次序 | [design.md](design.md) 的「注入装配」 | `lib/text.mjs`、`index.mjs` 的 `ORDER_*` 常量 |
+| 改光晕的样子 / 命中带几何 / 悬停文案 | [design.md](design.md) 的「界面」 | `client.js` 的 `CSS` / `bandsOf` / `hintFor` |
+| 改装载形状 | `install.ps1` 的第 2b-13 / 4c-26 / 4c-27 步 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
+| 改「预算」正文本身 | `$DSH_HOME/adg-super-power.md`（用户文件，本仓库不存） | 出厂种子在 `defaults/adg-super-power.txt` |
+| 改思维框架正文 | `skills/thinking-framework/SKILL.md`（与 `adg-skill-inject` 同一份，改它两边一起变） | [design.md](design.md) 的「迁移账」 |
+
+## 文档（真相与判据）
+
+`subplugins/super-power/AGENTS.md`（本文件，路由与红线）→ [design.md](design.md)（设计、不变量、取舍与迁移账）→ [testing-guide.md](testing-guide.md)（用例全表与未观测项）。三份都进 git、改了就原地更新，不建「最新稿」；过程件住 `.gitignore` 排除的 `docs-work/`。**文件在哪、各文件讲什么由 `dk` 代码索引覆盖**，本模块不再另抄清单；给人看的说明在根 `README.md`。
+
+## 生效方式
+
+| 改了什么 | 怎么生效 | 怎么复核 |
+|---|---|---|
+| `subplugins/super-power/` 任何文件 | 重装子插件（`install.ps1` 第 2b-13 / 4c-26 / 4c-27 步）+ **重启 dsh** + 新会话（section 在 agent 创建那一刻注册；`client.js` 随 web 包加载） | `cd subplugins/super-power && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」逐条走 |
+| 只改 `$DSH_HOME/adg-super-power.md` 的正文 | **下一轮请求就生效，不用重启**（两个 section 的 text 都是 provider） | 改一行 → 下一条消息里看系统提示词那段是否变了 |
+| 只改某个会话的开关（点光晕） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕变同形灰光 → 再点回来 → 重启 dsh 后该会话仍是关的 |
+| `skills/thinking-framework/SKILL.md` | **重跑一次 `install.*`（技能目录整目录拷）+ 新会话**；本插件不做缓存，拷过去就跟着变 | 新会话里看系统提示词末尾那段的正文 |
+| 本模块任何 `.md` 文档 | 立即生效（只是文件） | 按 `adg-doc-criterion` 技能自检 |

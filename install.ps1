@@ -878,6 +878,71 @@ if ($SkipPackages) {
   }
 }
 
+# ── 2b-13. subplugins/super-power/ 插件（「超能」开关：按会话注入两段提示词 + 绿光晕）──────
+# 与 2b / 2b-1..2b-12 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册任何工具：宿主半边给每个 agent 挂两段 systemPrompt section（order 99 = 预算、
+# order 101 = 思维框架），每次组装现读 $root\adg-super-power.json 决定发不发；浏览器半边按会话
+# 在输入框（composer 卡片）四周画一圈绿色光晕，点它即关、关掉后换成同形同宽的灰色光晕（可点回）。
+# 它比别多一步：首次安装要把出厂正文种到 $root\adg-super-power.md。那个文件**归用户**，
+# 之后本脚本一个字都不覆盖它（用户可能已经把里面的正文改成了自己的话）。
+# 漏装的症状是两段提示词都不出现、也没有那圈光晕（退回 dsh 默认行为），不报错。
+$supSrc = Join-Path $here 'subplugins\super-power'
+$supDest = Join-Path $root 'plugins\adg-super-power'
+$supNote = ''
+$supSkipped = $false
+# 4c-27 的断言要用它；在这里初始化，免得某个分支没赋值就被读。
+$supInProfile = ''
+if ($SkipPackages) {
+  $supNote = '跳过（-SkipPackages）'
+  $supSkipped = $true
+} elseif (-not (Test-Path -LiteralPath (Join-Path $supSrc 'package.json'))) {
+  $supNote = "未找到 $supSrc，跳过 subplugins/super-power/ 插件部署"
+  $supSkipped = $true
+} else {
+  # 本清单与 subplugins/super-power/package.json 的 files 字段故意不同：多一个 package.json
+  # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包有 lib\ 与 defaults\ 两个子目录，
+  # 得逐个建出来 —— 别指望 Copy-Item 替你建父目录（首次安装会直接报 DirectoryNotFoundException）。
+  New-Item -ItemType Directory -Force -Path $supDest | Out-Null
+  $supFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'lib\state.mjs', 'lib\text.mjs', 'defaults\adg-super-power.txt', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $supCopied = 0
+  $supMissing = @()
+  foreach ($rel in $supFiles) {
+    $from = Join-Path $supSrc $rel
+    if (-not (Test-Path -LiteralPath $from)) { $supMissing += $rel; continue }
+    $to = Join-Path $supDest $rel
+    $toDir = Split-Path -Parent $to
+    if (-not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
+    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
+    if ($same) { continue }
+    Copy-Item -Force -LiteralPath $from -Destination $to
+    $supCopied += 1
+  }
+  # 再按目标目录核一遍：Copy-Item 的失败是**非终止**错误，不核就会落到下面"已是最新"那一支里假装成功。
+  $supAbsent = @($supFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $supDest $_)) })
+  if ($supMissing.Count -gt 0) {
+    $supNote = "subplugins/super-power/ 部署不完整：源里缺 $($supMissing -join ', ')"
+    $supSkipped = $true
+  } elseif ($supAbsent.Count -gt 0) {
+    $supNote = "subplugins/super-power/ 部署失败：$supDest 下缺 $($supAbsent.Count) 个文件（$($supAbsent[0])…）"
+    $supSkipped = $true
+  } elseif ($supCopied -gt 0) {
+    $supNote = "subplugins/super-power/ 插件 -> $supDest（本次更新 $supCopied 个文件）"
+  } else {
+    $supNote = "subplugins/super-power/ 插件 -> $supDest（已是最新，无需拷贝）"
+  }
+
+  # 出厂正文只种一次：文件已在就一个字都不动，缺了才从包里拷一份种子。
+  if (-not $supSkipped) {
+    $supTextDest = Join-Path $root 'adg-super-power.md'
+    if (Test-Path -LiteralPath $supTextDest) {
+      $supNote += "；$supTextDest 已在（未覆盖）"
+    } else {
+      Copy-Item -Force -LiteralPath (Join-Path $supSrc 'defaults\adg-super-power.txt') -Destination $supTextDest
+      $supNote += "；已种 $supTextDest（此后整个文件归你改，本脚本不再覆盖）"
+    }
+  }
+}
+
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
 # 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下各味道自己的稳定目录。
@@ -1651,6 +1716,55 @@ foreach ($name in $Profiles) {
       $installNotes += "$name : adg-scroll-memory **没装进 node_modules**（dependencies=$scrDepLine / dsh.profile.bundles=$scrListedLine）—— 会话重开不会回到上次阅读位置"
     }
   }
+
+  # 4c-26. adg-super-power 插件（「超能」开关）也装进这个 profile。
+  # 与 4c-8 / 4c-12 / 4c-14 / 4c-22 / 4c-24 同形（file: 依赖 + reconcile）。漏装的后果：两段
+  # 提示词都不出现、也没有那圈光晕（退回 dsh 默认行为），不报错 —— 所以同样要如实报告。
+  # 装了之后还要 **重启 dsh**（客户端半边随 web 包加载）。
+  if ($supSkipped) {
+    $installNotes += "$name : adg-super-power 未部署（$supNote）—— 没有超能提示词、也没有光晕"
+  } else {
+    $supInProfile = Join-Path $profileDir "node_modules\adg-super-power\package.json"
+    $supNeedInstall = -not (Test-Path -LiteralPath $supInProfile)
+    if (-not $supNeedInstall) {
+      $installNotes += "$name : adg-super-power 已经在 node_modules 里"
+    } elseif (-not $dshInvoke) {
+      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-super-power 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$supDest`""
+    } else {
+      Push-Location $profileDir
+      try {
+        $supLog = Join-Path $profileDir 'pnpm-adg-super-power.log'
+        cmd /c "$dshInvoke plugin --profile $name add `"file:$supDest`" > `"$supLog`" 2>&1"
+        $supExit = $LASTEXITCODE
+      } finally { Pop-Location }
+      if (Test-Path -LiteralPath $supInProfile) {
+        Remove-Item -LiteralPath $supLog -Force -ErrorAction SilentlyContinue
+        $installNotes += "$name : 已装 adg-super-power（dsh plugin add exit $supExit）"
+      } else {
+        $installNotes += "$name : adg-super-power 没装进 $profileDir（dsh plugin add exit $supExit）—— 关掉 dsh 后重跑本脚本（日志 $supLog）"
+        if (Test-Path -LiteralPath $supLog) { Write-Host (Get-Content -LiteralPath $supLog -Raw -Encoding UTF8) }
+      }
+    }
+  }
+
+  # 4c-27. 读回来断言 adg-super-power 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 / 4c-13 / 4c-23 / 4c-25 一样）。
+  if (-not $supSkipped) {
+    $supReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $supDepLine = @($supReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-super-power' }).Count -gt 0
+    $supListedLine = @($supReread.dsh.profile.bundles) -contains 'adg-super-power'
+    $supPkgName = ''
+    if (Test-Path -LiteralPath $supInProfile) {
+      $supPkgName = (Get-Content -LiteralPath $supInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
+    }
+    if ($supPkgName -ne 'adg-super-power') { $supNeedInstall = $true }
+    if ($supDepLine -and $supListedLine -and ($supPkgName -eq 'adg-super-power')) {
+      $installNotes += "$name : adg-super-power 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
+    } elseif ($supPkgName -eq 'adg-super-power') {
+      $installNotes += "$name : adg-super-power 包在位，但 manifest 缺一格（dependencies=$supDepLine / dsh.profile.bundles=$supListedLine）—— 手工补上再重启"
+    } else {
+      $installNotes += "$name : adg-super-power **没装进 node_modules**（dependencies=$supDepLine / dsh.profile.bundles=$supListedLine）—— 没有超能提示词、也没有光晕"
+    }
+  }
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1744,6 +1858,7 @@ Write-Host "  sandbox-notice -> $sandboxNote（去除 run_code 沙箱提示噪�
 Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在全局层监听 tools/execute，在 run_code 出队前把设置页里的 runCodeTimeoutSeconds（默认 300 秒、1..3600）同步进 PTC 运行时的 config.timeoutMs；不注册工具）"
 Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但正在跑 / 子代理在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（打开后暂留到切走别的会话才离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
 Write-Host "  scroll-memory -> $scrNote（会话阅读位置记忆：按每个会话记住最后的阅读位置（最上面那张锚点行 + 行内偏移 + 原始 scrollTop），存浏览器 localStorage；重开该会话时 dsh 先把视图拉到底，本插件随即起有限帧循环把 scrollTop 对回锚点，用户一动就收手；贴底不记忆；不注册工具、不落盘、不新增路由）"
+Write-Host "  super-power -> $supNote（「超能」开关：按会话决定要不要注入两段 —— 预算（order 99，正文在 $root\adg-super-power.md，可手改）与思维框架（order 101，读 skills/thinking-framework/SKILL.md，不复制）；开着的会话在输入框四周画一圈绿色光晕，点光晕即关、关掉后换成同形同宽的灰色光晕（可点回）；状态只记「关」的会话（上限 500 条按时间淘汰），跨 dsh 重启保留，开着的会话其子代理实时跟着开；不注册工具）"
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
 Write-Host ""
 Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
