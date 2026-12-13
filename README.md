@@ -17,7 +17,7 @@
 - **`subplugins/pinned-sessions/`** —— 仓库内部第一方子插件 `adg-pinned-sessions`：**不注册任何工具**，在侧边栏**会话树的最上方**加一个**「关注」目录**，把**所有工作区**里被置顶的会话，加上没置顶但**此刻有事**的会话（正在跑 / 子代理在跑 / 等你答复 / 输出结束了你还没看）聚到一起（置顶与状态都是跨工作区的，但 dsh 把它们画在各自所属的工作区里）。组头像工作区分组一样**可折叠**（折叠状态记在浏览器本地），行点一下就打开那个会话，**不能删除** —— 它不是真工作区，只是「我在关心哪些会话」的一份视图；点开后它会**暂留**在最上方，直到你切到别的会话（置顶的留着）。每行**行首**挂着与原生会话行同款的**状态**：正在跑（或父会话已停、子代理还在跑）是一个转着的圆环、等你答复（审批 / 计划确认 / 提问）是一个黄点、输出结束且你还没打开过是一个绿点，其余留空。行上不写工作区（一列放不下），**鼠标停上去**会在行的右侧浮出一张卡片告诉你它属于哪个工作区（工作区名 + 路径，与 dsh 自己的悬停卡片同款，且不会盖住侧边栏里的任何会话标题）。置顶行右侧另常显一颗小钉（「我钉住了」与「它又有状态了」否则在界面上分不开）；**悬停时整条右侧带换成一颗图钉**：置顶行上是**取消置顶**（实心钉）、只因状态进来的行上是**置顶**（空心钉，钉住就不再随状态消失）—— 这两个是仅有的写操作，判据与原生行同一条资源权限（权限不允许时那颗按钮根本不建）；不提供删除、不落盘、不新增路由；宿主半边是空的（置顶集合本来就在 `workspaces.list` 的 `pinnedSessionIds` 里、状态本来就在 `uiSession` 里）。只依赖公开 DOM 契约（`data-sidebar-list-area` / `data-row-key` / `role=tree` 与主题变量），类名哈希一个都不碰；细节与边界见 `subplugins/pinned-sessions/design.md`；
 - **`subplugins/scroll-memory/`** —— 仓库内部第一方子插件 `adg-scroll-memory`：**不注册任何工具**，把每个会话**最后的阅读位置**（最上面那张可见锚点行 + 它距视口顶的偏移 + 原始 `scrollTop`）记在**浏览器 `localStorage`**；重开该会话时 dsh 先把视图拉到底（它内存里没有跨重启的记忆），本插件随即起一个有限帧循环把 `scrollTop` 对回保存的锚点，**用户一动（滚轮 / 触摸 / 指针 / 翻页键）就收手**、**贴底不记忆**；宿主半边是空的（位置只活在浏览器本地，不落盘、不新增路由）。只依赖公开 DOM 契约（`data-conversation-scroll` / `data-conversation-session` / `data-chat-anchor-key` / `data-chat-following-tail` / `data-composer-seat`）；细节与边界见 `subplugins/scroll-memory/design.md`；
 - **`subplugins/super-power/`** —— 仓库内部第一方子插件 `adg-super-power`：**不注册任何工具**，把「超能」做成**逐会话**的开关 —— 开着的会话在系统提示词里多两段（`## 预算`，正文在 `${DSH_HOME:-~/.dsh}/adg-super-power.md`、可手改；以及 `skills/thinking-framework/SKILL.md` 的正文、不复制进插件），并在浏览器里给**输入框四周**画一圈绿色光晕（贴着输入框那张圆角卡片的边）；**点光晕即关，关掉后换成同形同宽的灰色光晕**（悬停变绿并浮出「超能已关 · 点开」，不新增任何常驻控件）。状态**只记「关」**（`${DSH_HOME:-~/.dsh}/adg-super-power.json`，上限 500 条按时间淘汰），所以跨重启保留、历史会话默认是开的；开着的会话其子代理**实时**跟着开（父会话一关，之后每一步都不再背这两段）。两段的 text 都是每次组装现求值，**换开关 / 改正文下一轮就生效、不用重启**；细节与边界见 `subplugins/super-power/design.md`；
-- **`skills/`** —— 十九份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分三组：
+- **`skills/`** —— 二十五份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
     - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
@@ -40,8 +40,19 @@
     - `domain-modeling` —— 主动打磨领域模型：挑战术语、边缘场景压测，就地更新 `GLOSSARY.md` 与 ADR（附 `ADR-FORMAT.md` / `GLOSSARY-FORMAT.md`）；
     - `codebase-design` —— 深模块设计共用语汇：小接口藏大行为、放在干净接缝、可经接口测试（附 `DEEPENING.md` / `DESIGN-IT-TWICE.md`）；
     - `writing-for-agents` —— 写给 agent 看的文档的写法：skill、`AGENTS.md` / `CLAUDE.md`（`retro` 会调用；附 `SKILL-MECHANICS.md`）。
+  - **Cursor pstack 原文**（[cursor/plugins](https://github.com/cursor/plugins) 的 `pstack` 集合，MIT（© Lauren Tan），按上游 SKILL.md 原样收录，附属文件一并带上）：
+    - `in-your-own-words` —— 动手前先用自己的话复述「我理解的你的目标和你要解决的问题」，让理解偏差在开工前暴露；
+    - `reframe` —— 教你这个行当里「你正在做的东西」的专业叫法：从你自己的文件与描述出发给 8–12 个术语（每个附真实项目 / 论文 / 系统的链接，并逐个打开核实用法）、借两三个相邻领域的同形解法（说清什么能搬、类比在哪里断）、点出你没想到但该在意的，最后用新词重写你的描述；
+    - `sharpen` —— 把任务做**深**而不是做**大**：先说这行顶尖的人在这里会多做哪些你没要的事、他从哪些原始材料起步（而不是别人嚼过的成品）、用什么方法与工具、除你我之外还有什么能证明结果对，再据此重写 prompt；能被实验定下来的选择让它先做原型，剩下的偏好选择留给你；
+    - `create-verification-skill` —— 访谈仓库（界面 / 怎么起 / 怎么驱动 / 采什么证据 / 能否并行跑两份）后生成项目本地的**验证技能**：启动、体检（doctor）、驱动、证据标准、清理五节 + 功能地图索引与逐功能配方（附 `references/feature-map-example/` 三份样张）；生成完必须自己跑通一遍才算交付；
+    - `correct` —— 把 agent 在这仓库**反复**犯的错变成**犯不出来**的错：先架构（状态单一归属、内部藏起来、单一真相源）、再类型、再报错即指路的 lint、再测试，文档与规则最后；每条新检查都要在一个真实旧错误上先变红，同一件事第二次被纠正就连根修；
+    - `no-prose` —— 审计写给 agent 看的散文：能写成类型 / lint / 测试的先落成代码并**删掉**对应文字（不留重复），剩下的用盲测消融（A/B/C 三条件、预登记剪枝规则）证明其价值，通不过就删。
 
 > 注：`code-review` 原文在没配 issue tracker 时会提示先跑 `/setup-matt-pocock-skills`；该配置技能未随附，需要时按上游说明自行安装即可。
+>
+> 注：**Cursor pstack** 那六份按上游惯例带 `disable-model-invocation: true`（正文写「Use for `/reframe`」这类入口）—— DSH 照这行把**模型调用**关掉：它们不进模型侧技能目录，`skill` 工具按名调会抛 `skill "x" is not available for model invocation`；但**人侧照旧可用**：你在消息里打 `/reframe`（`/` + 技能名、两侧留空白）就把该技能正文注入成一条用户消息。要让模型（含子代理）也用上，走本仓既有口径 —— 把技能文件的**绝对路径**写进委派 prompt，让它先 `read`。这个字段本仓早就有六份 Matt Pocock 原文带着（`teach` / `handoff` / `retro` / `wait-what` / `grill-with-docs` / `improve-codebase-architecture`），口径一致。
+>
+> 注：**Cursor pstack** 里两处 Cursor 专有落点换掉再用 —— `create-verification-skill` 的产物写死 `.cursor/skills/verify-<app>/`、`no-prose` 的审计范围也按 Cursor 目录写（`.cursor/rules/**`、`.cursor/skills/**`），在别的仓库里换成该仓库自己的技能落点；另有三处按名字点名的上游技能**没随附**（`no-prose` 的 `principle-encode-lessons-in-structure` 与 `poteto-mode` 的 `playbooks/eval.md`、`create-verification-skill` 的 `/maintain-verification-skill`），读到那几处按上游说明自行安装。
 
 要看**怎么改这个仓库**（命令、红线、模块地图、质量门）请看根 `AGENTS.md`；本文是给人看的：怎么装、怎么用、怎么排错。
 
