@@ -902,7 +902,7 @@ if ($SkipPackages) {
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包有 lib\ 与 defaults\ 两个子目录，
   # 得逐个建出来 —— 别指望 Copy-Item 替你建父目录（首次安装会直接报 DirectoryNotFoundException）。
   New-Item -ItemType Directory -Force -Path $supDest | Out-Null
-  $supFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'lib\state.mjs', 'lib\text.mjs', 'defaults\adg-super-power.txt', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $supFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'lib\state.mjs', 'lib\text.mjs', 'lib\hotkey.mjs', 'lib\user-settings.mjs', 'defaults\adg-super-power.txt', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $supCopied = 0
   $supMissing = @()
   foreach ($rel in $supFiles) {

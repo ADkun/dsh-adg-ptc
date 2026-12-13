@@ -261,8 +261,9 @@ test('mount：开着画绿光晕；点一下写关、立刻变灰色光晕；悬
   await tick();
   assert.equal(m.dom().ring.getAttribute('data-on'), '1');
   assert.deepEqual(m.state(), { on: true, inherited: false });
-  assert.equal(fake.calls.length, 1);
-  assert.match(fake.calls[0].url, /^\/api\/adg-super-power\/session\?id=S1$/);
+  // mount 先拉一次快捷键配置（/config）再拉会话状态（/session），这里只数会话那条。
+  const sessionGets = fake.calls.filter((call) => /^\/api\/adg-super-power\/session\?id=S1$/.test(call.url));
+  assert.equal(sessionGets.length, 1);
 
   const top = bandNode(m, 'top');
   top.dispatch('mouseenter');
@@ -272,9 +273,9 @@ test('mount：开着画绿光晕；点一下写关、立刻变灰色光晕；悬
   top.dispatch('click');
   await tick();
   await tick();
-  assert.equal(fake.calls.length, 2);
-  assert.equal(fake.calls[1].init.method, 'POST');
-  assert.deepEqual(JSON.parse(fake.calls[1].init.body), { id: 'S1', on: false });
+  const posts = fake.calls.filter((call) => call.init && call.init.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(JSON.parse(posts[0].init.body), { id: 'S1', on: false });
   assert.equal(m.dom().ring.getAttribute('data-on'), '0');
   // 光晕的框跟着输入框卡片走（left:260px），并沿用卡片自己的圆角（28px）。
   assert.equal(m.dom().ring.style.cssText.includes('left:260px'), true);
@@ -299,7 +300,7 @@ test('mount：子代理会话跟着父会话（继承态只读，点了不发生
 
   bandNode(m, 'right').dispatch('click');
   await tick();
-  assert.equal(fake.calls.length, 1, '只读会话不许发写请求');
+  assert.equal(fake.calls.filter((call) => call.init && call.init.method === 'POST').length, 0, '只读会话不许发写请求');
   m.dispose();
 });
 
@@ -318,4 +319,123 @@ test('mount：拿不到答复就不画（不显示可能相反的颜色）；卸
   assert.equal(s.doc.body.childNodes.length, 2, '卸载后只剩页面自己的内容节点与输入框');
   assert.equal(s.doc.body.childNodes[0], s.content);
   assert.equal(s.doc.body.childNodes[1], s.seat);
+});
+
+// ── 快捷键 ──────────────────────────────────────────────────────────────────
+
+/** 触发挂在 window 上的某类监听（Win 只存不派发，这里补一个派发入口）。 */
+function fireWindow(win, type, event) {
+  const list = win._listeners.get(type) || [];
+  for (const handler of list.slice()) {
+    handler(Object.assign({ type: type, preventDefault() {}, stopPropagation() {} }, event || {}));
+  }
+}
+
+test('matchesChord / shortcutState：形状校验与精确匹配（只认 event.code + 四个修饰键）', () => {
+  const chord = { ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS' };
+  assert.equal(c.matchesChord(chord, { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false }), true);
+  assert.equal(c.matchesChord(chord, { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }), false, '多按 Meta 不算');
+  assert.equal(c.matchesChord(chord, { code: 'KeyA', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false }), false);
+  assert.equal(c.matchesChord(null, {}), false);
+  assert.equal(c.matchesChord(chord, null), false);
+
+  assert.deepEqual(
+    c.shortcutState({ ok: true, shortcut: { ctrl: true, alt: false, shift: false, meta: false, code: 'KeyA' } }),
+    { ctrl: true, alt: false, shift: false, meta: false, code: 'KeyA' },
+  );
+  assert.equal(c.shortcutState({ ok: true, shortcut: { code: '' } }), null);
+  assert.equal(c.shortcutState({ ok: false, shortcut: { code: 'KeyA' } }), null);
+  assert.equal(c.shortcutState({ ok: true }), null);
+  assert.equal(c.shortcutState(null), null);
+});
+
+test('mount：按快捷键即切换当前会话（等同点光晕）；不匹配的组合不触发', async () => {
+  const s = scene();
+  const win = new Win();
+  let answer = { ok: true, on: true, source: 'self' };
+  const fake = fakeFetch((url, init) => {
+    if (String(url).indexOf('/config') >= 0) return { ok: true, shortcut: { ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS' } };
+    if (init && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      answer = { ok: true, on: body.on, source: 'self' };
+      return answer;
+    }
+    return answer;
+  });
+  const m = c.mount({ doc: s.doc, win: win, fetchImpl: fake.fetchImpl });
+  await tick();
+  await tick();
+  assert.deepEqual(m.shortcut(), { ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS' });
+  assert.equal(m.dom().ring.getAttribute('data-on'), '1');
+
+  // 不匹配的组合：不触发（没有新 POST，光晕不变）。
+  fireWindow(win, 'keydown', { code: 'KeyA', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false });
+  await tick();
+  assert.equal(fake.calls.filter((call) => call.init && call.init.method === 'POST').length, 0);
+
+  // 按住不放的自动重复（event.repeat=true）不触发，避免来回翻转。
+  fireWindow(win, 'keydown', { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false, repeat: true });
+  await tick();
+  assert.equal(fake.calls.filter((call) => call.init && call.init.method === 'POST').length, 0, 'event.repeat 不触发');
+
+  // 命中的组合：发一次 POST {id,on:false}，光晕转灰。
+  fireWindow(win, 'keydown', { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false });
+  await tick();
+  await tick();
+  const posts = fake.calls.filter((call) => call.init && call.init.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(JSON.parse(posts[0].init.body), { id: 'S1', on: false });
+  assert.equal(m.dom().ring.getAttribute('data-on'), '0');
+  m.dispose();
+});
+
+test('mount：只读（继承态）会话按快捷键不发写请求；卸载后键盘监听失效', async () => {
+  const s = scene({ session: 'kid-1' });
+  const win = new Win();
+  const fake = fakeFetch((url) => {
+    if (String(url).indexOf('/config') >= 0) return { ok: true, shortcut: { ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS' } };
+    return { ok: true, on: false, source: 'parent' };
+  });
+  const m = c.mount({ doc: s.doc, win: win, fetchImpl: fake.fetchImpl });
+  await tick();
+  await tick();
+  fireWindow(win, 'keydown', { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false });
+  await tick();
+  assert.equal(fake.calls.filter((call) => call.init && call.init.method === 'POST').length, 0, '继承态只读，快捷键也不许写');
+  m.dispose();
+  assert.equal(win._listeners.get('keydown').length, 0, '卸载后键盘监听被撤走');
+});
+
+test('mount：设置页保存事件（adg:settings:saved）触发重取快捷键', async () => {
+  const s = scene();
+  const win = new Win();
+  let chord = { ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS' };
+  const fake = fakeFetch((url) => {
+    if (String(url).indexOf('/config') >= 0) return { ok: true, shortcut: chord };
+    return { ok: true, on: true, source: 'self' };
+  });
+  const m = c.mount({ doc: s.doc, win: win, fetchImpl: fake.fetchImpl });
+  await tick();
+  await tick();
+  assert.deepEqual(m.shortcut(), chord);
+  // 设置页改了绑定 → 派发保存事件 → 本半边重取配置，拿到新的 code。
+  chord = { ctrl: true, alt: false, shift: false, meta: false, code: 'KeyK' };
+  fireWindow(win, 'adg:settings:saved', { detail: {} });
+  await tick();
+  await tick();
+  assert.deepEqual(m.shortcut(), { ctrl: true, alt: false, shift: false, meta: false, code: 'KeyK' });
+  m.dispose();
+});
+
+test('CSS：光晕与命中带的 z-index 高于输入框底座（composerSeat=9），否则被输入框/任务面板盖住', () => {
+  const ring = /\[data-adg-sp-ring\]\{[^}]*z-index:(\d+)/.exec(c.CSS);
+  const band = /\[data-adg-sp-band\]\{position:fixed;z-index:(\d+)/.exec(c.CSS);
+  const hint = /\[data-adg-sp-hint\]\{position:fixed;z-index:(\d+)/.exec(c.CSS);
+  assert.ok(ring, '光晕规则要有 z-index');
+  assert.ok(Number(ring[1]) > 9, '光晕要比 composerSeat(9) 高，否则被底座/任务面板盖住');
+  assert.ok(band, '命中带规则要有 z-index');
+  assert.ok(Number(band[1]) > 9, '命中带要比 composerSeat(9) 高，否则点不到');
+  assert.ok(hint && Number(hint[1]) > 9, '提示也要在底座之上');
+  // 但不应高过应用弹层/菜单（100/1100），免得盖住对话框。
+  assert.ok(Number(ring[1]) < 100, '光晕不要高过应用弹层');
 });

@@ -10,6 +10,8 @@
 // 本插件不注册工具、不写进 preset/agent.cordis.yml（全局层同名注册会拖垮整个 profile）。
 import { effectiveFor, isSessionId, isOff, readOff, stateFile, setOff } from './lib/state.mjs';
 import { sectionTexts } from './lib/text.mjs';
+import { DEFAULT_SHORTCUT, formatShortcut, parseShortcut } from './lib/hotkey.mjs';
+import { readShortcut } from './lib/user-settings.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-super-power';
@@ -25,6 +27,27 @@ export const ORDER_FRAMEWORK = 101;
 
 /** 浏览器半边的同源路由（比 /api 长，webServer 按最长前缀优先派发）。 */
 export const ROUTE_PATH = '/api/adg-super-power';
+
+/**
+ * 浏览器半边要的「当前快捷键」载荷：把设置文件里存着的规范串解析成可匹配的结构
+ * （四个修饰键布尔 + event.code + 人读 display）。读不出 / 解析不出就退回出厂默认，
+ * 保证界面永远拿到一条**能匹配**的快捷键。
+ *
+ * @param {{settingsFile?: string}} [options] settingsFile 可覆盖设置文件路径（单测用）
+ * @returns {{display: string, ctrl: boolean, alt: boolean, shift: boolean, meta: boolean, code: string}}
+ */
+export function shortcutPayload(options = {}) {
+  const canonical = readShortcut(options.settingsFile);
+  const chord = parseShortcut(canonical) ?? parseShortcut(DEFAULT_SHORTCUT);
+  return {
+    display: chord === null ? '' : formatShortcut(chord),
+    ctrl: chord === null ? false : chord.ctrl,
+    alt: chord === null ? false : chord.alt,
+    shift: chord === null ? false : chord.shift,
+    meta: chord === null ? false : chord.meta,
+    code: chord === null ? '' : chord.code,
+  };
+}
 
 const MAX_BODY_BYTES = 8 * 1024;
 const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
@@ -204,10 +227,16 @@ export function apply(ctx) {
 
             const url = new URL(req.url ?? '/', 'http://localhost');
             const route = url.pathname.slice(ROUTE_PATH.length).replace(/\/+$/, '') || '/';
+            const method = String(req.method ?? 'GET').toUpperCase();
+
+            // GET /config → 全局快捷键（浏览器半边据此匹配键盘事件；设置页改了它，下一轮重取即生效）。
+            if (route === '/config') {
+              if (method !== 'GET') return send(405, { error: 'method not allowed' });
+              return send(200, { ok: true, shortcut: shortcutPayload() });
+            }
             if (route !== '/session') return send(404, { error: 'not found' });
 
             const file = stateFile();
-            const method = String(req.method ?? 'GET').toUpperCase();
 
             if (method === 'GET') {
               const id = url.searchParams.get('id') ?? '';

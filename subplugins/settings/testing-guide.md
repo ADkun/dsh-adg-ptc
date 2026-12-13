@@ -24,7 +24,7 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 
 | # | 用例 | 钉住 | 判据要点 |
 |---|---|---|---|
-| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList / presetList / sectionList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**十二项（注入六项 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免，顺序即页面顺序；技术类键不许混进来） |
+| 1 | I1: 登记表自洽 | I1 / I3 | 键唯一；`kind ∈ KINDS`；`labelKey`/`hintKey` 的命名约定；string 必有 `maxLength`、integer 必有 `min`/`max`、skillList / presetList / sectionList 必有 `maxItems`/`maxLength`；`FIELDS` 的键集合**就是**十三项（注入六项 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免 + 超能快捷键一项（`keybinding`），顺序即页面顺序；技术类键不许混进来） |
 | 2 | I2: default 必过自己的 validValue | I2 | 逐条 `validValue(field, field.default) === field.default`；`DEFAULTS` 与 `FIELDS` 一致 |
 | 3 | I3: `describeFields()` 只有数据 | I4 | `JSON.parse(JSON.stringify(x))` 深等于原值 |
 | 4 | validValue: 布尔 | I2 | `true/false/'true'/'false'` 收；`'yes'/1/0/null/undefined/{}/[]` 拒 |
@@ -34,15 +34,18 @@ node tools/check-preset.mjs                            # 仓库根：preset 静�
 | 6d | validValue: skillList | I3 | 真实字段 `skillInjectSkills`：`['thinking-framework']`/`['a','b']`/空数组 收；非数组 / 含非串 / 空串项 / 超长项 / 非法名 / 重复项 / 超 `maxItems` 拒 |
 | 6e | validValue: presetList | I3 | 真实字段有两个（`skillInjectPresets` / `harnessIdentityPresets`）：`['adg-ptc']`/`['A_b.c:d']`/`['standard','x']`/空数组 收；非数组 / 含非串 / 空串项 / 以 `-` 或 `.` 开头 / 带 `/`、`\`、空白 / 超 `maxLength` / 重复项 / 超 `maxItems` 拒 |
 | 6c | validValue: enum | I3 | 合成字段（`FIELDS` 里当前无 enum 项）：成员严格相等收；大小写/空白/非成员/非字符串 拒 |
-| 7 | refuseMessage | — | 八种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
+| 7 | refuseMessage | — | 九种 kind 各一句可读理由，且都点名是哪个键（客户端按它出红字） |
 | 8 | normalizeSettings: unknown / dropped | I5 / I8 | 认不得的键进 `unknown`、非法值进 `dropped` 并**逐条** `logger.warn`（含键名、原值、拒绝理由、来源描述） |
 | 9 | normalizeSettings: 非对象输入 | I8 | `null`/数字/字符串/数组 → `{settings:{}, unknown:[], dropped:[]}`，不抛错 |
 | 10 | buildEffective: 三层优先级 | §2.2 | `stored > configured > default`，逐格 `origin` |
 | 11 | `settingsFile()` 的 env 口径 | R10 | `DSH_PROFILE_DIR` > `DSH_HOME` > `~/.dsh`，都拼 `${STORE_NAME}` |
 | 12 | 插件名与路由前缀是契约 | I12 | `name === 'adg-settings'`、`STORE_NAME === 'adg-settings.json'` |
 | 13 | 漂移: notify 三项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-notify'` 的键逐项等于 `USER_DEFAULTS` 的键且默认值相等；`maxLength` 等于消费方的 `MAX_TITLE_LENGTH`；两边 `STORE_NAME` 同名 |
-| 13b | 漂移: 注入六项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['thinking-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；四份 `STORE_NAME` 同名 |
+| 13b | 漂移: 注入六项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-skill-inject'` 的键逐项等于 `subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`；`skillInjectSkills` 两边默认都是 `['thinking-framework']`，两个子代理开关两边默认都是 `false`）；`skillInjectText.maxLength === MAX_TEXT_LENGTH`、`skillInjectSkills.maxLength === MAX_SKILL_LENGTH`；两处 `listSkills()` 对同一临时技能根列出的名字一致；五份 `STORE_NAME` 同名 |
 | 13c | 漂移: 注入目标预设白名单 | I1 / R1 | 登记表里第六项 `skillInjectPresets` 的 `kind === 'presetList'`、`key === PRESETS_KEY`、`default` 与 `DEFAULT_PRESETS` / `LIMITS.default` 是同一份 `['adg-ptc']`、`maxLength === MAX_PRESET_ID_LENGTH`（100）、`maxItems === MAX_PRESETS`（50）；`validValue` 的 preset id 正则与消费方 `isPresetId()` 行为一致；消费方 `readPresetWhitelist()` 的三层语义（缺键 / 读不出 / 非数组→出厂；全坏→空数组；合法→如实，含空数组）与「读侧回落、判据层不猜」的 R1 口径一致 |
+| 13b3 | validValue: keybinding | I3 | 真实字段 `superPowerShortcut`：`Ctrl+Alt+Shift+S` / `Ctrl+S` / `Alt+Shift+F5` / `Meta+ArrowUp` / `Ctrl+0` / `Ctrl+Alt+Delete` 收；无修饰键 / 修饰键乱序或重复 / 小写修饰键 / 非法键名 / 空串 拒 |
+| 13b4 | 漂移: 超能快捷键一项的键 / 默认值 / 界 | I1 / R1 | 登记表 `consumer === 'adg-super-power'` 的 `superPowerShortcut`（`keybinding`）键名 = `adg-super-power` 的 `SHORTCUT_KEY`、默认 = `DEFAULT_SHORTCUT` = `USER_DEFAULTS.superPowerShortcut`；同一批样例下 `validValue` 与 `super-power/lib/hotkey.mjs` 的 `normalizeShortcut` 接受/归一/拒绝**逐一一致**；消费方 `readShortcut` 对缺文件/坏值/非对象回落默认、合法值如实读；五份 `STORE_NAME` 同名 |
+| 13b5 | 客户端录制与宿主归一一致 | I3 / R4 | `settings/client.js` 的 `eventToShortcut`（`{code:'KeyS',ctrl/alt/shift}`→`Ctrl+Alt+Shift+S`）与 `isValidKeybinding` 与宿主 `validValue` 的接受集一致；只按修饰键 / 无修饰键 → null |
 | 13b2 | 漂移: run_code 超时一项的键 / 默认值 / 界 | I1 | 登记表里 `consumer === 'adg-tool-timeout-mgm'` 的键逐项等于 `subplugins/tool-timeout-mgm/lib/user-settings.mjs` 的 `USER_DEFAULTS`（仅 `runCodeTimeoutSeconds`）；默认值（300）、`min`（1）、`max`（3600）两边相等；两处 `STORE_NAME` 同名 |
 | 13c | 漂移: 注入插件读得懂设置页写的文件 | I1 / I14 | 写一份文件 → `skill-inject` 的 `readUserDefaults()` 读出总开关、技能列表、两个子代理开关与自定义正文；空正文仍是空串（＝不追加自定义正文，技能照常注入） |
 | 13d | 漂移: 两个子代理开关的路径 | I1 / I14 | 写一份文件且 `skillInjectSkillsSubagent: false` / `skillInjectTextSubagent: false` → `readUserDefaults()` 各读出 `false`；改成 `true` → 各读出 `true`；键缺失 → 各自回落出厂默认 `false`（＝ 与这两条键引入前一致：只注入调度者） |
@@ -91,11 +94,11 @@ pwsh -File install.ps1            # 或 bash install.sh
 
 1. **包在不在**：`<DSH_HOME>/plugins/adg-settings/`（稳定副本，11 个文件）与 `<profile>/node_modules/adg-settings/package.json`（真目录）。
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-settings`。
-3. **运行期**：重启 dsh → 左侧边栏「扩展」区与「更多 → 设置」两处都出现「Adg 设置」入口 → 点开任一处能读出「当前生效」十一项、能保存、能恢复默认。
+3. **运行期**：重启 dsh → 左侧边栏「扩展」区与「更多 → 设置」两处都出现「Adg 设置」入口 → 点开任一处能读出「当前生效」十三项、能保存、能恢复默认。
 
 页面上的手动验证步骤（每次改完都值得走一遍）：
 
-1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、再「工具超时」、最后「去除固定段」，十一项显示**出厂默认**（注入开、**目标预设只勾 adg-ptc**、技能列表默认只有 thinking-framework、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；再 run_code 超时＝300 秒；最后「对哪些预设生效」只勾 adg-ptc），「当前生效」的每格写「来自内置默认」。
+1. 打开「Adg 设置」→ 页面自上而下先「框架注入」、再「通知」、再「工具超时」、再「去除固定段」、最后「超能」，十三项显示**出厂默认**（注入开、**目标预设只勾 adg-ptc**、技能列表默认只有 thinking-framework、子代理注入技能/正文都关、自定义正文空；然后标题「DSH 通知」、声音开、常驻开；再 run_code 超时＝300 秒；最后「对哪些预设生效」只勾 adg-ptc；再「超能快捷键」＝`Ctrl+Alt+Shift+S`），「当前生效」的每格写「来自内置默认」。
 2. 改标题 → 保存 → 提示「已保存」→ 刷新页面 → 值还在，来源变「设置文件」。
 3. 打开设置文件 → 只有你保存过的键。落点按 `settingsFile()` 的优先序：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json` —— 本机 `DSH_PROFILE_DIR` 是当前 profile 目录，所以文件**不在用户根**、在 `<profile>` 下。
 4. 让一个子代理弹一条**不带标题**的通知 → 标题就是你在页面上写的那句；关掉「响提示音」再弹一条 → 静音。
@@ -104,6 +107,7 @@ pwsh -File install.ps1            # 或 bash install.sh
 7. 在「自定义注入正文」里填一段可辨认的文本 → 保存 → **不重启**、在同一会话里发下一条消息 → 调度者的系统提示词里，那段文本出现在技能正文**之后**（前后没有任何标题或导语）；清空保存 → 下一轮只剩技能正文。再验技能列表：把 adg-doc-criterion 加进列表、上移到 thinking-framework 之前 → 下一轮正文按列表顺序出现（thinking-framework 那份首行「# 思维规范框架」在前）；删掉一项 → 对应正文消失（全程不用重启）。
 8. 关掉「注入框架」→ 下一轮系统提示词里**没有**框架段；再打开 → 下一轮框架段回来（设置页是唯一入口，输入框下方没有那颗「注入」chip）。
 9. 分别打开「子代理也注入技能」「子代理也注入正文」→ 保存 → **不重启**、在同一会话里再派一个子代理 → 它的系统提示词里分别出现技能正文 / 自定义正文；关掉对应开关 → 下一次派出的子代理又没有那部分（两个开关各管一半，调度者那侧始终有）。判据细则见 `subplugins/skill-inject/testing-guide.md` 的 M 系列。
+10. 「超能快捷键」：点「重新绑定」→ 按下 `Ctrl+Alt+Shift+K` → 键帽显示新组合 → 保存 → **不重启**、回会话按 `Ctrl+Alt+Shift+K` 能开关当前会话超能、按旧的 `Ctrl+Alt+Shift+S` 不再触发；再点「恢复默认」保存 → 回到 `Ctrl+Alt+Shift+S`。判据细则（含光晕与任务面板）见 `subplugins/super-power/testing-guide.md` 的 M10 / M11。
 
 ## 5. 已知限制与未观测
 

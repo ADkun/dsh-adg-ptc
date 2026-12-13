@@ -27,7 +27,7 @@
 // 控件）。一个手改过的设置文件、或一个越界的 POST，都不会把值带进系统。
 
 /** 支持的控件 / 校验类别。 */
-export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList']);
+export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
 
 /** 技能目录名的合法语法（与 subplugins/skill-inject/lib/section.mjs 的 SKILL_NAME 同一条正则；防路径穿越）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -45,6 +45,51 @@ const PRESET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
  * `harness:identity` / `app:web-surface`。挡住空白、斜杠、路径形状（防把值当路径用）。
  */
 const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
+
+/**
+ * 快捷键（`kind: 'keybinding'`）的规范 Grammar —— 与 subplugins/super-power/lib/hotkey.mjs
+ * 是同一套（super-power 不能 import 本包，本包也不能 import 它；两份实现靠漂移用例钉成一致）：
+ *   Shortcut := Modifier ('+' Modifier)* '+' Key
+ *   Modifier := 'Ctrl' | 'Alt' | 'Shift' | 'Meta'（按此顺序、不重复、至少一个）
+ *   Key      := 'A'..'Z' | '0'..'9' | 'F1'..'F24' | 下面 NAMED 里的名字
+ * 存的是一个**规范串**（人读、可显示、可手改）；匹配发生在浏览器半边，一律用 event.code。
+ */
+const KEYBINDING_MODIFIERS = Object.freeze(['Ctrl', 'Alt', 'Shift', 'Meta']);
+const KEYBINDING_NAMED = new Set([
+  'Enter', 'Escape', 'Space', 'Tab', 'Backspace', 'Delete', 'Insert',
+  'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+]);
+const KEYBINDING_MAX_LENGTH = 64;
+
+/** 人读键名是否合法（字母 / 数字 / F1–F24 / 命名键）。 */
+function isKeybindingKeyName(name) {
+  if (typeof name !== 'string') return false;
+  if (/^[A-Z]$/.test(name)) return true;
+  if (/^[0-9]$/.test(name)) return true;
+  if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(name)) return true;
+  return KEYBINDING_NAMED.has(name);
+}
+
+/**
+ * 校验并归一一条快捷键规范串：合法返回规范串（与输入相等），否则返回 `undefined`。
+ * 严格：修饰键顺序固定、不重复、至少一个；键名必须在表里。
+ */
+export function normalizeKeybinding(raw) {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > KEYBINDING_MAX_LENGTH) return undefined;
+  const parts = raw.split('+');
+  if (parts.length < 2) return undefined;
+  const name = parts[parts.length - 1];
+  const mods = parts.slice(0, -1);
+  let last = -1;
+  for (const mod of mods) {
+    const index = KEYBINDING_MODIFIERS.indexOf(mod);
+    if (index < 0 || index <= last) return undefined;
+    last = index;
+  }
+  if (mods.length === 0) return undefined;
+  if (!isKeybindingKeyName(name)) return undefined;
+  return parts.join('+');
+}
 
 /**
  * 字段登记表。数组顺序 = 页面顺序；`group` 相同的一组进同一张卡片。
@@ -189,6 +234,16 @@ export const FIELDS = Object.freeze([
     labelKey: 'field.harnessIdentitySectionExempt.label',
     hintKey: 'field.harnessIdentitySectionExempt.hint',
   }),
+  Object.freeze({
+    key: 'superPowerShortcut',
+    kind: 'keybinding',
+    group: 'superPower',
+    default: 'Ctrl+Alt+Shift+S',
+    maxLength: KEYBINDING_MAX_LENGTH,
+    consumer: 'adg-super-power',
+    labelKey: 'field.superPowerShortcut.label',
+    hintKey: 'field.superPowerShortcut.hint',
+  }),
 ]);
 
 /** 内置默认值（I2：每一条都必须能通过 `validValue`）。 */
@@ -216,6 +271,9 @@ export function refuseMessage(field) {
   }
   if (field.kind === 'sectionList') {
     return `${field.key} must be a list of at most ${field.maxItems} unique section names (lowercase letters, digits and . : -), each at most ${field.maxLength} characters`;
+  }
+  if (field.kind === 'keybinding') {
+    return `${field.key} must be a key combination like Ctrl+Alt+Shift+S (modifiers Ctrl/Alt/Shift/Meta in that order + one key)`;
   }
   if (field.kind === 'integer') {
     return `${field.key} must be an integer between ${field.min} and ${field.max}`;
@@ -306,6 +364,11 @@ export function validValue(field, raw) {
       out.push(item);
     }
     return out;
+  }
+  if (field.kind === 'keybinding') {
+    // 规范串：合法返回归一后的规范串，否则 undefined。语义见上方 normalizeKeybinding 的 Grammar。
+    const normalized = normalizeKeybinding(raw);
+    return normalized === undefined ? undefined : normalized;
   }
   if (field.kind === 'integer') {
     const value = integerValue(raw);

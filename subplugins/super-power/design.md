@@ -20,6 +20,8 @@ last_reviewed: 2026-12-13
 | `adg-super-power.md` | **用户**（安装脚本只在不存在时种一份出厂正文） | 纯注入正文，写什么发什么 | 预算段不发（不报错、不补默认话术） |
 | `adg-super-power.json` | 本插件（浏览器点光晕 / `POST` 路由） | `{"v":1,"off":{"<sessionId>":<关闭时刻 ms>}}` | 当空表读 ⇒ 全部会话都是开的 |
 
+另有一项**只读**的跨插件契约：**快捷键**存在 `adg-settings.json` 的 `superPowerShortcut`（由 `adg-settings` 设置页写，本插件用 `lib/user-settings.mjs` 现读、坏值回落默认 —— 与 `adg-notify` 读同一份设置文件同一个道理）。
+
 思维框架正文不在这两个文件里：它读 `$DSH_HOME/skills/thinking-framework/SKILL.md` 的正文（剥掉 frontmatter）。**这是刻意的**——同一段话只能有一个家，复制进插件就等于给未来的自己埋一份会漂移的副本。
 
 `homeDir()` 的解析顺序：`DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh`；技能根固定 `(DSH_HOME || ~/.dsh)/skills`（与 `adg-skill-inject` 同一口径，否则两处会读不同的文件）。
@@ -69,6 +71,22 @@ last_reviewed: 2026-12-13
 - **继承态只读**：`source === 'parent'` 时 `data-readonly="1"`，点了不发写请求，提示写「随父会话（只读）」—— 否则那个手势永远是"点了没反应"。
 - **拿不到答复就不画**：路由失败 / 形状不对时 `state = null`，不显示任何颜色。宁可空着，也不要显示一个可能相反的颜色。
 - 几何每 600ms 对一次（`getBoundingClientRect` 两次，可忽略），并监听 `resize` 与 `MutationObserver`（`data-conversation-session` 变化）。矩形小于 80px 就不画（分栏拖拽中的中间态）。
+- **z-index 必须在输入框底座之上**（R12）：光晕/命中带是 append 到 `body` 的 `fixed` 元素；dsh 的 `.composerSeat` 是 `position:sticky; z-index:9`（含它顶部 36px 透明渐变与贴在其上的「任务」面板）。若 z-index 低于 9，就只有底座顶部透明区里那一小段顶边露得出来（用户此前只看到"上方一条绿"），左右/下边被底座与任务面板整块盖住，命中带也被盖住 —— 表现为"有任务面板时绿光晕消失、点不动"。故取 30/31/32（光晕/命中带/提示），在 9（输入框底座）与 20（AppFrame 的 .overlayLayer）之上、100/1100（弹层/菜单）之下。抬高后整个矩形（含**左右两边**）都在最上层，即使上方被任务面板盖住也能看见、点得到。
+
+## 快捷键（keyboard shortcut）
+
+| 项 | 值 |
+|---|---|
+| 默认 | `Ctrl+Alt+Shift+S`（登记表 `superPowerShortcut` 的 default；本包 `lib/hotkey.mjs` 的 `DEFAULT_SHORTCUT` 同值，漂移用例钉住） |
+| 存哪 | `adg-settings.json` 的 `superPowerShortcut`（规范串，如 `Ctrl+Alt+Shift+S`） |
+| 谁读 | 宿主半边 `index.mjs` 的 `GET /api/adg-super-power/config` → `shortcutPayload()`：`lib/user-settings.mjs` 现读文件、`lib/hotkey.mjs` 解析成 `{ctrl,alt,shift,meta,code}`；解析不出回落默认 |
+| 语义 | 按下 → 切换**当前会话**的超能（与点光晕同一条 `toggle()`）；继承态只读、切换中不发 |
+| 匹配 | 只比 `event.code` + 四个修饰键的**精确布尔**（多按少按都不算）。用 `event.code` 而非 `event.key`：Shift 只改 `event.key` 的大小写、不改 `event.code`，所以带不带 Shift 都稳定 |
+| 重绑 / 恢复默认 | 在「Adg 设置」页的「超能快捷键」项：点「重新绑定」进入录制（按下新组合即捕获，Esc 取消），点「恢复默认」设回 default；保存写 `adg-settings.json` |
+| 即时生效 | `/config` 每次现读文件；设置页保存成功后派发 `adg:settings:saved` 事件，本半边监听并重取 → 已打开的会话无需刷新页面即用新绑定（仅同一 window；另一浏览器标签需刷新，见 testing-guide 的未观测） |
+| 防抖 | `onKeyDown` 忽略 `event.repeat`（按住不放的自动重复不触发），避免一次长按来回翻转 |
+
+**规范串 Grammar**（唯一形状，三处实现必须一致）：`Modifier ('+' Modifier)* '+' Key`，Modifier ∈ `Ctrl/Alt/Shift/Meta`（按此顺序、不重复、至少一个）；Key ∈ 单个 `A–Z` / 单个 `0–9` / `F1–F24` / 命名键（Enter、Escape、Space、Tab、Backspace、Delete、Insert、Home、End、PageUp、PageDown、ArrowUp/Down/Left/Right）。三处实现：本包 `lib/hotkey.mjs`（解析/格式化/匹配）、settings 的 `lib/schema.mjs` `normalizeKeybinding`（宿主校验）、settings 的 `client.js`（录制 `eventToShortcut` + 本地校验）。为什么是三份而不是一份：本包与 settings 是两个可能只装一半的独立包、互相不能 import；浏览器半边是自包含 bundle、也不能 import。故靠 `subplugins/settings/test` 的 superPowerShortcut 漂移用例把它们钉成同一套接受/拒绝集。
 
 ## 取舍记录
 

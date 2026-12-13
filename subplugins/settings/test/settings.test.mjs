@@ -55,6 +55,17 @@ import {
   USER_DEFAULTS as TTM_DEFAULTS,
 } from '../../tool-timeout-mgm/lib/user-settings.mjs';
 import {
+  DEFAULT_SHORTCUT as SUPER_DEFAULT,
+  normalizeShortcut as superNormalize,
+  parseShortcut as superParse,
+} from '../../super-power/lib/hotkey.mjs';
+import {
+  SHORTCUT_KEY as SUPER_SHORTCUT_KEY,
+  STORE_NAME as SUPER_STORE_NAME,
+  USER_DEFAULTS as SUPER_DEFAULTS,
+  readShortcut as superReadShortcut,
+} from '../../super-power/lib/user-settings.mjs';
+import {
   SECTION_CATALOG,
   COMPLETE_PROTECTED as CATALOG_COMPLETE_PROTECTED,
   collectSectionOptions,
@@ -185,10 +196,10 @@ function request(route, method, body, headers = {}, path_ = '/settings') {
 // ── 框架不变量 ────────────────────────────────────────────────────────────────
 
 test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、界与 kind 配套', () => {
-  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList']);
+  assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那十二项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免名单），
+  // 键集合就是那十三项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免名单 + 超能快捷键一项（keybinding）），
   // 顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏 → 去除固定段栏）。
   assert.deepEqual(keys, [
     'skillInjectPresets',
@@ -203,6 +214,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'runCodeTimeoutSeconds',
     'harnessIdentityPresets',
     'harnessIdentitySectionExempt',
+    'superPowerShortcut',
   ]);
   for (const field of FIELDS) {
     assert.ok(KINDS.includes(field.kind), `${field.key}: kind 必须是 ${KINDS.join('/')}`);
@@ -417,7 +429,7 @@ test('sanitizeSkillList: 读侧逐项丢坏项、保序去重、超 maxItems 截
   assert.equal(sanitizeSkillList(field, many).length, field.maxItems, '超 maxItems 截断到上限');
 });
 
-test('refuseMessage: 六种 kind 各一句可读的拒绝理由，且都点名是哪个键', () => {
+test('refuseMessage: 九种 kind 各一句可读的拒绝理由，且都点名是哪个键', () => {
   const text = { key: 'notifyTitle', kind: 'string', maxLength: 80 };
   const flag = { key: 'notifySound', kind: 'boolean' };
   const count = { key: 'notifyDelay', kind: 'integer', min: 0, max: 600000 };
@@ -432,6 +444,8 @@ test('refuseMessage: 六种 kind 各一句可读的拒绝理由，且都点名�
   assert.equal(refuseMessage(list), `skillInjectSkills must be a list of at most ${list.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${list.maxLength} characters`);
   const sections = fieldFor('harnessIdentitySectionExempt');
   assert.equal(refuseMessage(sections), 'harnessIdentitySectionExempt must be a list of at most ' + sections.maxItems + ' unique section names (lowercase letters, digits and . : -), each at most ' + sections.maxLength + ' characters');
+  const kb = fieldFor('superPowerShortcut');
+  assert.equal(refuseMessage(kb), 'superPowerShortcut must be a key combination like Ctrl+Alt+Shift+S (modifiers Ctrl/Alt/Shift/Meta in that order + one key)');
 });
 
 test('normalizeSettings: skillList 读侧逐项容错——保留好项、丢坏项、非数组才 dropped', () => {
@@ -598,6 +612,80 @@ test('漂移: 设置页登记的 run_code 超时一项与 adg-tool-timeout-mgm �
   assert.equal(field.max, TTM_MAX, '界上限两边不一致');
   assert.equal(field.default, TTM_DEFAULT, '默认秒数两边不一致');
   assert.equal(TTM_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+});
+
+test('漂移: 设置页登记的 superPowerShortcut 与 adg-super-power 的键/默认值/界一致', () => {
+  const field = fieldFor('superPowerShortcut');
+  assert.equal(field.consumer, 'adg-super-power');
+  assert.equal(field.kind, 'keybinding');
+  assert.equal(SUPER_SHORTCUT_KEY, field.key, '键名两边要一致');
+  assert.equal(field.default, SUPER_DEFAULT, '默认值两边要一致');
+  assert.equal(SUPER_DEFAULTS[field.key], field.default, 'USER_DEFAULTS 与登记表一致');
+  assert.equal(SUPER_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+
+  const good = ['Ctrl+Alt+Shift+S', 'Ctrl+S', 'Alt+Shift+F5', 'Meta+ArrowUp', 'Ctrl+0', 'Ctrl+Alt+Delete'];
+  const bad = [
+    'S', 'Ctrl+', 'Ctrl+Alt+S+', 'Shift+Ctrl+S', 'Ctrl+Ctrl+S', 'Ctrl+Alt+shift+s',
+    'Ctrl+Alt+Shift+SS', 'Ctrl+Alt+Shift+Unknown', '', 'ctrl+s', 123, null, undefined,
+  ];
+  for (const value of good) {
+    // 两端都接受，且归一后等于原值（规范串）——settings 的 validValue 与 super-power 的 normalize/parse 同一套。
+    assert.equal(validValue(field, value), value, `settings 应接受 ${value}`);
+    assert.equal(superNormalize(value), value, `super-power 应接受 ${value}`);
+    assert.notEqual(superParse(value), null, `super-power 应解析出 ${value}`);
+  }
+  for (const value of bad) {
+    assert.equal(validValue(field, value), undefined, `settings 应拒绝 ${JSON.stringify(value)}`);
+    assert.equal(superNormalize(value), null, `super-power 应拒绝 ${JSON.stringify(value)}`);
+  }
+
+  // 消费方读法：缺文件 / 坏值 / 非对象都回落到出厂默认；合法值如实读出。
+  return withTempDir((dir) => {
+    const file = path.join(dir, STORE_NAME);
+    assert.equal(superReadShortcut(file), SUPER_DEFAULT, '缺文件回落默认');
+    fs.writeFileSync(file, JSON.stringify({ [SUPER_SHORTCUT_KEY]: 'Alt+Shift+K' }));
+    assert.equal(superReadShortcut(file), 'Alt+Shift+K', '合法值如实读出');
+    fs.writeFileSync(file, JSON.stringify({ [SUPER_SHORTCUT_KEY]: 'Shift+Alt+K' }));
+    assert.equal(superReadShortcut(file), SUPER_DEFAULT, '坏值回落默认');
+    fs.writeFileSync(file, JSON.stringify({ [SUPER_SHORTCUT_KEY]: 42 }));
+    assert.equal(superReadShortcut(file), SUPER_DEFAULT, '非字符串回落默认');
+    fs.writeFileSync(file, 'not json');
+    assert.equal(superReadShortcut(file), SUPER_DEFAULT, '坏 JSON 回落默认');
+  });
+});
+
+test('keybinding: 客户端录制(eventToShortcut)与本地校验(isValidKeybinding)与宿主归一一致', async () => {
+  const specs = [];
+  const hadWindow = 'window' in globalThis;
+  const prevWindow = globalThis.window;
+  globalThis.window = globalThis.window || {};
+  globalThis.window.__ModuleLoader__ = { load: (spec) => specs.push(spec) };
+  try {
+    await import('../client.js');
+    const reactStub = {
+      createElement: () => null,
+      useCallback: (fn) => fn,
+      useEffect: () => {},
+      useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    };
+    const client = specs[0].factory(() => reactStub);
+    assert.equal(client.eventToShortcut({ code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true }), 'Ctrl+Alt+Shift+S');
+    assert.equal(client.eventToShortcut({ code: 'F5', ctrlKey: true }), 'Ctrl+F5');
+    assert.equal(client.eventToShortcut({ code: 'ArrowUp', metaKey: true }), 'Meta+ArrowUp');
+    assert.equal(client.eventToShortcut({ code: 'ControlLeft', ctrlKey: true }), null, '只按修饰键不算');
+    assert.equal(client.eventToShortcut({ code: 'KeyS' }), null, '没有修饰键不算');
+    const field = fieldFor('superPowerShortcut');
+    for (const value of ['Ctrl+Alt+Shift+S', 'Ctrl+S', 'Alt+Shift+F5', 'Meta+ArrowUp', 'Ctrl+0']) {
+      assert.equal(client.isValidKeybinding(value), true, `${value} 应合法`);
+      assert.equal(validValue(field, value), value, `宿主也应接受 ${value}`);
+    }
+    for (const value of ['S', 'Ctrl+', 'Shift+Ctrl+S', 'Ctrl+Ctrl+S', '', 'ctrl+s']) {
+      assert.equal(client.isValidKeybinding(value), false, `${JSON.stringify(value)} 应非法`);
+    }
+  } finally {
+    if (!hadWindow) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });
 
 test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空正文即不追加自定义正文（技能照常注入）', () => {
@@ -1029,6 +1117,17 @@ test('validValue: sectionList 收「有序、可空、不重复、合法段名�
     null, undefined, {}, 5,
   ];
   for (const value of bad) assert.equal(validValue(field, value), undefined, JSON.stringify(value));
+});
+
+test('validValue: keybinding 收规范串、拒非法串（至少一个修饰键 + 合法键名，修饰键顺序固定）', () => {
+  const field = fieldFor('superPowerShortcut');
+  assert.equal(field.kind, 'keybinding');
+  for (const good of ['Ctrl+Alt+Shift+S', 'Ctrl+S', 'Alt+Shift+F5', 'Meta+ArrowUp', 'Ctrl+0', 'Ctrl+Alt+Delete']) {
+    assert.equal(validValue(field, good), good, `${good} 应被接受`);
+  }
+  for (const bad of ['S', 'Ctrl+', 'Ctrl+Alt+S+', 'Shift+Ctrl+S', 'Ctrl+Ctrl+S', 'Ctrl+Alt+shift+s', 'Ctrl+Alt+Shift+SS', 'Ctrl+Alt+Shift+SpaceX', '', 'ctrl+s', 123, null, undefined, {}]) {
+    assert.equal(validValue(field, bad), undefined, `${JSON.stringify(bad)} 应被拒`);
+  }
 });
 
 test('sanitizeSectionList: 读侧逐项丢坏项、保序去重、超 maxItems 截断', () => {

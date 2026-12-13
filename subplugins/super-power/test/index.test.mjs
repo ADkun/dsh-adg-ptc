@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { authorityOf, rejectionFor, textsFor } from '../index.mjs';
+import { authorityOf, rejectionFor, shortcutPayload, textsFor } from '../index.mjs';
 
 function fixture(options) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-super-power-index-'));
@@ -83,4 +83,22 @@ test('rejectionFor：composition 挂了 connection 服务就以它的判定为�
   const broken = { admit() { throw new Error('boom'); } };
   assert.equal(rejectionFor(request({ host: '127.0.0.1:3080' }), broken), undefined);
   assert.equal(rejectionFor(request({ host: 'evil.example' }), broken), 403);
+});
+
+test('shortcutPayload：读设置文件里的 superPowerShortcut，缺文件 / 坏值回落出厂默认', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-super-power-cfg-'));
+  const settings = path.join(dir, 'adg-settings.json');
+  try {
+    assert.deepEqual(shortcutPayload({ settingsFile: settings }), {
+      display: 'Ctrl+Alt+Shift+S', ctrl: true, alt: true, shift: true, meta: false, code: 'KeyS',
+    }, '缺文件 → 默认');
+    fs.writeFileSync(settings, JSON.stringify({ superPowerShortcut: 'Alt+Shift+K' }));
+    assert.deepEqual(shortcutPayload({ settingsFile: settings }), {
+      display: 'Alt+Shift+K', ctrl: false, alt: true, shift: true, meta: false, code: 'KeyK',
+    });
+    fs.writeFileSync(settings, JSON.stringify({ superPowerShortcut: 'Shift+Alt+K' }));
+    assert.equal(shortcutPayload({ settingsFile: settings }).display, 'Ctrl+Alt+Shift+S', '坏值回落默认');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

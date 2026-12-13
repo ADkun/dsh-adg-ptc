@@ -76,6 +76,15 @@ window.__ModuleLoader__.load({
         'field.harnessIdentitySectionExempt.label': '段过滤管理',
         'field.harnessIdentitySectionExempt.hint':
           '逐段决定「哪几段保留」：默认全部过滤（＝现状），勾选某段的「不过滤」即豁免它（fail-open，不遮蔽）。下面每段的原文预览来自当前全局段；受保护段（complete）永不被过滤。改动只对新建会话生效，已在跑的旧会话不受影响。',
+        'group.superPower': '超能',
+        'field.superPowerShortcut.label': '超能快捷键',
+        'field.superPowerShortcut.hint':
+          '按这个组合键快捷开关当前会话的「超能」，等同于点输入框四周那圈光晕。默认 Ctrl+Alt+Shift+S；点「重新绑定」后按下新组合即可，点「恢复默认」回出厂值。保存后立即生效，不需要重启 dsh（已打开的会话下一次按键就用新绑定）。',
+        shortcutRecord: '重新绑定',
+        shortcutRecording: '按下新的组合键…（Esc 取消）',
+        shortcutCancel: '取消录制',
+        shortcutRestore: '恢复默认',
+        errKeybinding: '「{label}」必须是一条快捷键（如 Ctrl+Alt+Shift+S，至少含一个修饰键 Ctrl/Alt/Shift/Meta）',
         sectionFilterWarn: 'complete 段受静态名单保护、永不被过滤；平台 assemble() 会丢弃 complete 标志，本页无法在运行时判定某段是否 complete，故对其余段请谨慎。',
         sectionFilterProtected: '受保护·不可过滤',
         sectionFilterExempt: '豁免·不过滤',
@@ -182,6 +191,15 @@ window.__ModuleLoader__.load({
         'field.harnessIdentitySectionExempt.label': 'Per-section filtering',
         'field.harnessIdentitySectionExempt.hint':
           'Decide section by section which of the fixed sections to keep: all are filtered by default (= current behaviour); ticking “Keep” exempts one (fail-open, not shadowed). The preview below is the current global text; protected (complete) sections are never filtered. Changes apply to new conversations only.',
+        'group.superPower': 'Super power',
+        'field.superPowerShortcut.label': 'Super-power shortcut',
+        'field.superPowerShortcut.hint':
+          'Press this combination to toggle “super power” for the current conversation — the same as clicking the ring around the composer. Default Ctrl+Alt+Shift+S; click “Re-bind” then press a new combination, or “Restore default”. Applies immediately after saving, no dsh restart (open conversations pick up the new binding on the next keypress).',
+        shortcutRecord: 'Re-bind',
+        shortcutRecording: 'Press the new combination… (Esc to cancel)',
+        shortcutCancel: 'Stop recording',
+        shortcutRestore: 'Restore default',
+        errKeybinding: '“{label}” must be a key combination like Ctrl+Alt+Shift+S (at least one of Ctrl/Alt/Shift/Meta plus a key)',
         sectionFilterWarn: 'Protected (complete) sections are never filtered. Because the platform’s assemble() drops the complete flag, this page cannot tell at runtime whether a section is complete — so be careful with the others.',
         sectionFilterProtected: 'Protected · cannot be filtered',
         sectionFilterExempt: 'Exempt · kept',
@@ -271,6 +289,8 @@ window.__ModuleLoader__.load({
       '.as_input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}',
       '.as_input:disabled{opacity:.45}',
       '.as_inputBad{border-color:var(--dsw-alias-state-error-primary)}',
+      '.as_keyRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.as_keycap{font:inherit;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);min-width:120px;text-align:center}',
       '.as_textarea{font:inherit;font-size:12.5px;box-sizing:border-box;width:100%;min-height:220px;padding:8px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);resize:vertical;line-height:1.5}',
       '.as_textareaTall{min-height:52vh}',
       '.as_textBar{display:flex;align-items:center;gap:8px}',
@@ -315,6 +335,63 @@ window.__ModuleLoader__.load({
 
     /** 段名合法语法（与宿主 lib/schema.mjs 的 SEGMENT_NAME 同一条；宿主仍权威校验，这里只为就地报错）。 */
     const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
+
+    // ── 快捷键（kind: keybinding）的浏览器侧小工具 ──
+    // 录制（event → 规范串）与本地校验（规范串是否合法）。规范串 Grammar 与宿主 schema.mjs 的
+    // normalizeKeybinding、super-power/lib/hotkey.mjs 是同一套（三处镜像，靠单测钉成一致）。
+    const SHORTCUT_NAMED = new Set([
+      'Enter', 'Escape', 'Space', 'Tab', 'Backspace', 'Delete', 'Insert',
+      'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ]);
+    const SHORTCUT_MODIFIERS = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+
+    /** event.code → 人读键名；认不出（纯修饰键、不支持的键）返回 null。 */
+    function shortcutKeyName(code) {
+      if (typeof code !== 'string') return null;
+      if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+      if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+      if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+      if (SHORTCUT_NAMED.has(code)) return code;
+      return null;
+    }
+
+    /**
+     * 一次 keydown 事件 → 规范串；只按修饰键 / 不支持的键返回 null（继续等真正的键）。
+     * 修饰键固定顺序 Ctrl→Alt→Shift→Meta，与 schema/hotkey 的规范一致；至少一个修饰键。
+     */
+    function eventToShortcut(event) {
+      if (!event) return null;
+      const name = shortcutKeyName(event.code);
+      if (name === null) return null;
+      const mods = [];
+      if (event.ctrlKey) mods.push('Ctrl');
+      if (event.altKey) mods.push('Alt');
+      if (event.shiftKey) mods.push('Shift');
+      if (event.metaKey) mods.push('Meta');
+      if (mods.length === 0) return null;
+      return mods.join('+') + '+' + name;
+    }
+
+    /** 规范串是否合法（与宿主 normalizeKeybinding 同一条 Grammar；宿主仍权威校验）。 */
+    function isValidKeybinding(value) {
+      if (typeof value !== 'string' || value.length === 0 || value.length > 64) return false;
+      const parts = value.split('+');
+      if (parts.length < 2) return false;
+      const name = parts[parts.length - 1];
+      const mods = parts.slice(0, -1);
+      let last = -1;
+      for (const mod of mods) {
+        const index = SHORTCUT_MODIFIERS.indexOf(mod);
+        if (index < 0 || index <= last) return false;
+        last = index;
+      }
+      if (mods.length === 0) return false;
+      return shortcutKeyName(
+        /^[A-Z]$/.test(name) ? 'Key' + name
+        : /^[0-9]$/.test(name) ? 'Digit' + name
+        : name,
+      ) !== null;
+    }
 
     /**
      * 本地校验：界来自宿主回报的 `fields[]`（这里不写第二份界）。
@@ -365,6 +442,9 @@ window.__ModuleLoader__.load({
           return fill(t('errInt'), { label: t(field.labelKey), min: field.min, max: field.max });
         }
         return '';
+      }
+      if (field.kind === 'keybinding') {
+        return isValidKeybinding(String(draft ?? '')) ? '' : fill(t('errKeybinding'), { label: t(field.labelKey) });
       }
       const text = String(draft ?? '');
       if (text.length > field.maxLength) {
@@ -542,6 +622,53 @@ window.__ModuleLoader__.load({
         h('span', { className: 'as_hint' }, t(field.hintKey)));
     }
 
+    /**
+     * 快捷键控件（kind: keybinding）：显示当前规范串；点「重新绑定」进入录制（按下新组合键即捕获，
+     * Esc 取消），点「恢复默认」把草稿设回登记表的 default。值是一个规范串（见 isValidKeybinding）。
+     * 录制用 window 的 capture 监听并阻止默认与冒泡 —— 免得触发浏览器快捷键或别的插件（含超能自身的全局监听）。
+     */
+    function KeybindingControl({ t, field, value, locked, error, onChange }) {
+      const [recording, setRecording] = useState(false);
+      useEffect(() => {
+        if (!recording) return undefined;
+        const onKey = event => {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+          if (event && (event.key === 'Escape' || event.code === 'Escape')) {
+            setRecording(false);
+            return;
+          }
+          const next = eventToShortcut(event);
+          if (next !== null) {
+            onChange(next);
+            setRecording(false);
+          }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+      }, [recording, onChange]);
+      const current = String(value ?? '');
+      return h('div', { className: 'as_field' },
+        h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
+        h('div', { className: 'as_keyRow' },
+          h('span', { className: 'as_keycap', 'aria-live': 'polite' },
+            recording ? t('shortcutRecording') : (current === '' ? t('emptyValue') : current)),
+          h('button', {
+            className: 'as_btn',
+            type: 'button',
+            disabled: locked,
+            onClick: () => setRecording(r => !r),
+          }, recording ? t('shortcutCancel') : t('shortcutRecord')),
+          h('button', {
+            className: 'as_btnGhost',
+            type: 'button',
+            disabled: locked,
+            onClick: () => { setRecording(false); onChange(field.default); },
+          }, t('shortcutRestore'))),
+        error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
+        h('span', { className: 'as_hint' }, t(field.hintKey)));
+    }
+
     // ── the section ───────────────────────────────────────────────────────────
     function AdgSettingsSection(props) {
       const { t } = props;
@@ -602,6 +729,14 @@ window.__ModuleLoader__.load({
           .then(payload => {
             adopt(payload);
             setMessage(done);
+            // 通知同一页里的其它插件（如 adg-super-power 的快捷键）「设置变了，去重取一次」。
+            try {
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('adg:settings:saved', { detail: payload }));
+              }
+            } catch (error) {
+              // 派发事件失败不影响保存结果。
+            }
           })
           .catch(error => setFailure(String(error?.message ?? error)))
           .finally(() => setBusy(''));
@@ -656,7 +791,7 @@ window.__ModuleLoader__.load({
         const dropped = Array.isArray(payload.dropped) ? payload.dropped : [];
         const locked = busy !== '';
 
-        /** 一个字段的控件：五种画法（boolean / skill / enum / skillList+presetList 共用同一列表控件 / string+integer 共用输入框），界与文案都来自宿主回报的 fields[]。 */
+        /** 一个字段的控件：按 kind 分支（boolean / skill / enum / skillList+presetList / sectionList / keybinding / string+integer），界与文案都来自宿主回报的 fields[]。 */
         const control = field => {
           const error = checkField(t, field, draft[field.key]);
           if (field.kind === 'boolean') {
@@ -727,6 +862,17 @@ window.__ModuleLoader__.load({
           }
           if (field.kind === 'skillList' || field.kind === 'presetList') {
             return h(OrderedListControl, {
+              key: field.key,
+              t,
+              field,
+              value: draft[field.key],
+              locked,
+              error,
+              onChange: next => patch(field.key, next),
+            });
+          }
+          if (field.kind === 'keybinding') {
+            return h(KeybindingControl, {
               key: field.key,
               t,
               field,
@@ -897,6 +1043,9 @@ window.__ModuleLoader__.load({
     exports.apply = apply;
     exports.inject = inject;
     exports.name = 'adg-settings';
+    // 纯函数导出：只给单测用（录制/本地校验与宿主 schema 的一致性靠它们钉住），运行期不依赖。
+    exports.eventToShortcut = eventToShortcut;
+    exports.isValidKeybinding = isValidKeybinding;
     return module.exports;
   },
 });

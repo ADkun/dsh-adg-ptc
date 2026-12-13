@@ -17,6 +17,9 @@ window.__ModuleLoader__.load({
 
     const NAME = 'adg-super-power';
     const ROUTE = '/api/adg-super-power/session';
+    const CONFIG_ROUTE = '/api/adg-super-power/config';
+    // 设置页保存成功后派发的同源 DOM 事件名（跨插件唯一契约：settings 浏览器半边写、本半边听）。
+    const SETTINGS_SAVED = 'adg:settings:saved';
     const CONTENT_SEL = '[data-conversation-content]';
     const COMPOSER_SEL = '[data-composer-card]';
     const SESSION_SEL = '[data-conversation-session]';
@@ -32,16 +35,21 @@ window.__ModuleLoader__.load({
     const MIN_WIDTH = 80;
     const MIN_HEIGHT = 40;
 
+    // z-index 必须**高于输入框底座**（dsh 的 .composerSeat 是 z-index:9）：光晕/命中带是 append 到 body
+    // 的 fixed 元素，若压在 9 之下，只有底座顶部那 36px 透明渐变里的一小段顶边露得出来（左右/下边被
+    // 底座与贴在其上的「任务」面板整块盖住，命中带也被盖住、点不动）。取 30/31/32：在 9（输入框底座）
+    // 与 20（AppFrame 的 .overlayLayer，全窗装饰层）之上、又在 100/1100（弹层/菜单/对话框）之下。抬高后整个
+    // 矩形边框都在最上层 —— 左右两边自然也可见，即使上方被任务面板盖住，左右两边仍在、仍可点。
     const CSS = [
-      '[data-adg-sp-ring]{position:fixed;box-sizing:border-box;border-radius:12px;pointer-events:none;z-index:6;transition:border-color .16s linear,box-shadow .16s linear}',
+      '[data-adg-sp-ring]{position:fixed;box-sizing:border-box;border-radius:12px;pointer-events:none;z-index:30;transition:border-color .16s linear,box-shadow .16s linear}',
       '[data-adg-sp-ring][data-on="1"]{border:1.5px solid #22c55e;box-shadow:0 0 18px rgba(34,197,94,.45)}',
       '[data-adg-sp-ring][data-on="0"]{border:1.5px solid rgba(148,163,184,.95);box-shadow:0 0 18px rgba(148,163,184,.42)}',
       '[data-adg-sp-ring][data-on="0"][data-hover="1"]{border-color:#22c55e;box-shadow:0 0 18px rgba(34,197,94,.40)}',
-      '[data-adg-sp-band]{position:fixed;z-index:7;background:transparent}',
+      '[data-adg-sp-band]{position:fixed;z-index:31;background:transparent}',
       '[data-adg-sp-band][data-readonly="0"]{cursor:pointer}',
       '[data-adg-sp-band][data-readonly="1"]{cursor:default}',
       '[data-adg-sp-band][data-on="0"][data-hover="1"]{background:rgba(34,197,94,.16)}',
-      '[data-adg-sp-hint]{position:fixed;z-index:8;pointer-events:none;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#b6e3c6;background:rgba(9,12,10,.92);border:1px solid rgba(34,197,94,.38);border-radius:6px;padding:4px 8px;white-space:nowrap;opacity:0;transition:opacity .12s linear}',
+      '[data-adg-sp-hint]{position:fixed;z-index:32;pointer-events:none;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#b6e3c6;background:rgba(9,12,10,.92);border:1px solid rgba(34,197,94,.38);border-radius:6px;padding:4px 8px;white-space:nowrap;opacity:0;transition:opacity .12s linear}',
       '[data-adg-sp-hint][data-show="1"]{opacity:1}',
       '[data-adg-sp-hint][data-on="0"]{border-color:rgba(148,163,184,.35);color:#c8d3dd}',
     ].join('\n');
@@ -89,6 +97,30 @@ window.__ModuleLoader__.load({
       return state.on ? '超能已开 · 点关' : '超能已关 · 点开';
     }
 
+    /** /config 答复 → 可匹配的 { ctrl, alt, shift, meta, code }；形状不对当「没有快捷键」（返回 null）。 */
+    function shortcutState(payload) {
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) return null;
+      const s = payload.shortcut;
+      if (!s || typeof s !== 'object' || typeof s.code !== 'string' || s.code === '') return null;
+      return { ctrl: s.ctrl === true, alt: s.alt === true, shift: s.shift === true, meta: s.meta === true, code: s.code };
+    }
+
+    /**
+     * 键盘事件是否命中快捷键：只比 event.code 与四个修饰键（**精确相等**，多按少按都不算），
+     * 与键盘布局 / 大小写无关（Shift 只改 event.key 的大小写、不改 event.code）。
+     */
+    function matchesChord(chord, event) {
+      if (!chord || !event) return false;
+      return (
+        chord.ctrl === !!event.ctrlKey &&
+        chord.alt === !!event.altKey &&
+        chord.shift === !!event.shiftKey &&
+        chord.meta === !!event.metaKey &&
+        typeof event.code === 'string' &&
+        event.code === chord.code
+      );
+    }
+
     // ─────────────────────────── 挂载 ───────────────────────────
 
     let styleDone = false;
@@ -115,6 +147,7 @@ window.__ModuleLoader__.load({
       let el = null;
       let session = null;
       let state = null;
+      let shortcut = null;
       let busy = false;
       let rect = null;
       let hover = null;
@@ -332,9 +365,21 @@ window.__ModuleLoader__.load({
           });
       }
 
-      async function onBandClick(event) {
-        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      function loadConfig() {
+        if (fetchImpl === null) return;
+        Promise.resolve(fetchImpl(CONFIG_ROUTE, { headers: { accept: 'application/json' } }))
+          .then((response) => (response && response.ok ? response.json() : null))
+          .then((payload) => {
+            if (disposed) return;
+            shortcut = shortcutState(payload);
+          })
+          .catch(() => {
+            // 拿不到快捷键就不拦键盘：宁可没有快捷键，也不要拦错键。
+          });
+      }
+
+      /** 切换**当前会话**的超能开关（光晕点击与快捷键共用这一条路径）。继承态只读、切换中不发。 */
+      async function toggle() {
         if (disposed || busy || state === null || session === null || state.inherited) return;
         if (fetchImpl === null) return;
         const target = session;
@@ -357,6 +402,20 @@ window.__ModuleLoader__.load({
         if (!disposed) render();
       }
 
+      function onBandClick(event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        toggle();
+      }
+
+      function onKeyDown(event) {
+        // event.repeat：按住不放时系统会持续发 keydown，若不加这道闸，POST 在途之外的自动重复会来回翻转。
+        if (disposed || (event && event.repeat === true) || !matchesChord(shortcut, event)) return;
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        toggle();
+      }
+
       function start() {
         if (typeof win.MutationObserver === 'function' && doc.body) {
           observer = new win.MutationObserver(scheduleRefresh);
@@ -364,7 +423,13 @@ window.__ModuleLoader__.load({
         }
         // 面板拖拽 / 窗口缩放 / 输入框长高都会挪矩形，单靠 MutationObserver 抓不到几何变化。
         if (typeof win.setInterval === 'function') ticker = win.setInterval(refresh, TICK_MS);
-        if (typeof win.addEventListener === 'function') win.addEventListener('resize', scheduleRefresh);
+        if (typeof win.addEventListener === 'function') {
+          win.addEventListener('resize', scheduleRefresh);
+          // 快捷键：全局键盘监听；设置页保存后重取一次，改绑定无需刷新页面。
+          win.addEventListener('keydown', onKeyDown);
+          win.addEventListener(SETTINGS_SAVED, loadConfig);
+        }
+        loadConfig();
         refresh();
       }
 
@@ -377,7 +442,11 @@ window.__ModuleLoader__.load({
           win.clearInterval(ticker);
           ticker = 0;
         }
-        if (typeof win.removeEventListener === 'function') win.removeEventListener('resize', scheduleRefresh);
+        if (typeof win.removeEventListener === 'function') {
+          win.removeEventListener('resize', scheduleRefresh);
+          win.removeEventListener('keydown', onKeyDown);
+          win.removeEventListener(SETTINGS_SAVED, loadConfig);
+        }
         const nodes = [ring, hint].concat(bands.map((band) => band.node));
         for (const node of nodes) {
           if (node && node.parentNode) node.parentNode.removeChild(node);
@@ -390,6 +459,7 @@ window.__ModuleLoader__.load({
         refresh: refresh,
         dispose: dispose,
         state: () => (state === null ? null : { on: state.on, inherited: state.inherited }),
+        shortcut: () => (shortcut === null ? null : { ...shortcut }),
         dom: () => ({ ring: ring, hint: hint, bands: bands }),
       };
     }
@@ -407,12 +477,16 @@ window.__ModuleLoader__.load({
     exports.inject = [];
     exports.name = NAME;
     exports.ROUTE = ROUTE;
+    exports.CONFIG_ROUTE = CONFIG_ROUTE;
+    exports.SETTINGS_SAVED = SETTINGS_SAVED;
     exports.BAND_PX = BAND_PX;
     exports.mount = mount;
     exports.CSS = CSS;
     exports.bandsOf = bandsOf;
     exports.stateOf = stateOf;
     exports.hintFor = hintFor;
+    exports.matchesChord = matchesChord;
+    exports.shortcutState = shortcutState;
     return module.exports;
   },
 });

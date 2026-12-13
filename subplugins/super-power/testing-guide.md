@@ -27,6 +27,10 @@ last_reviewed: 2026-12-13
 | S14 | `client.test.mjs`「mount：开着画绿光晕…」 | 真跑 mount：绿 → 点一下发 POST `{id,on:false}` → 变灰光晕；悬停出提示 |
 | S15 | `client.test.mjs`「mount：子代理会话…」 | 继承态 `data-readonly=1`，点击**不发**写请求 |
 | S16 | `client.test.mjs`「mount：拿不到答复就不画…」 | 失败不显示错误颜色；卸载后节点全部撤走 |
+| S17 | `hotkey.test.mjs`「parseShortcut / formatShortcut / normalizeShortcut / keyNameToCode / codeToKeyName」 | 规范串解析/格式化/归一幂等；修饰键顺序固定、至少一个；人读键名 ⇄ event.code 两张表互为逆 |
+| S18 | `hotkey.test.mjs`「matchesShortcut」+ `client.test.mjs`「matchesChord / shortcutState」 | 只比 event.code 与四个修饰键（精确相等，多按少按都不算）；答复形状不对当"没有快捷键" |
+| S19 | `hotkey.test.mjs`「readShortcut」+ `index.test.mjs`「shortcutPayload」+ `client.test.mjs`「按快捷键即切换」 | 读文件宽容（缺/坏回落默认）；config 载荷正确；按快捷键发一次 POST、不匹配不发；`adg:settings:saved` 触发重取 |
+| S20 | `client.test.mjs`「CSS：z-index 高于 composerSeat」 | 光晕/命中带 z-index > 9（否则被输入框/任务面板盖住），且 < 100（不盖弹层） |
 
 另有 `node tools/check-subplugin-deploy.mjs`（部署清单）与 `node tools/check-preset.mjs`（preset 静态）两道门，判据是退出码。
 
@@ -45,6 +49,8 @@ last_reviewed: 2026-12-13
 | M7 | 在同一个会话里点开 → 再派一个子代理 | 子代理有这两段（不需要重启、不需要重开父会话） |
 | M8 | 改 `$DSH_HOME/adg-super-power.md` 里的一行，不重启 | 下一轮请求那段正文就变了 |
 | M9 | 手机上 / IM 端看同一个会话 | 看不到光晕（预期），但状态生效（关着的会话提示词里没有那两段） |
+| M10 | 在**有「任务」面板**（输入框上方那排 ⚙/☰「任务 N 进行中」）的会话里看光晕 | 四周整圈绿光晕仍在（**左右两边也可见**），鼠标贴任一条边浮出「超能已开 · 点关」，点它变灰、可再点回 —— 不再因任务面板盖住上方而消失或点不动 |
+| M11 | 按 `Ctrl+Alt+Shift+S`；再去「Adg 设置 → 超能快捷键」点重新绑定换成别的组合保存、回会话来 | 旧组合/新组合分别按预期切换当前会话；换成新组合后旧的不再触发、新的立即生效（不用刷新页面）；点「恢复默认」回 `Ctrl+Alt+Shift+S` |
 
 ## 未观测
 
@@ -53,3 +59,7 @@ last_reviewed: 2026-12-13
 **未观测**：四条命中带贴在 `[data-composer-card]` **外面** 6px 时，上沿那条会不会压到消息区底部可点内容（卡片上沿紧贴消息区）。量法：M1 状态下在输入框正上方 6px 一带点选消息里的文字，确认不会误触关闭；若会误触，把上沿那条改到内侧或收窄（改 `bandsOf` 一处即可）。
 
 **未观测**：`install.ps1` 第 2b-13 的"种一次出厂正文"在**老机器**（`$DSH_HOME/adg-super-power.md` 已存在）上确实一个字都不覆盖。量法：手改该文件一行 → 重跑 `install.ps1` → 那行还在，且安装摘要写「已在（未覆盖）」。
+
+**未观测**：z-index 提到 20/21/22 后，光晕的 6px 命中带在**弹层/下拉菜单贴近输入框上方**时会不会抢走那 6px 边缘的点击（本机菜单 z-index 取 100/1100，理应在上）。量法：在输入框上方打开一个贴近边缘的下拉/「/ 指令」面板，点其最下沿 6px 一带，确认仍作用于面板而不是切超能。
+
+**未观测**：`adg:settings:saved` 事件在「Adg 设置」与对话分处两个 main 面板/标签时是否都能送到（同一 window 内 `dispatchEvent` 应能送达，但设置页在另一浏览器标签打开则收不到 —— 那种情况需重开页面）。量法：在设置页改绑定保存 → 切回同一页面的对话看是否立即生效；另开标签改绑定 → 回原标签按新键是否生效（预期否，需刷新）。
