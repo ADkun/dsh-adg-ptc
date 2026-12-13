@@ -337,18 +337,21 @@ if [ -n "$save_token_forced_off_of_on" ]; then
 fi
 
 # ── 1. 用户技能 ────────────────────────────────────────────────────────────────
-# 拷 skills/ 下的**所有**技能目录：技能是渐进式披露的载体，调度者按绝对路径让子代理先 read 它 ——
+# 拷 skills/ 下的**所有**目录（技能目录 + 资源目录）：技能是渐进式披露的载体，调度者按绝对路径让子代理先 read 它 ——
 # 少拷一份，那条「先 read 该文件再动手」的委派就读不到东西。
 skill_count=0
 for skill_dir in "$here"/skills/*/; do
-  [ -f "$skill_dir/SKILL.md" ] || continue
   skill_name=$(basename "$skill_dir")
   rm -rf "$root/skills/$skill_name"   # 先删后拷，清掉上一版本可能残留的附属文件
   mkdir -p "$root/skills/$skill_name"
   # 整目录拷贝（不只是 SKILL.md）：技能可带附属文件（scripts/ 检查器、review-prompt.md 等），
   # 只拷 SKILL.md 会让这些附属文件在安装后消失、技能里写的用法指向空。
   cp -R "$skill_dir." "$root/skills/$skill_name/"
-  skill_count=$((skill_count + 1))
+  # 含 SKILL.md 的才是技能、计入技能数；不含的（如 no-prose 依赖的资源目录 poteto-mode/playbooks/eval.md）也整目录照拷，
+  # 只是不计入技能数 —— 不拷的话，装到 ~/.dsh/skills 后 no-prose 的 ../poteto-mode/playbooks/eval.md 会指向空、盲测跑不起来。
+  if [ -f "$skill_dir/SKILL.md" ]; then
+    skill_count=$((skill_count + 1))
+  fi
 done
 # 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
 #   elegant-framework     —— 不再随包分发（框架注入改由设置页从可用技能里选）；

@@ -234,19 +234,18 @@ if ($CompactionWeave -eq 'off' -and $weaveForcedOffOfOn.Count -gt 0) {
 }
 
 # ── 1. 用户技能 ────────────────────────────────────────────────────────────────
-# 拷 skills/ 下的**所有**技能目录：技能是渐进式披露的载体，调度者按绝对路径让子代理先 read 它 ——
+# 拷 skills/ 下的**所有**目录（技能目录 + 资源目录）：技能是渐进式披露的载体，调度者按绝对路径让子代理先 read 它 ——
 # 少拷一份，那条「先 read 该文件再动手」的委派就读不到东西。
 $skillsSrc = Join-Path $here 'skills'
 $skillCopied = 0
 foreach ($skillDir in Get-ChildItem -LiteralPath $skillsSrc -Directory -ErrorAction SilentlyContinue) {
-  $src = Join-Path $skillDir.FullName 'SKILL.md'
-  if (-not (Test-Path -LiteralPath $src)) { continue }
   $dest = Join-Path $skillsRoot $skillDir.Name
   if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }   # 先删后拷，清掉上一版本残留
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   # 整目录拷贝（不只是 SKILL.md）：技能可带附属文件（scripts/ 检查器、review-prompt.md 等）
   Copy-Item -Path (Join-Path $skillDir.FullName '*') -Destination $dest -Recurse -Force
-  $skillCopied++
+  # 含 SKILL.md 的才算技能、计入技能数；不含的（如 no-prose 依赖的资源目录 poteto-mode/playbooks/eval.md）也整目录照拷，只是不计入技能数
+  if (Test-Path -LiteralPath (Join-Path $skillDir.FullName 'SKILL.md')) { $skillCopied++ }
 }
 # 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
 #   elegant-framework     —— 不再随包分发（框架注入改由设置页从可用技能里选）；
