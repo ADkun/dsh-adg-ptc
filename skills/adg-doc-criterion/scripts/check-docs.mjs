@@ -15,7 +15,7 @@
  *   11 过程件隔离（changelog/handoff/pending/工作稿只在 git 化的临时目录里）
  *   12 引用形式：无本机绝对路径 / 跨仓库无 ../ / 行号引用 / 跨仓 URL 缺 ref 或裸 main/HEAD / 链接指向被 .gitignore 排除的内容
  *   15 roadmap 机械合规：四节齐、每条有验收判据、状态词表、行数
- *   16 未归类 .md 提示：非 AGENTS/design/testing-guide/roadmap 又非过程件的 .md → WARN(UNCLASSIFIED)；.artifact.md 单一制件行数预算降 WARN
+ *   16 未归类 .md 提示：非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards 又非过程件的 .md → WARN(UNCLASSIFIED)；.artifact.md 单一制件行数预算降 WARN
  *   基线豁免仅收「引用形式」类（行号/绝对路径/跨仓/死链）；BUDGET/FRONTMATTER/STATUS/ROADMAP/ROOT/PROCESS 恒不入基线
  *
  * 不覆盖（留 [评] / [人]）：语义判断（是否施工流程、理由是否充分、冷启动三问、
@@ -54,6 +54,8 @@ const PROCESS_NAMES = new Set(['changelog.md', 'handoff.md', 'pending.md']);
 const ROADMAP_STATUS = new Set(['approved', 'in-progress', 'needs-decision']);
 const DOCREF_SKIP_PREFIX = ['node_modules/', 'bundle/', 'dist/', 'build/', '.next/', 'coverage/', 'docs-work/', '.git/'];
 const BARE_BRANCH = new Set(['main', 'master', 'HEAD', 'head']);
+const ADR_RE = /(^|\/)docs\/adr\/\d{4,}-[^/]+\.md$/;
+const isVersioned = (rel) => { const n = rel.split('/').pop(); return isFrontmatterDoc(n) || n === 'AGENTS.md' || n === 'glossary.md' || n === 'glossary-map.md' || n === 'coding-standards.md' || ADR_RE.test(rel); };
 
 function budgetFor(rel) {
   const parts = rel.split('/');
@@ -62,6 +64,10 @@ function budgetFor(rel) {
   if (/^design(-.+)?\.md$/.test(name)) return 250;
   if (/^testing-guide(-.+)?\.md$/.test(name)) return 300;
   if (name === 'roadmap.md') return 60;
+  if (name === 'glossary.md') return 200;
+  if (name === 'glossary-map.md') return 60;
+  if (name === 'coding-standards.md') return 200;
+  if (ADR_RE.test(rel)) return 80;
   return null;
 }
 function walk(dir, out) {
@@ -127,8 +133,8 @@ for (const f of files) {
     if (isArtifact(name)) add('WARN', 'BUDGET', rel, null, '单一制件豁免行数预算（' + nLines + ' 行 > ' + budget + '，请评审确认确为不可再分制件：' + name + '）');
     else add('ERROR', 'BUDGET', rel, null, '行数 ' + nLines + ' 超预算 ' + budget + '（' + name + '）');
   }
-  if (!isFrontmatterDoc(name) && name !== 'AGENTS.md' && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
-    add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap）：若属版本区文档，请改用 design-<主题>.md / testing-guide-<主题>.md，或移入临时区');
+  if (!isVersioned(rel) && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
+    add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards）：若属版本区文档，请改用对应规范名，或移入临时区');
   }
 
   if (isFrontmatterDoc(name)) {

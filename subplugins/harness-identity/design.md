@@ -87,7 +87,7 @@ return presetId === 'adg-ptc';
 ### 3.5 段级豁免与 complete 保护（设置键 `harnessIdentitySectionExempt`）
 
 - **段级豁免**：`user-settings.mjs` 的 `readSectionExempt()` 每次 `agent/created` 现读设置文件的 `harnessIdentitySectionExempt`（与白名单同一份文件、同一种宽容读法）。值是「不过滤（豁免）」的段名数组；缺键 / 读不出 / 非数组 => `[]` ＝全部过滤（保持现状）。`shadowSections(exempt)` 跳过名单里的段 ⇒ 那些段保留（fail-open，不遮蔽）。插件升级后新增的段若不在名单里，默认仍被过滤。
-- **complete 保护（安全红线）**：`complete:true` 的段一旦被同名空段遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts:208-216`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts:688` 不再走「只呈现该 complete 段」的分支（`:693` 的 `sections: [completeSection]`），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。
+- **complete 保护（安全红线）**：`complete:true` 的段一旦被同名空段遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts` 不再走「只呈现该 complete 段」的分支（`sections: [completeSection]` 那一支），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。
 - 生效方式不变：豁免名单在 `agent/created` 判定一次，**只对新建会话生效**，已在跑的旧会话不补挂。
 
 ## 4. 不变量

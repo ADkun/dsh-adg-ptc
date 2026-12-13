@@ -114,7 +114,7 @@ node tools/gen-preset-bundle.mjs
 - **查**：`dk_map`（给任务描述取最相关的几张卡，也可给 `paths` / `dir`）→ `dk_get`（按路径取整卡，顺带校验卡片是否 stale 并给邻居）；还没建卡的文件用 `dk_sweep` 列。**卡是导航不是事实**：要改的文件必须自己读源码。
 - **写**：`dk_put` 一批传完 —— 每项给 `path` 与 F（一句话职责）、R（必须一起考虑的 `code:<路径>`）、A（对外契约）、S（不写就会改错的坑），没有内容就省；不值得建卡的文件（生成物、第三方）传 `skip: true`。源码哈希由工具现算，**不许手填哈希 / 行号 / 字段值**。
 - **判据**：`dk_check` 报「一致」= 受管文件数等于卡数（覆盖率 100%）、无 stale、无 missing、无坏行 / 坏关系 / 重复卡。改完不写回卡，下一轮读到的就是过期卡。
-- **分工（防漂移铁律）**：同一事实只有一个家 —— `design.md` / `testing-guide.md` 放当前真相、不变量、状态机、接口、验收判据与红线理由；dk 卡片只回答"在哪 / 改哪份 / 与谁强相关"，不复写实现细节。
+- **分工（防漂移铁律）**：同一事实只有一个家 —— `design.md` / `testing-guide.md` / `glossary.md` / `docs/adr/` / `coding-standards.md` 放当前真相、不变量、状态机、接口、验收判据与红线理由（术语→glossary、决策→adr、编码规范→coding-standards）；dk 卡片只回答"在哪 / 改哪份 / 与谁强相关"，不复写实现细节。
 - **改代码的走法**：动手前先 `dk_map` / `dk_get`，读完源码再改；改完对每个动过的文件 `dk_put`；新增文件顺手建卡。
 - **改完文档的验证**：`node skills/adg-doc-criterion/scripts/check-docs.mjs .` exit 0，且行数在 `adg-doc-criterion` 给的预算内。
 

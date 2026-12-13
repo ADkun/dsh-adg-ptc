@@ -1,3 +1,10 @@
+---
+title: adg-context-tools 设计
+owner: Adg preset 维护者
+status: current
+last_reviewed: 2026-12-13
+---
+
 # adg-context-tools 设计
 
 ## 1. 为什么需要它

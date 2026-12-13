@@ -21,12 +21,12 @@
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
     - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
-    - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `testing-guide.md` 与 `_index.md` 的写作规范、质量红线清单与反模式；
+    - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `roadmap.md` / `testing-guide.md` / `glossary.md` / `docs/adr/` / `coding-standards.md` 的写作规范、质量红线清单与反模式；
     - `thinking-framework` —— 给**调度智能体**用：思考框架正文不靠人 read —— 由 `adg-skill-inject` 插件（见上）直接注入调度者系统提示词；技能文件本身是正文的事实源（改完重启即换）；它可加入设置页的「**注入技能列表**」（出厂默认列表只含它自己；可加多份、排序、清空）；
     - `agsi-elegance` —— 给**做交付的调度者与子代理**看：用户自己的一份准则（`D:/dsh/agsi.md` 的入库版）—— 优雅与审美（结果优雅六条 / 过程优雅三条 / 交付前自问）、执行框架（目标 · 为谁服务 · 范围 · 验证标准 + 三级闭环验证）、程序化与脱敏；与 `thinking-framework` 分工：后者管「怎么想」，它管「做成什么样」；
   - **Matt Pocock 原文**（[mattpocock/skills](https://github.com/mattpocock/skills)，MIT，按上游 SKILL.md 原样收录，附属文件一并带上）：
     - `grill-me` —— 用户入口：把方案 / 决策画成**设计树**，按「轮」追问整个前沿、每问附推荐答案，直到每个分支都定下来（正文即上游 `grilling` 全文，自含；本仓库不再单列 `grilling`）；
-    - `grill-with-docs` —— 拷问 + 就地建领域词汇表（`GLOSSARY.md`）与 ADR，边聊边沉淀文档（委派 `grill-me` 与 `domain-modeling`）；
+    - `grill-with-docs` —— 拷问 + 就地建领域词汇表（`glossary.md`）与 ADR，边聊边沉淀文档（委派 `grill-me` 与 `domain-modeling`）；
     - `tdd` —— 红-绿-重构的测试驱动，一次一个垂直切片（附 `tests.md` / `mocking.md`）；
     - `diagnosing-bugs` —— 疑难 bug / 性能回退的纪律化诊断闭环：先建会变红的反馈回路，再最小化→假设→插桩→修→回归（附 `scripts/hitl-loop.template.sh`）；
     - `code-review` —— 双轴审 diff：规范（本仓库标准 + 坏味道）与 Spec（是否忠实实现原需求），两个子代理并行；
@@ -37,7 +37,7 @@
     - `teach` —— 多会话教学，把当前目录当有状态教学工作区（随附 `MISSION-FORMAT.md` / `RESOURCES-FORMAT.md` / `LEARNING-RECORD-FORMAT.md`）；
     - `wait-what` —— 上一句没听懂就发它：让 agent 带上缺失上下文、用大白话（ASD-STE100）重讲；
   - **随附依赖**（上面几份「薄壳」原文按名字把活委派给它们，缺了就跑不动，故一并收录）：
-    - `domain-modeling` —— 主动打磨领域模型：挑战术语、边缘场景压测，就地更新 `GLOSSARY.md` 与 ADR（附 `ADR-FORMAT.md` / `GLOSSARY-FORMAT.md`）；
+    - `domain-modeling` —— 主动打磨领域模型：挑战术语、边缘场景压测，就地更新 `glossary.md` 与 ADR（附 `ADR-FORMAT.md` / `GLOSSARY-FORMAT.md`）；
     - `codebase-design` —— 深模块设计共用语汇：小接口藏大行为、放在干净接缝、可经接口测试（附 `DEEPENING.md` / `DESIGN-IT-TWICE.md`）；
     - `writing-for-agents` —— 写给 agent 看的文档的写法：skill、`AGENTS.md` / `CLAUDE.md`（`retro` 会调用；附 `SKILL-MECHANICS.md`）。
   - **Cursor pstack 原文**（[cursor/plugins](https://github.com/cursor/plugins) 的 `pstack` 集合，MIT（© Lauren Tan），按上游 SKILL.md 原样收录，附属文件一并带上）：
@@ -58,6 +58,8 @@
 > 注：**Cursor pstack** 那十份按上游惯例带 `disable-model-invocation: true`（正文写「Use for `/reframe`」这类入口）—— DSH 照这行把**模型调用**关掉：它们不进模型侧技能目录，`skill` 工具按名调会抛 `skill "x" is not available for model invocation`；但**人侧照旧可用**：你在消息里打 `/reframe`（`/` + 技能名、两侧留空白）就把该技能正文注入成一条用户消息。要让模型（含子代理）也用上，走本仓既有口径 —— 把技能文件的**绝对路径**写进委派 prompt，让它先 `read`。这个字段本仓早就有六份 Matt Pocock 原文带着（`teach` / `handoff` / `retro` / `wait-what` / `grill-with-docs` / `improve-codebase-architecture`），口径一致。
 >
 > 注：**Cursor pstack** 里两处 Cursor 专有落点换掉再用 —— `create-verification-skill` 的产物写死 `.cursor/skills/verify-<app>/`、`no-prose` 的审计范围也按 Cursor 目录写（`.cursor/rules/**`、`.cursor/skills/**`），在别的仓库里换成该仓库自己的技能落点。按名字点名的上游技能仅剩一处**没随附**（`create-verification-skill` 的 `/maintain-verification-skill`），读到那处按上游说明自行安装；`no-prose` 原先缺的两处依赖 —— `principle-encode-lessons-in-structure` 技能与 `poteto-mode` 的 `playbooks/eval.md` —— 已随附（见上）。该 playbook 里另点名的 `arena` 技能未随附，本 harness 用 `delegate` 自行扇出并按它的盲化规则评分即可。另：`principle-type-system-discipline` 原末句指向 `typescript-best-practices`，该技能未随附，收录时已删去该句。
+>
+> 注：为与 `adg-doc-criterion` 的文档类型总表对齐（统一小写文档名），Matt / pstack 原文里的 `GLOSSARY.md`→`glossary.md`、`GLOSSARY-MAP.md`→`glossary-map.md`、`CODING_STANDARDS.md`→`coding-standards.md`、`MISSION.md`/`RESOURCES.md`/`NOTES.md`→小写，均只改文档名、不改方法与内容；`AGENTS.md` / `README.md` / `CONTRIBUTING.md` / `CLAUDE.md` 等生态标准名保持大写。
 
 要看**怎么改这个仓库**（命令、红线、模块地图、质量门）请看根 `AGENTS.md`；本文是给人看的：怎么装、怎么用、怎么排错。
 
