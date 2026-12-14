@@ -4,7 +4,7 @@
 // （`ask_user`：把子代理的问题以派它的那个调度者的名义问出去，见文件末尾一节）。
 //
 // 这里只 import 一份同目录的纯数据表（`./context-tools.mjs`：上下文工具目录），不碰 cordis、
-// 不碰文件系统、不碰真会话对象 —— 全是可离线单测的纯函数（唯一例外 `readRestrictableNames`，
+// 不碰文件系统、不碰真会话对象 —— 全是可离线单测的纯函数（唯一例外 `tryReadRestrictableNames`，
 // 它只读调用方 ctx 上的工具视图，喂假对象同样成立）。
 // 见 test/delegate.test.mjs 与 design.md 的 I1..I10、I19。
 // 插件的服务解析与注册在 ../index.mjs。
@@ -97,37 +97,32 @@ export function assertCallerAgent(exec, toolName = TOOL_NAME) {
 }
 
 /**
- * 本次**可用的全局工具名** = 调用方工具视图里的 `restrictableNames`。
+ * 尽力读出**本次可用的全局工具名**，读不出就返回 `null`（不阻断委派）。
  *
- * 这就是平台的 `tools.restrict()` 拿来做未知名校验的那张对照表 —— 本工具只是替它挡在前面，
- * 让调用方当场拿到「哪个名字不成立」的反馈，而不是等子代理建立时才炸。
+ * DSH ≤ 0.2.2：`tools.view(agent).restrictableNames` 给出这张对照表——平台
+ * `tools.restrict()` 拿它做未知名校验。
  *
- * 读不出就**抛错**，不猜也不跳过（fail-closed）：内置 deny 是安全边界，而名单里可能含
- * 本 profile 未注册的名字（例如没装 `@deepseek-ai/dsh-tool-workflow` 就没有 `workflow`，
- * 没装 `adg-notify` 就没有 `notify_user`）；没有对照表就既
- * 保证不了边界、又可能下发一个平台会抛 `names unknown global tool` 的名字。
+ * DSH 0.3.0 起：tool-registry-roots 移除了 `view()`，官方指南明说「`ctx.tools` 上没有任何
+ * API 能列出 PTC 根注册表的绑定」。此时返回 `null` 表示**无法校验**：内置 deny 照常全量下发
+ * （0.3.0 的 `tools.restrict({deny})` 接受任意名字），allow 交给平台自己的 `restrict()` 校验
+ * 并抛出带可用名清单的明确错误。
  *
  * @param {object} parent 调用方 Agent（`exec.agent`）
- * @returns {Set<string>} 本次可用的全局工具名
+ * @returns {Set<string> | null} 本次可用的全局工具名；无法读出时 `null`
  */
-export function readRestrictableNames(parent) {
+export function tryReadRestrictableNames(parent) {
   const tools = parent?.ctx?.tools;
   const view = tools?.view;
-  if (typeof view !== 'function') {
-    throw new Error(
-      `${TOOL_NAME}: 读不出本次可用的全局工具名（exec.agent.ctx.tools.view 不是函数，API 形状变了）` +
-        ' —— 拒绝在无法校验工具名、也无法安全下发内置 deny 名单的前提下委派',
-    );
+  if (typeof view === 'function') {
+    try {
+      const read = view.call(tools, parent);
+      const names = read?.restrictableNames;
+      if (names instanceof Set && names.size > 0) return names;
+    } catch {
+      // 形状不符：退到下面的降级路径，不阻断委派。
+    }
   }
-  const read = view.call(tools, parent);
-  const names = read?.restrictableNames;
-  if (!(names instanceof Set) || names.size === 0) {
-    throw new Error(
-      `${TOOL_NAME}: 读不出本次可用的全局工具名` +
-        `（tools.view(agent).restrictableNames 不是非空 Set，读到 ${describeValue(names)}）—— 拒绝委派`,
-    );
-  }
-  return names;
+  return null;
 }
 
 /**
@@ -159,20 +154,22 @@ export function readRestrictableNames(parent) {
  * - `run_code` → **抛错**（唯一会让整次调用失败的名单项，理由见 design.md 的 I5）。
  *
  * @param {unknown} requested `args.tools` 原值
- * @param {Set<string>} knownNames 本次可用的全局工具名
+ * @param {Set<string> | null} knownNames 本次可用的全局工具名；null 表示无法校验
  * @returns {{provided: boolean, denyNames: string[], tools: string[], ignored: {name: string, reason: 'unknown'|'denied'}[], autoAdded: string[], namedTools: string[], namedCount: number, filter: {allow?: string[], deny: string[]}|undefined}}
  */
 export function planToolFilter(requested, knownNames) {
-  if (!(knownNames instanceof Set)) {
-    throw new Error(`${TOOL_NAME}: 内部错误 —— 可用工具名清单必须是 Set（got ${describeValue(knownNames)}）`);
+  if (knownNames !== null && !(knownNames instanceof Set)) {
+    throw new Error(`${TOOL_NAME}: 内部错误 —— 可用工具名清单必须是 Set 或 null（got ${describeValue(knownNames)}）`);
   }
   if (requested !== undefined && !Array.isArray(requested)) {
     throw new Error(`${TOOL_NAME}: tools 必须是字符串数组（got ${describeValue(requested)}）`);
   }
 
-  // 内置名单必须与本次可用名**求交**：未注册的名字写进 deny 会让平台当场抛
-  // `tools.restrict() names unknown global tool …`，整次委派失败。
-  const denyNames = BUILTIN_DENY.filter((toolName) => knownNames.has(toolName));
+  // 0.2.2 的 restrict() 对未知 deny 名会抛错，内置名单须与可用名求交；0.3.0 的
+  // restrict({deny}) 接受尚无来源提供的名字，knownNames 为 null 时全量下发。
+  const denyNames = knownNames === null
+    ? [...BUILTIN_DENY]
+    : BUILTIN_DENY.filter((toolName) => knownNames.has(toolName));
 
   if (requested === undefined) {
     return {
@@ -209,7 +206,7 @@ export function planToolFilter(requested, knownNames) {
       ignored.push({ name: raw, reason: 'denied' });
       continue;
     }
-    if (!knownNames.has(raw)) {
+    if (knownNames !== null && !knownNames.has(raw)) {
       ignored.push({ name: raw, reason: 'unknown' });
       continue;
     }
@@ -236,7 +233,7 @@ export function planToolFilter(requested, knownNames) {
   // `send_message` 是平台续接通道、不是任务能力（见 `CONTINUATION_TOOL`）：只要它在本次可用名里就
   // **无条件**并入最终 allow 清单，不随调用方有没有点名它而变；点名过就不再重复追加。
   // 省略 `tools` 的纯 deny 分支不剥它（它本来就在继承目录里），所以只在这里动。
-  if (knownNames.has(CONTINUATION_TOOL) && !seen.has(CONTINUATION_TOOL)) {
+  if ((knownNames === null || knownNames.has(CONTINUATION_TOOL)) && !seen.has(CONTINUATION_TOOL)) {
     seen.add(CONTINUATION_TOOL);
     tools.push(CONTINUATION_TOOL);
   }
@@ -549,7 +546,7 @@ export function createChildFaces() {
  */
 export async function delegate(args, exec, deps = {}) {
   const parent = assertCallerAgent(exec);
-  const knownNames = readRestrictableNames(parent);
+  const knownNames = tryReadRestrictableNames(parent);
   const plan = planToolFilter(args.tools, knownNames);
   const signal = exec?.signal;
 

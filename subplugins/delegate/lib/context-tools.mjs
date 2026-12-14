@@ -53,11 +53,12 @@ export const CONTEXT_TOOL_GROUPS = Object.freeze([
  * 对照表（`knownNames`）就是平台 `tools.restrict()` 用来做未知名校验的那份真名单 —— 写进 allow
  * 而未注册的名字会让整次委派抛 `names unknown global tool`，所以这里只做交集，不猜。
  *
- * @param {Set<string>} knownNames 本次可用的全局工具名
- * @returns {string[]} 按目录顺序排列、去重后的名字（一个都没装时是空数组）
+ * @param {Set<string> | null} knownNames 本次可用的全局工具名；null 表示无法校验
+ * @returns {string[]} 按目录顺序排列、去重后的名字（一个都没装、或无法校验时是空数组）
  */
 export function contextToolNames(knownNames) {
   const names = [];
+  if (knownNames === null) return names;
   for (const group of CONTEXT_TOOL_GROUPS) {
     for (const tool of group.tools) {
       if (knownNames.has(tool) && !names.includes(tool)) names.push(tool);

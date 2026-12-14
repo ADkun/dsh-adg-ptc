@@ -10,7 +10,8 @@ export const health = {
   needs: [
     { kind: 'service', name: 'systemPrompt', pkg: 'dsh-system-prompt' },
     { kind: 'service', name: 'tools', pkg: 'dsh-tools' },
-    { kind: 'api', name: 'selectExecutor', pkg: 'dsh-tools' },
+    // 0.3.0 的 tool-registry-roots 移除了 selectExecutor/definitions；PTC 改由 getAll 判（只列 run_code）。
+    { kind: 'api', name: 'getAll', pkg: 'dsh-tools' },
     { kind: 'event', name: 'agent/created', pkg: 'dsh-agent' },
   ],
 };

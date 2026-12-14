@@ -106,7 +106,20 @@ export function isPtcAgent(ctx, agent) {
     if (agent === null || agent === undefined) return false;
     const tools = ctx.get('tools');
     if (tools === null || typeof tools !== 'object') return false;
-    if (typeof tools.selectExecutor !== 'function') return false;
+    if (typeof tools.selectExecutor !== 'function') {
+      // DSH 0.3.0：selectExecutor/definitions 已移除（tool-registry-roots）。PTC 根注册表下
+      // ctx.tools.getAll(agent) 只列 run_code 这一个程序入口，据此判定 PTC。
+      if (typeof tools.getAll === 'function') {
+        try {
+          const defs = tools.getAll(agent);
+          if (Array.isArray(defs)
+            && defs.some((d) => d !== null && typeof d === 'object' && d.name === RUN_CODE_NAME)) return true;
+        } catch {
+          // 落到下面的 return false。
+        }
+      }
+      return false;
+    }
     // 取这个 scope 的执行器：PTC 与 native 各注册一个，selectExecutor 沿 scope 链解析。
     const executor = tools.selectExecutor(agent);
     if (executor === null || typeof executor !== 'object') return false;
@@ -224,10 +237,20 @@ export function guideTextFor({ ctx, scope, ptc = false } = {}) {
     if (typeof ctx.get !== 'function') return body;
     const tools = ctx.get('tools');
     if (tools === null || typeof tools !== 'object') return body;
-    if (typeof tools.view !== 'function') return body;
-    const view = tools.view(scope);
-    if (view === null || typeof view !== 'object') return body;
-    const lists = classifyVisibleTools(view.visible);
+    // 取「scope 当前可见的工具」：0.2.2 走 view().visible；0.3.0 起 view 移除，改用
+    // ToolsService.visible(scope)（同形状 Map，含 PTC 下可绑定的工具），再兜底 getAll()。
+    let visible;
+    if (typeof tools.view === 'function') {
+      const view = tools.view(scope);
+      if (view !== null && typeof view === 'object') visible = view.visible;
+    } else if (typeof tools.visible === 'function') {
+      visible = tools.visible(scope);
+    } else if (typeof tools.getAll === 'function') {
+      const defs = tools.getAll(scope);
+      if (Array.isArray(defs)) visible = defs.map((d) => [d && d.name, d]);
+    }
+    if (visible === undefined) return body;
+    const lists = classifyVisibleTools(visible);
     const rendered = renderToolLists(lists);
     if (rendered === '') return body;
     // 常量都带结尾换行（照抄原文本块），拼接前先去掉，免得中间空出三行。

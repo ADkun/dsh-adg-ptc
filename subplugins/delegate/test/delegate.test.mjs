@@ -37,7 +37,7 @@ import {
   newChildId,
   planToolFilter,
   questionRequest,
-  readRestrictableNames,
+  tryReadRestrictableNames,
   resolveAskOwner,
   shadowSendMessage,
   toolsNote,
@@ -488,20 +488,16 @@ test('D10 background:false ⇒ 当场报错（本机 dsh 没有 start，spawn �
   assert.equal(fx.ledger.restrict.length, 0);
 });
 
-test('D11 读不出可用工具名（view 形状不符）⇒ fail-closed 抛错，且不调用任何服务', async () => {
-  const subagents = fakeSubagents();
-  const agents = { get: () => undefined };
+test('D11 读不出可用工具名（0.3.0 无 view）⇒ 降级为 null，不阻断派发', async () => {
   const noView = { id: 'a', ctx: {} };
   const notSet = { id: 'a', ctx: { tools: { view: () => ({}) } } };
   const emptySet = { id: 'a', ctx: { tools: { view: () => ({ restrictableNames: new Set() }) } } };
 
-  await assert.rejects(() => delegate(BASE_ARGS, { agent: noView }, depsFor(subagents, undefined, agents)), /tools\.view 不是函数/);
-  await assert.rejects(() => delegate(BASE_ARGS, { agent: notSet }, depsFor(subagents, undefined, agents)), /不是非空 Set/);
-  await assert.rejects(() => delegate(BASE_ARGS, { agent: emptySet }, depsFor(subagents, undefined, agents)), /不是非空 Set/);
-  assert.equal(subagents.calls.startActivation.length, 0);
+  // 0.3.0：view 缺失或形状不符时不再 fail-closed，返回 null 让 deny 全量下发、allow 交平台校验。
+  for (const parent of [noView, notSet, emptySet]) assert.equal(tryReadRestrictableNames(parent), null);
 
-  // 形状对了就是一张 Set
-  const known = readRestrictableNames(fakeParent());
+  // 形状对了就是一张 Set（0.2.2 路径）
+  const known = tryReadRestrictableNames(fakeParent());
   assert.ok(known instanceof Set);
   assert.ok(known.has('delegate'));
 });
