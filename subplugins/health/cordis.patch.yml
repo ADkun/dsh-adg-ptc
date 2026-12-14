@@ -1,0 +1,12 @@
+# adg-health 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 一行 insert 落在**顶层**（＝ global 层）：它不注册任何工具，只做两件事 ——
+#   1. 监听 agent/created，给调度者（不含子代理）注册一段 systemPrompt section；
+#   2. 自查一遍装好的 DSH 与各子插件：装配状态、每个子插件声明的外部名字还在不在、
+#      插件在宿主里是 active 还是 pending / failed。
+# 有坏项时那段 section 才有正文（一句话 + 日志路径），平时一个字都不占。
+#
+# 行 id 必须等于 index.mjs 的 export const name；name 是包名（无版本）。
+- insert:
+    - id: adg-health
+      name: adg-health

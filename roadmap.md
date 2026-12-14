@@ -2,7 +2,7 @@
 title: dsh-adg-ptc 治理域 roadmap
 owner: adg-ptc 维护者
 status: current
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-15
 ---
 
 # roadmap（未来意图的唯一受控出口）
@@ -11,19 +11,15 @@ last_reviewed: 2026-12-14
 
 ## 在办
 
-（暂无。上一项子插件 `adg-effort-scrub` 已于 2026-12-14 真机验收通过 —— 按本文件的口径，结论已并入 `subplugins/effort-scrub/design.md` 与 `testing-guide.md`，目标行删除。）
+（暂无。上一项「子插件健康自检」已于 2026-12-15 落地 —— 按本文件的口径，结论已并入 `subplugins/health/design.md` 与 `testing-guide.md`，目标行、待决策行一并删除。）
 
 ## 已定待做
 
-| 目标 | 验收判据 | 状态 | 关联 |
-|---|---|---|---|
-| 子插件健康自检：每个子插件能自己回答「我依赖的外部契约还在不在」，并由一条总入口一次跑完 —— 本仓已有十三个子插件，DSH 每次升级都可能让某一个静默失效（插件不激活只打一行 warning） | ① 每个 `subplugins/<dir>` 提供零依赖 `health.mjs`，只检查自己依赖的外部契约（client 锚点选择器 / 槽位名 / 服务名 / section 名 / 包名能否解析），不复跑业务逻辑；② `node tools/check-plugins-health.mjs` 输出一张表（模块 / 检查项 / 通过·失效 / 证据），全通过 exit 0、任一失效 exit 1；③ 人为改坏一个契约（例如替换 `data-slot="conversation.input.model"`）时，只点名受影响模块且退出码非 0，其余模块不得误报；④ 覆盖「装了没加载」：profile 的 `node_modules/<包名>` 存在而 `dsh.profile.bundles` 里缺该包时判失效 | approved | `AGENTS.md` 的 Quality Gates |
+（暂无。）
 
 ## 待决策
 
-| 目标 | 验收判据 | 状态 | 关联 |
-|---|---|---|---|
-| 健康自检的暴露面：CLI 一张表 / 「Adg 设置」页一屏 / DSH 启动时横幅 —— 三选一（或组合） | 先定「谁在什么时候看这张表」（升级后主动查 vs 出问题才查），再给该形态的验收判据 | needs-decision | `subplugins/settings/design.md` |
+（暂无。原先挂着的那条「健康自检的暴露面」已随实现定案：终端一张表 + 会话里一句 + 一个证据日志文件，见 `subplugins/health/design.md` 的「三张脸」。）
 
 ## 明确不做
 

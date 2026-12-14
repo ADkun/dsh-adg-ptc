@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-adg-ptc
 
-Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十三个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）；后十一个不注册工具）、三十份用户技能（`skills/`：本仓库自建 5 份 + Matt Pocock 原文技能 14 份 + Cursor pstack 原文技能 11 份（另随附 `no-prose` 依赖的 `poteto-mode` 的 `eval` playbook 一份）；其中 `thinking-framework` 的正文由 `adg-skill-inject` 注入调度者；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
+Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十四个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）、`subplugins/health/`（DSH 升级后的子插件体检：有坏项才在会话里点一句「有 N 项功能可能失效」，证据写进 `$DSH_HOME/adg-health.log`）；后十二个不注册工具）、三十份用户技能（`skills/`：本仓库自建 5 份 + Matt Pocock 原文技能 14 份 + Cursor pstack 原文技能 11 份（另随附 `no-prose` 依赖的 `poteto-mode` 的 `eval` playbook 一份）；其中 `thinking-framework` 的正文由 `adg-skill-inject` 注入调度者；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
 
 本文件是**给改这个仓库的人/agent 看的常驻约束**：只写命令、红线、生效方式、外部依赖 ref 规则、质量门与能力边界；模块在哪、改一块读哪份文件这类导航交给 `dk` 代码索引（见文末「认知与导航」）。**给人看的项目总览与安装/使用说明在 `README.md`**（改任何东西之前先读它对应的小节）。
 
@@ -15,6 +15,9 @@ node tools/check-preset.mjs
 # 部署清单一致性（改过任何 install.* 的清单、或给某个模块加删文件之后必跑）：exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本。
 # 清单漏一个被 import 的文件 = 那个子插件装进 profile 后启动即 ERR_MODULE_NOT_FOUND、整条插件不激活（只打一行 warning）。
 node tools/check-subplugin-deploy.mjs
+# 子插件体检（终端那半边）：把每个子插件 health.mjs 登记的外部名字拿装好的 DSH 与各 profile 对一遍。
+# 全过 exit 0 / 有坏项 exit 1（坏项写进 $DSH_HOME/adg-health.log）/ 找不到装好的 DSH 或用法错 exit 2。
+node tools/check-plugins-health.mjs
 # 生成 preset bundle（产物不入库，落在被 .gitignore 排除的 bundle/adg-<味道>/；install.* 每次按探测结果重跑）
 # 不带旗标 = plain；不传位置参数时才落到缺省目录 bundle/adg-ptc/（install.* 每次都显式传位置参数）
 node tools/gen-preset-bundle.mjs
@@ -59,6 +62,7 @@ node tools/gen-preset-bundle.mjs
 | `subplugins/scroll-memory/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-12 / 4c-24 / 4c-25；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 不管本模块） | `cd subplugins/scroll-memory && node --test test`；再在重启后的新会话里读一段长会话往中间滚、切走再回来（或重启后重开该会话），看视图是否回到上次阅读位置而不是落到底部，且用户一动就立即接管（判据见 `subplugins/scroll-memory/testing-guide.md` 的「未观测项」） |
 | `subplugins/super-power/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-13 / 4c-26 / 4c-27；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 不管本模块）。**只改开关或 `$DSH_HOME/adg-super-power.md` 的正文不用重启** —— 两个 section 的 text 都是每次组装现求值 | `cd subplugins/super-power && node --test test`；再在重启后的新会话里看输入框四周那圈绿光晕、点它变成同形的灰色光晕、再点回来，重启后仍是关的，开/关各派一个子代理核对提示词（判据见 `subplugins/super-power/testing-guide.md` 的「真机闭环」） |
 | `subplugins/effort-scrub/` 任何文件 | 重装子插件即生效（步骤号见 `install.ps1` 的 2b-14 / 4c-28 / 4c-29；`install.sh` 不管本模块）—— **界面半边不需要重启 dsh、也不需要刷新页面**（2026-12-14 用户验收确认）；宿主半边是空壳，故整个插件改完即生效 | `cd subplugins/effort-scrub && node --test test`；再在真实会话里按住模型位左右拖一次（档位变、松手才生效、不拖就开菜单；改界面后不用重启不用刷新，改完直接拖即可；判据见 `subplugins/effort-scrub/testing-guide.md` 的「真机闭环」M1–M6） |
+| `subplugins/health/` 或任意子插件的 `health.mjs` | 重装子插件 + **重启 dsh** + 新会话（步骤号见 `install.ps1` 的 2b-15 / 4c-30 / 4c-31 与 `install.sh` 的同号步）；只改清单文件 = 重跑 `install.*` + 重启 dsh | `cd subplugins/health && node --test --test-isolation=none test`；`node tools/check-plugins-health.mjs`（exit 0）；再在重启后的新会话里核对：有坏项时系统提示词里出现 `## adg 体检` 且给了日志路径（判据见 `subplugins/health/testing-guide.md` 的「未观测项」） |
 | `subplugins/delegate/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（装进 profile 的步骤号见 `install.ps1` / `install.sh` 的 2b-2 / 4c-4 / 4c-5 步） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给 `description` / `prompt` 与要拿的工具名），核对返回的 `tools` / `tools_note` 与子代理实际拿到的工具面（给了 `tools` 时它会自动补入本机注册过的上下文工具，`tools_note` 里那句「另自动补入上下文工具 N 个」要与子代理自报的工具面对得上） |
 | composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级**改名**，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 | `browser/` 任何文件 | **重新跑一次 `install.*` 即生效，不用重启** —— 它是用户根下的普通文件，不是 preset 也不是插件 | `node "${DSH_HOME:-~/.dsh}/browser/cli.mjs" profile` |
@@ -72,7 +76,7 @@ node tools/gen-preset-bundle.mjs
 
 | 依赖包名 | 解析命令（运行时取值） | 当前解析结果 | 引用形式示例 |
 |---|---|---|---|
-| `@deepseek-ai/dsh` | 版本：`dsh --version`；仓库句柄的 `<ref>`：按下方派生规则拼出 `dsh-v<版本>`，再用 `git ls-remote --tags https://github.com/deepseek-ai/deepseek-harness "refs/tags/dsh-v<版本>"` 核它存在（输出非空） | 版本 `0.2.2-rc.5`；tag `dsh-v0.2.2-rc.5` | 版本：`@deepseek-ai/dsh@0.2.2-rc.5`；上游句柄：`deepseek-ai/deepseek-harness@dsh-v0.2.2-rc.5:<path>` |
+| `@deepseek-ai/dsh` | 版本：`dsh --version`；仓库句柄的 `<ref>`：按下方派生规则拼出 `dsh-v<版本>`，再用 `git ls-remote --tags https://github.com/deepseek-ai/deepseek-harness "refs/tags/dsh-v<版本>"` 核它存在（输出非空） | **基线在 `subplugins/health/verified.json` 的 `dsh` 字段**（唯一真相，体检拿它对比、文档不复写）；tag = `dsh-v` + 该值 | 版本：`@deepseek-ai/dsh@<verified.json 的 dsh>`；上游句柄：`deepseek-ai/deepseek-harness@dsh-v<verified.json 的 dsh>:<path>` |
 | `@deepseek-ai/dsh-*`（`dsh-subagent` / `dsh-tool-subagent` / `dsh-compaction-basic` …） | 与 `@deepseek-ai/dsh` 同一版本发布、装在同一个 npm 树里（npm 安装时在 `<dsh 包>/node_modules/@deepseek-ai/<包名>/package.json`）；逐个核就读那个 `package.json` 的 `version` | 与上面同一个值（本机逐个核过） | 正文只写契约名（如 `toolFilter.allow`、`restrict()`、`auto`），要写版本时写"同 `@deepseek-ai/dsh` 的解析结果" |
 
 - **ref 的派生规则**：上游 tag 名 = `dsh-v` + `dsh --version` 的值（**不是** `v<版本>` —— 形状实测全是 `dsh-v*`）。升级后按解析命令重取，不要手抄。**不许取 `ls-remote` 输出的最后一条**：输出按 refname 字典序排，最后一条是比本机**新**的发版（写这条时实测为 `dsh-v0.3.0-rc.1`），引用落在它上面等于指错源码 —— 只认与 `dsh --version` 同名的那一个，并核它在 `ls-remote` 里存在。
@@ -100,6 +104,7 @@ node tools/gen-preset-bundle.mjs
 | 会话阅读位置记忆插件 | 机检：`cd subplugins/scroll-memory && node --test test`（沙箱里加 `--test-isolation=none`）；改了锚点 / 存储 / 还原 / 收手判据再在**重启后的新会话**里按 `subplugins/scroll-memory/testing-guide.md` 的「未观测项」逐条核（切走再回来回到原位 / 重启重开回到原位 / 打开时先到底再对回是否可见闪烁 / 长会话与图片多时稳定 / 快速滚动只落一次盘 / 多标签页最后滚者胜 / 旧锚点越界退回原始 top） | 单元测试全绿；未观测项逐条与期望一致 |
 | 超能开关插件 | 机检：`cd subplugins/super-power && node --test test`（沙箱里加 `--test-isolation=none`）；改了判据 / 正文来源 / 界面再在**重启后的新会话**里按 `subplugins/super-power/testing-guide.md` 的「真机闭环」M1–M9 走一遍（绿光晕 / 点关变同形灰光晕 / 点回 / 重启后仍关 / 开关两条路上的子代理 / 改正文不重启即生效） | 单元测试全绿；M1–M9 与期望一致 |
 | 推理等级拖动插件 | 机检：`cd subplugins/effort-scrub && node --test test`（沙箱里加 `--test-isolation=none`）；改了锚点判据或档位口径再在真实会话里（界面改动不用重启、不用刷新）按 `subplugins/effort-scrub/testing-guide.md` 的「真机闭环」M1–M6 逐条核（按住拖动改档位 / 不拖仍开菜单 / 无档位模型静默失效 / Esc 取消 / 一次性提示只出现一次 / 松手后立刻再拖无缝接上） | 单元测试全绿；M1–M6 与期望一致 |
+| 子插件体检 | 机检：`cd subplugins/health && node --test --test-isolation=none test`（假 DSH 夹具 + 假 profile，含「改坏一个名字只点名它」与「用到了却没登记」）；再 `node tools/check-plugins-health.mjs`（对真装的 DSH 与各 profile） | 单元测试全绿；命令行全过 exit 0（有坏项 exit 1）；改了任何子插件的依赖后 `coverage.test.mjs` 不报漏登记 |
 | 设置页框架 | 机检：`cd subplugins/settings && node --test test`（沙箱里加 `--test-isolation=none`）与 `cd subplugins/notify && node --test test`（消费方契约在两边各钉一份，改任一侧都要两边都绿）；再在**重启后的 dsh** 里分别点左侧边栏「扩展」区与「更多 → 设置」的「Adg 设置」入口看同一页 | 两边单元测试全绿；页面能读当前生效值（含来源）/ 改一项保存 / 恢复默认，刷新后仍然生效 |
 | 桌面工具链 | 机检：`cd desktop && node --test test`（沙箱里加 `--test-isolation=none`）；改了注入路径再按 `desktop/testing-guide.md` 的「交付前的最小闭环」在**完全权限**会话里跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `CHANGED=` / `CURSOR_LANDED=` 与期望一致（只用 `--dry-run` 证明不了注入） |
 | 文档合规 | 机检/评：`node skills/adg-doc-criterion/scripts/check-docs.mjs .`；索引新鲜度用 `dk_check`；再按 `adg-doc-criterion` 技能的质量红线清单逐条自检 | `check-docs.mjs` exit 0，且 `dk_check` 报「一致」；行数在技能给的预算内；判据与 why 齐全，不与 `.dk/map.txt` 的卡片重复 |

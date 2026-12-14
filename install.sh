@@ -420,7 +420,7 @@ else
   # **不会**自己传播到已经装好的 profile —— pnpm 只在 `add` 时拷文件。脚本尾部的核对会把这种情况报出来。
   mkdir -p "$notify_dest/lib" "$notify_dest/scripts"
   notify_copied=0
-  for notify_rel in index.mjs cli.mjs lib/toast.mjs lib/user-settings.mjs scripts/toast.ps1 cordis.patch.yml \
+  for notify_rel in health.mjs index.mjs cli.mjs lib/toast.mjs lib/user-settings.mjs scripts/toast.ps1 cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$notify_src/$notify_rel" ]; then
       notify_note="subplugins/notify/ 部署不完整：源里缺 $notify_rel"
@@ -461,7 +461,7 @@ else
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
   mkdir -p "$delegate_dest/lib"
   delegate_copied=0
-  for delegate_rel in index.mjs lib/delegate.mjs lib/context-tools.mjs cordis.patch.yml \
+  for delegate_rel in health.mjs index.mjs lib/delegate.mjs lib/context-tools.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$delegate_src/$delegate_rel" ]; then
       delegate_note="subplugins/delegate/ 部署不完整：源里缺 $delegate_rel"
@@ -503,7 +503,7 @@ else
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。
   mkdir -p "$settings_dest/lib"
   settings_copied=0
-  for settings_rel in index.js client.js lib/schema.mjs lib/skills.mjs lib/presets.mjs lib/sections.mjs cordis.patch.yml \
+  for settings_rel in health.mjs index.js client.js lib/schema.mjs lib/skills.mjs lib/presets.mjs lib/sections.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$settings_src/$settings_rel" ]; then
       settings_note="subplugins/settings/ 部署不完整：源里缺 $settings_rel"
@@ -548,7 +548,7 @@ else
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib/。
   mkdir -p "$inject_dest/lib"
   inject_copied=0
-  for inject_rel in index.mjs lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
+  for inject_rel in health.mjs index.mjs lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
     package.json AGENTS.md design.md testing-guide.md; do
     if [ ! -f "$inject_src/$inject_rel" ]; then
       inject_note="subplugins/skill-inject/ 部署不完整：源里缺 $inject_rel"
@@ -566,6 +566,49 @@ else
       inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（本次更新 $inject_copied 个文件）"
     else
       inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（已是最新，无需拷贝）"
+    fi
+  fi
+fi
+
+# ── 2b-15. subplugins/health/ 插件（子插件体检 adg-health）────────────────────────────
+# 与 2b / 2b-1..2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册工具：只在 agent 创建时自查一遍 —— 每个子插件 health.mjs 登记的外部名字还在不在、
+# 各 profile 装配对不对、插件在宿主里是 active 还是 pending / failed；有坏项时往系统提示词里
+# 放一句（点名 + 日志路径），并把证据追加进 $root/adg-health.log。
+# 漏装的症状是"DSH 升级后没人提醒你哪些功能失效了" —— 不报错、也不影响别的插件。
+health_src="$here/subplugins/health"
+health_dest="$root/plugins/adg-health"
+health_note=""
+health_skipped=0
+# 4c-31 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
+health_in_profile=""
+if [ ! -f "$health_src/package.json" ]; then
+  health_note="未找到 $health_src，跳过 subplugins/health/ 插件部署"
+  health_skipped=1
+else
+  # 本清单与 subplugins/health/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
+  # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。
+  mkdir -p "$health_dest/lib"
+  health_copied=0
+  for health_rel in index.mjs health.mjs verified.json cordis.patch.yml package.json \
+    lib/checks.mjs lib/contracts.mjs lib/locate.mjs lib/log.mjs lib/paths.mjs lib/profile.mjs \
+    lib/report.mjs lib/runtime.mjs lib/scan.mjs lib/version.mjs AGENTS.md design.md testing-guide.md; do
+    if [ ! -f "$health_src/$health_rel" ]; then
+      health_note="subplugins/health/ 部署不完整：源里缺 $health_rel"
+      health_skipped=1
+      break
+    fi
+    if [ -f "$health_dest/$health_rel" ] && cmp -s "$health_src/$health_rel" "$health_dest/$health_rel"; then
+      continue
+    fi
+    cp "$health_src/$health_rel" "$health_dest/$health_rel"
+    health_copied=$((health_copied + 1))
+  done
+  if [ "$health_skipped" -eq 0 ]; then
+    if [ "$health_copied" -gt 0 ]; then
+      health_note="subplugins/health/ 插件 -> $health_dest（本次更新 $health_copied 个文件）"
+    else
+      health_note="subplugins/health/ 插件 -> $health_dest（已是最新，无需拷贝）"
     fi
   fi
 fi
@@ -863,6 +906,45 @@ for name in $profiles; do
         done
   fi
 
+  # 4c-30. adg-health 插件（子插件体检）也装进这个 profile。同 4c-8 形。
+  # 漏装的后果：DSH 升级后没人提醒你哪些功能失效了（其余行为照旧）—— 同样要如实报告。
+  if [ "$health_skipped" -eq 1 ]; then
+    echo "  profile -> $name : adg-health 未部署（$health_note）—— DSH 升级后没人会提醒你哪些功能失效了" >&2
+  else
+    health_in_profile="$profile_dir/node_modules/adg-health/package.json"
+    if [ -f "$health_in_profile" ]; then
+      echo "  profile -> $name : adg-health 已经在 node_modules 里"
+    elif ! command -v dsh >/dev/null 2>&1; then
+      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-health 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$health_dest" >&2
+    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$health_dest"); then
+      echo "  profile -> $name : 已装 adg-health"
+    else
+      echo "  profile -> $name : adg-health 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
+    fi
+  fi
+
+  # 4c-31. 读回来断言 adg-health 的三格（同 4c-7 / 4c-9 的口径与理由）。
+  if [ "$health_skipped" -eq 0 ]; then
+    node -e '
+      const fs = require("fs");
+      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
+      let name = "";
+      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
+      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
+      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
+      if (name === pkgName && depLine && listed) {
+        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
+      } else if (name === pkgName) {
+        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
+      } else {
+        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
+      }' "$manifest" "$health_in_profile" adg-health \
+      | while IFS= read -r health_verdict; do
+          echo "  profile -> $name : adg-health $health_verdict"
+        done
+  fi
+
   # 4c-10.（改任）adg-context-tools 已停用 —— 把装过它的 profile 从 dsh.profile.bundles 里摘掉。
   # 原来这一格是「装 adg-context-tools」（那段「派子代理要带上哪些工具名」的系统提示词说明）。
   # 那份责任现在归 `delegate`：派发时自动把上下文工具补进那次委派的工具集合（design.md 的 I19）。
@@ -960,7 +1042,7 @@ for (const pair of pairs) {
       console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本 " + stale.length + " 个文件缺失或未同步 —— 已重建硬链接，重启 dsh 后生效");
     }
   }
-}' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest"
+}' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest" "adg-health=$health_dest"
 
 echo "  browser -> $browser_note"
 echo "  desktop -> $desktop_note"
@@ -968,6 +1050,14 @@ echo "  notify  -> $notify_note（notify_user 工具；每个 profile 的安装�
 echo "  delegate -> $delegate_note（delegate 工具 —— 唯一的委派入口；只有调度智能体拿得到，子代理拿不到。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
 echo "  settings -> $settings_note（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
 echo "  skill-inject -> $inject_note（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 thinking-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
+echo "  health -> $health_note（子插件体检 adg-health：启动后在 agent 创建时自查一遍 —— 每个子插件 health.mjs 登记的外部名字还在不在、各 profile 装配对不对、插件在宿主里是 active 还是 pending/failed；有坏项才在会话里点一句「有 N 项功能可能失效」并把证据写进 $root/adg-health.log；不注册工具）"
+# 第 7 步：装完顺手体检一次。这不是修法（重装修不了"DSH 升级带来的坏"），只是当场把
+# 「这些插件依赖的 DSH 名字还都在不在、各 profile 的装配对不对得上」打出来 —— 装漏了当场看得见。
+if [ -f "$here/tools/check-plugins-health.mjs" ] && command -v node >/dev/null 2>&1; then
+  echo ""
+  echo "子插件体检（每个子插件 health.mjs 登记的外部名字，拿装好的 DSH 与各 profile 对一遍）："
+  node "$here/tools/check-plugins-health.mjs" || echo "  （体检没全过：上面点名的那些功能可能已经失效 —— 重装修不好，得按日志里的修法行来。）" >&2
+fi
 echo ""
 echo "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
 echo "（preset 走的是一条独立的 patch 层：dsh --profile <name> --dump-config 能确认它被读到，"

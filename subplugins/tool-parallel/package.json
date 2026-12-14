@@ -12,6 +12,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "health.mjs",
     "index.mjs",
     "lib/guide.mjs",
     "cordis.patch.yml",
