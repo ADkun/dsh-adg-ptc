@@ -112,14 +112,26 @@ export function assertCallerAgent(exec, toolName = TOOL_NAME) {
  */
 export function tryReadRestrictableNames(parent) {
   const tools = parent?.ctx?.tools;
-  const view = tools?.view;
-  if (typeof view === 'function') {
+  if (tools === null || tools === undefined) return null;
+  // 0.2.2：`view(agent).restrictableNames`（平台 restrict() 校验 allow 用的那张表）。
+  if (typeof tools.view === 'function') {
     try {
-      const read = view.call(tools, parent);
-      const names = read?.restrictableNames;
+      const names = tools.view.call(tools, parent)?.restrictableNames;
       if (names instanceof Set && names.size > 0) return names;
     } catch {
-      // 形状不符：退到下面的降级路径，不阻断委派。
+      // 形状不符：退到 0.3.x 路径。
+    }
+  }
+  // 0.3.x：tool-registry-roots 移除了 view()，但 restrict() 内部仍用 `names(agent).restrictable`
+  // 校验 allow。取同一份集合：既恢复「装了哪些全局上下文工具」的判断（自动补入据此工作），
+  // 又与随后的 restrict(allow) 完全对齐 —— 否则补进去的名字会让 restrict 抛 unknown inherited tool。
+  // （names 是 private，但就是本版本 restrict() 亲自调用的那个；读不出就返回 null，退化为不补入、不阻断委派。）
+  if (typeof tools.names === 'function') {
+    try {
+      const names = tools.names.call(tools, parent)?.restrictable;
+      if (names instanceof Set && names.size > 0) return names;
+    } catch {
+      // 读不出：返回 null。
     }
   }
   return null;
