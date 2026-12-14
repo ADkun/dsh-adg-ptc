@@ -942,6 +942,54 @@ if ($SkipPackages) {
   }
 }
 
+# ── 2b-14. subplugins/effort-scrub/ 插件（模型位拖动改推理等级 + 星云滑块）────────────
+# 与 2b / 2b-1..2b-13 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
+# 它不注册任何工具、不开路由、不落盘：宿主半边是空壳，浏览器半边在 composer 的模型位上接住指针手势，
+# 按住左右拖即连续改当前会话的推理等级，松手才提交一次；档位与当前值来自公开客户端服务
+# ctx.modelDirectories（与 /model 弹窗同一份数据），提交走同一个 ModelDirectory.select。
+# 漏装的症状是模型位上没有这个手势（点开菜单照旧），不报错、也不影响别的插件。
+$esSrc = Join-Path $here 'subplugins\effort-scrub'
+$esDest = Join-Path $root 'plugins\adg-effort-scrub'
+$esNote = ''
+$esSkipped = $false
+$esInProfile = ''
+$esFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+if ($SkipPackages) {
+  $esNote = '跳过（-SkipPackages）'
+  $esSkipped = $true
+} elseif (-not (Test-Path -LiteralPath (Join-Path $esSrc 'package.json'))) {
+  $esNote = "未找到 $esSrc，跳过 subplugins/effort-scrub/ 插件部署"
+  $esSkipped = $true
+} else {
+  # 本清单与 subplugins/effort-scrub/package.json 的 files 字段故意不同：多一个 package.json
+  # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包没有子目录，不需要预先建中间目录。
+  New-Item -ItemType Directory -Force -Path $esDest | Out-Null
+  $esCopied = 0
+  $esMissing = @()
+  foreach ($rel in $esFiles) {
+    $from = Join-Path $esSrc $rel
+    if (-not (Test-Path -LiteralPath $from)) { $esMissing += $rel; continue }
+    $to = Join-Path $esDest $rel
+    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
+    if ($same) { continue }
+    Copy-Item -Force -LiteralPath $from -Destination $to
+    $esCopied += 1
+  }
+  # 再按目标目录核一遍：Copy-Item 的失败是**非终止**错误，不核就会落到下面"已是最新"那一支里假装成功。
+  $esAbsent = @($esFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $esDest $_)) })
+  if ($esMissing.Count -gt 0) {
+    $esNote = "subplugins/effort-scrub/ 部署不完整：源里缺 $($esMissing -join ', ')"
+    $esSkipped = $true
+  } elseif ($esAbsent.Count -gt 0) {
+    $esNote = "subplugins/effort-scrub/ 部署失败：$esDest 下缺 $($esAbsent.Count) 个文件（$($esAbsent[0])…）"
+    $esSkipped = $true
+  } elseif ($esCopied -gt 0) {
+    $esNote = "subplugins/effort-scrub/ 插件 -> $esDest（本次更新 $esCopied 个文件）"
+  } else {
+    $esNote = "subplugins/effort-scrub/ 插件 -> $esDest（已是最新，无需拷贝）"
+  }
+}
+
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
 # 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下各味道自己的稳定目录。
@@ -1764,6 +1812,54 @@ foreach ($name in $Profiles) {
       $installNotes += "$name : adg-super-power **没装进 node_modules**（dependencies=$supDepLine / dsh.profile.bundles=$supListedLine）—— 没有超能提示词、也没有光晕"
     }
   }
+  # 4c-28. adg-effort-scrub 插件（模型位拖动改推理等级）也装进这个 profile。
+  # 与 4c-26 同形（file: 依赖 + reconcile）。漏装的后果：模型位上没有拖动手势（点开菜单照旧），
+  # 不报错 —— 所以同样要如实报告。装完重启一次 dsh（让服务端加载这个包、挂上客户端半边）；
+  # 此后只改 client.js 就**不用重启、也不用刷新页面** —— 模型位上直接就是新行为（2026-12-14 真机验收）。
+  if ($esSkipped) {
+    $installNotes += "$name : adg-effort-scrub 未部署（$esNote）—— 模型位上没有拖动手势，其余行为照旧"
+  } else {
+    $esInProfile = Join-Path $profileDir "node_modules\adg-effort-scrub\package.json"
+    $esNeedInstall = -not (Test-Path -LiteralPath $esInProfile)
+    if (-not $esNeedInstall) {
+      $installNotes += "$name : adg-effort-scrub 已经在 node_modules 里"
+    } elseif (-not $dshInvoke) {
+      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-effort-scrub 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$esDest`""
+    } else {
+      Push-Location $profileDir
+      try {
+        $esLog = Join-Path $profileDir 'pnpm-adg-effort-scrub.log'
+        cmd /c "$dshInvoke plugin --profile $name add `"file:$esDest`" > `"$esLog`" 2>&1"
+        $esExit = $LASTEXITCODE
+      } finally { Pop-Location }
+      if (Test-Path -LiteralPath $esInProfile) {
+        Remove-Item -LiteralPath $esLog -Force -ErrorAction SilentlyContinue
+        $installNotes += "$name : 已装 adg-effort-scrub（dsh plugin add exit $esExit）"
+      } else {
+        $installNotes += "$name : adg-effort-scrub 没装进 $profileDir（dsh plugin add exit $esExit）—— 关掉 dsh 后重跑本脚本（日志 $esLog）"
+        if (Test-Path -LiteralPath $esLog) { Write-Host (Get-Content -LiteralPath $esLog -Raw -Encoding UTF8) }
+      }
+    }
+  }
+
+  # 4c-29. 读回来断言 adg-effort-scrub 的三格（判据同 4c-25 / 4c-27）。
+  if (-not $esSkipped) {
+    $esReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $esDepLine = @($esReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-effort-scrub' }).Count -gt 0
+    $esListedLine = @($esReread.dsh.profile.bundles) -contains 'adg-effort-scrub'
+    $esPkgName = ''
+    if (Test-Path -LiteralPath $esInProfile) {
+      $esPkgName = (Get-Content -LiteralPath $esInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
+    }
+    if ($esPkgName -ne 'adg-effort-scrub') { $esNeedInstall = $true }
+    if ($esDepLine -and $esListedLine -and ($esPkgName -eq 'adg-effort-scrub')) {
+      $installNotes += "$name : adg-effort-scrub 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
+    } elseif ($esPkgName -eq 'adg-effort-scrub') {
+      $installNotes += "$name : adg-effort-scrub 包在位，但 manifest 缺一格（dependencies=$esDepLine / dsh.profile.bundles=$esListedLine）—— 手工补上再重启"
+    } else {
+      $installNotes += "$name : adg-effort-scrub **没装进 node_modules**（dependencies=$esDepLine / dsh.profile.bundles=$esListedLine）—— 模型位上没有拖动手势"
+    }
+  }
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1798,7 +1894,8 @@ foreach ($spec in @(
     @{ Pkg = 'adg-sandbox-notice'; Dest = $sandboxDest; Files = $sandboxFiles },
     @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest; Files = $ttmFiles },
     @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest; Files = $pinFiles },
-    @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest; Files = $scrFiles })) {
+    @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest; Files = $scrFiles },
+    @{ Pkg = 'adg-effort-scrub'; Dest = $esDest; Files = $esFiles })) {
   if ($SkipPackages) { break }
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
   # 稳定副本自检：清单里每个文件都必须真的拷进来了（Copy-Item 不建中间目录，多层路径会静默失败），

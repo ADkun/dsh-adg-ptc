@@ -1,0 +1,46 @@
+{
+  "name": "adg-effort-scrub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adg 推理等级拖动：在 composer 模型位上按住左右拖，直接改当前会话的推理等级（省掉「点模型位 → 点推理等级 → 点档位」三步）；拖动中只预览、松手才提交一次，未达位移阈值仍是原来的点击开菜单",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "design.md",
+    "testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "reasoning-effort",
+    "slider"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

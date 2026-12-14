@@ -1,0 +1,14 @@
+# adg-effort-scrub 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 同一个包有两个半边：
+#   - 宿主半边（index.mjs）：空的。本插件只改浏览器里的交互，不注册工具、不开路由、不落盘。
+#   - 浏览器半边（client.js）：在 composer 的模型位上接住指针手势 —— 按住左键左右拖即连续改推理等级，
+#     模型位上方浮出一条星云滑块；未达位移阈值时完全让位给原生点击（照旧开菜单），松手才提交一次。
+#     档位与当前值来自公开的客户端服务 ctx.modelDirectories（与 /model 弹窗、模型位菜单同一份数据），
+#     提交走同一个 ModelDirectory.select，和菜单点选是同一条路。
+#
+# 行 id 必须等于 index.mjs 的 export const name；name 是包名（无版本）。
+# 本插件不注册任何工具，也不写进 preset/agent.cordis.yml（全局层同名注册会拖垮整个 profile）。
+- insert:
+    - id: adg-effort-scrub
+      name: adg-effort-scrub
