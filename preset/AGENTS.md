@@ -23,14 +23,16 @@ done
 # 单跑一种：node tools/gen-preset-bundle.mjs --with-billion-context --with-compaction-weave bundle/adg-bili-weave
 # 味道键的记号按固定顺序用 + 连（bili / save-token / weave），写错会 exit 2「未知的味道键」
 
-# 探测与味道映射（别在别处重写这份判定；味道键 / 稳定目录名 / 注入清单只有一份，在 tools/flavors.mjs）
+# 探测与味道映射（别在别处重写这份判定；味道键 / 稳定目录名只有一份，在 tools/flavors.mjs；
+# 工具名与那份清单无关，在 subplugins/delegate/lib/context-tools.mjs —— flavors.mjs 只从那里取包名）
 node tools/has-bundle.mjs ~/.dsh/profiles web               # 每 profile 一行 `<name>\t<0|1>`（1 = 挂着）；正常输出 exit 0，**用法错**（参数不成对等）才 exit 2
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-plugin-save-token
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-compaction-weave
 node tools/resolve-flavor.mjs --billion-context --save-token --compaction-weave   # → `<味道键>\t<稳定目录名>\t<gen 旗标>`
 
 # 首装或重装（技能 + preset bundle + browser / desktop 工具链 + 子插件：install.sh 装 notify / delegate / settings / skill-inject 四枚，
-# install.ps1 另加 tool-parallel / turn-bookmarks / harness-identity / sandbox-notice，共八枚）
+# install.ps1 另加 tool-parallel / turn-bookmarks / harness-identity / sandbox-notice / tool-timeout-mgm /
+# pinned-sessions / scroll-memory / super-power / effort-scrub，共十三枚 —— 九枚只在 ps1 里装）
 sh install.sh                                                     # macOS / Linux
 powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 # 只给某个 profile 用 bili 注入版：sh install.sh --billion-context=on web  /  ... -BillionContext on -Profiles web
@@ -60,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | 8 | 根 `AGENTS.md`「关键红线」第 7 条；`tools_note` 与条件性注册的名字见 `preset/design.md` 的 R8 |
 | 9 | `preset/design.md` 的「非功能红线」R24（有 `pwsh` 就必须同给 `job_list` / `job_output` / `job_kill`）；不变量本体在它的 I14 |
 | 10 | `preset/design.md` 的「非功能红线」R25（子代理工具面不写 `skill`）；不变量本体在它的 I15 |
-| 11 | 根 `AGENTS.md`「关键红线」第 10 条（构建期注入名不许手写） |
+| 11 | 根 `AGENTS.md`「关键红线」第 10 条（上下文工具名不进提示词、不进生成物，由 `delegate` 派发时自动补入） |
 | 12 | `preset/design.md` 的「非功能红线」R10 / R11（权限闸门是提示级、不许写成强制） |
 | 13 | `preset/design.md` 的「非功能红线」R12（子代理问人只走 `adg-delegate` 的 `ask_user`） |
 | 14 | `preset/design.md` 的「非功能红线」R13（请用户手动登录是正常入口，不是失败） |
@@ -94,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
 | `preset/` 任何文件（含改委派能力 / 工具面映射） | 重跑生成 + 重装 bundle（`install.*` 会自动做），再**重启 dsh**，然后在**新对话**里选 Adg PTC 模式 | 按根 `README.md` 的「真实挂载验证」一节做一次**真实挂载**；静态自检证明不了挂载 |
-| 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + 重启 dsh + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言）；再在新会话里用 `delegate` 派一个子代理，让它报工具目录里看得见注入的那几个名字 |
+| 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + 重启 dsh + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `node tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言）；再在新会话里用 `delegate` 派一个子代理（`tools` 只给任务能力），核对 `tools_note` 的「另自动补入上下文工具 N 个」与它自报的工具面一致 —— 补哪些名字由这台机器实际装了什么决定，**不由味道决定** |
 | composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级改名，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 
 其余各类（`subplugins/notify/` / `subplugins/delegate/` / `subplugins/settings/` / `subplugins/skill-inject/` / `subplugins/tool-parallel/` / `subplugins/turn-bookmarks/` / `browser/` / `desktop/` / 本仓库任何 `.md`）的生效口径与复核指针见根 `AGENTS.md` 的「生效方式」表与各自模块 `AGENTS.md` 的对应节 —— 此处不另抄。`@deepseek-ai/*` 包名那行留在本表里，因为本文件「红线」#15 指的就是它。

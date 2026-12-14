@@ -15,7 +15,7 @@ last_reviewed: 2026-10-23
 **负责**
 
 - 在全局层注册工具 `delegate`，让调度智能体**在每一次委派时**现给子代理指定工具集合与 persona。
-- 在调用平台**之前**把调用方给的 `tools` 与本次可用的全局工具名对照：未知名与内置禁用名剔除并回显，`run_code` 当场拒绝。
+- 在调用平台**之前**把调用方给的 `tools` 与本次可用的全局工具名对照：未知名与内置禁用名剔除并回显，`run_code` 当场拒绝；并把上下文工具按本进程实际注册的名字**自动补进**这次的工具面（I19）。
 - 把请求装配成平台的 `SubagentActivationSpec` / `SubagentStartRequest` 形状，经**唯一的可续路径** `startActivation` 派发。
 - 在**创建后窗口**把这次的能力面贴到子代理身上：`tools.restrict(filter)` + persona 注册成 `deployment:persona-prefix` 段（平台 0.2.x 已把 per-child 组合从委派缝隙里拿掉，见 I16）。
 - 如实回报这次下发了什么（`tools` / `tools_note`）、子代理 id（`kind`）、有没有给 persona。
@@ -30,7 +30,7 @@ last_reviewed: 2026-10-23
 
 ## 依赖关系
 
-- **Node 内建**：无 —— 纯逻辑层零 `import`；入口只 import `@deepseek-ai/dsh-tools` 的 `defineTool`。
+- **Node 内建**：无 —— 纯逻辑层只 import 同目录那份纯数据表（`lib/context-tools.mjs`，见 I19），其余零依赖；入口只 import `@deepseek-ai/dsh-tools` 的 `defineTool`。
 - **可选 peer**：`@deepseek-ai/dsh-tools`（运行期由 dsh 供给；版本以根 `AGENTS.md` 的「外部依赖与 ref 解析」的解析结果为准，本文件不写版本字面量）。
 - **运行期服务**：`tools`（由 `inject` 声明，用于 `ctx.tools.register`）；`subagents`（`SubagentRuntime`）、`agents`（AgentRegistry，创建后窗口取回子代理活实例；`ask_user` 也用它）、`userQuestions`（`ask_user` 用）—— 后三个都在**调用那一刻**才 `ctx.get`。
 - **不依赖**：`jobs`（没有一次性路径，见 I4）；`sessions`、`sessionPersistence`、`sandboxPolicy` 一概不碰。
@@ -45,7 +45,10 @@ last_reviewed: 2026-10-23
 {
   provided: boolean,                     // 调用方有没有给 tools
   denyNames: string[],                   // 内置名单 ∩ 本次可用名 —— 真正下发的 deny
-  tools: string[],                       // 真正下发的 allow（未给 tools 时是 []）；平台续接通道 send_message 在可用时必在末尾
+  tools: string[],                       // 真正下发的 allow（未给 tools 时是 []）；顺序＝点名的 → 自动补入的上下文工具 → 平台续接通道 send_message
+  autoAdded: string[],                   // 真补进去的上下文工具（点名过的、本进程没注册的都不算）；I19
+  namedTools: string[],                  // 点名且通过校验的**任务能力**（顺序＝点名顺序；已剔掉 send_message）—— tools_note 只列这一份
+  namedCount: number,                    // = namedTools.length —— 判"空清单"用它，不用 tools.length（后者含自动补入的）
   ignored: [{name, reason}],             // 点名叫不动的：reason = 'denied' | 'unknown'，保持点名先后顺序
   filter: {allow?: string[], deny: string[]} | undefined,   // 创建后窗口交给 tools.restrict 的滤镜；undefined = 不下滤镜
 }
@@ -53,7 +56,7 @@ last_reviewed: 2026-10-23
 
 `filter` 的两种形状就是全部内容：省略 `tools` ⇒ 只 deny；给了 `tools` ⇒ allow + deny。
 它**不进平台 request**（平台契约没有这个字段），经创建后窗口贴到子代理身上（I16）。
-`allow` 里必含平台续接通道 `send_message`（只要它在本次可用名里）：它不是任务能力、不随调用方是否点名它而变（I17）。
+`allow` 里必含平台续接通道 `send_message`（只要它在本次可用名里）：它不是任务能力、不随调用方是否点名它而变（I17）；也必含本进程注册过的上下文工具（I19）。两者都只在**给了 `tools`** 的分支里出现 —— 省略 `tools` 时子代理继承全部，补它们反而是开口子。
 
 ### 不变量
 
@@ -149,7 +152,7 @@ last_reviewed: 2026-10-23
 **I17 `send_message` 是平台续接通道、不是任务能力：只要它在本次可用名里就必须留在 `allow` 里。**
 平台在 `startActivation` 时（`delivery !== "caller"`）会按子代理**继承到的**工具目录判定 `isAdjacentAgentSendMessageTool(this.ctx.get("tools")?.get("send_message", child))`；`send_message` 在，就在这次 prompt 末尾追加「用 send_message 把结果回传给父代理」的续接提示（`@deepseek-ai/dsh-subagent` 的 `withContinuableReturnGuidance` / `isAdjacentAgentSendMessageTool`；内部标记见 `lib/types/internal.js` 的 `adjacentAgentSendMessageTool`）。这个判定发生在本插件的创建后窗口**之前**——此刻子代理还没被 `tools.restrict` 裁过，所以提示被追加了。若随后的 `restrict({allow})` 把它剥掉（调用方在 `tools` 里没点名它、或给了空清单），子代理就会拿着"提示让你调 send_message"却没有这个工具，自相矛盾。
 因此 `planToolFilter` 在 `knownNames.has(CONTINUATION_TOOL)` 时把它**无条件**并入最终 allow：不随调用方有没有点名它而变，`tools: []` 也照留；调用方点名过就不再重复追加。**条件化**是必需的：不在 `knownNames` 里还并入会让平台 `restrict()` 抛 `names unknown global tool ...`，整次委派当场失败（根 `AGENTS.md` 红线 7 同源）。`requested === undefined` 走纯 deny 分支，`send_message` 本来就在继承目录里，不动。它**不是**内置 deny 的一员，也不得替 `run_code` 开后门（I5 仍然成立）。
-`tools_note` 在"只保留 N 个"里点明它被保留的原因（不静默）。
+`tools_note` 在给了 `tools` 的分支里都点明它被保留的原因（不静默）—— 空清单那一格也说清，否则模型会以为自己的清单被吞了。
 载体：D24–D27；`subplugins/delegate/lib/delegate.mjs` 的 `CONTINUATION_TOOL` / `planToolFilter` / `toolsNote`。
 
 **I17b 那段续接提示与工具解耦：本插件在子代理自己的 scope 层注册一份不带平台标记的 `send_message` 克隆（影子注册）。**
@@ -171,7 +174,17 @@ last_reviewed: 2026-10-23
 返回的 `childId` 与预留值不一致 ⇒ **抛错**（并清掉这次登记）：说明能力面被贴到了一个没有先验登记的对象上，这次委派的边界不可信。取不到 id 仍按 I9 抛错。
 载体：D9（`spec.childId` = 回报 id）/ D31（不一致 ⇒ 抛错且零残留）；`newChildId()` / `createChildFaces()`。
 
-
+**I19 上下文工具在**派发那一刻**自动补进那次委派的工具面 —— 不再靠系统提示词点名。**
+调度者想的是任务能力（`Read` / `Bash` / `web_search`），会漏掉子代理翻旧账要用的那批工具（折叠掉的历史、被裁掉的工具结果、自己的预算额度）。做法：`planToolFilter` 在**调用方给了 `tools`** 时，把 `contextToolNames(knownNames)` 排在点名清单之后（目录表是 `lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS`；重复只算第一次）。省略 `tools` 不补：那一支子代理本来就继承全部，补它反而是给它开口子。
+四条口径：
+1. **真相是本进程实际注册的名字**（`knownNames` ＝ 平台 `restrict()` 用的那张校验表）：没装的静默不出现，也**不**写进「忽略了…」那句 —— 那句只反馈调用方点名的名字。
+2. `run_code` 与内置 deny 名单里的名字**永不**进自动集：前者会让 `restrict()` 抛错（I5），后者是安全边界（I1）。后者现在没有交集，仍然是代码里的一道判据，不是注释里的约定。
+3. `tools: []` 也补：空清单的语义是"不给任何任务能力"，机制件（上下文工具、续接通道 `send_message`）照留。
+4. `tools_note` 只在**真补入**时加一句「另自动补入上下文工具 N 个：…」，位置在"只保留…"之后、"忽略了…"之前；N=0 一字不加。「只保留你点名的 N 个：…」那句只列 `namedTools` —— 自动补入的与续接通道各有一句自己点名，同一批名字不为它付两遍钱，三句并集＝这次完整的工具面。`send_message` **不算点名项**（它是机制件，由续接通道那句点名）：只点了它时 `namedCount` 落 0、走「空清单」分支，不说成「只保留你点名的 1 个」。
+理由：这件事以前是往系统提示词里塞一句话、求模型照做 —— 每轮都重发（持续付费），还依赖模型自觉。搬进 `planToolFilter` 之后它变成一次派发的**事实**：调用方不用知道这批名字，也不用照抄。
+边界：目录表回答"哪些工具属于这一类"，不回答"这台机器装了什么"；`contextToolNames` 只做交集，不探测文件系统、不算 mtime、不缓存。加一个相关插件只加一条映射（`tools/flavors.mjs` 从这份表取包名、`tools/check-preset.mjs` 从这份表取"手写即 ERROR"的名单）。
+载体：C1–C6；`subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS` / `contextToolNames`，`planToolFilter` 的合并段，`toolsNote` 的自动补入句。
+**未观测**：真机上"装了谁就补谁"的完整闭环 —— 单元测试喂的是假对照表；量法：重启 dsh 后在新会话里派一个子代理，核对 `tools_note` 里那几个名字与子代理自报的工具面逐个相同；再换一个没装相关插件的 profile，那句整个不出现。
 
 **模型面（工具契约）**
 
@@ -195,10 +208,14 @@ last_reviewed: 2026-10-23
 | 并发 | `isConcurrencySafe: false` —— 它问的就是"这一次调用有没有拿到答复" |
 | 超时 | **不设** `timeoutMs`（I15）：等的是人 |
 
-**库接口（`subplugins/delegate/lib/delegate.mjs`，零 import）**
+**库接口（`subplugins/delegate/lib/delegate.mjs`，唯一 import 是同目录的 `context-tools.mjs`）**
 
 常量：`TOOL_NAME` / `ASK_TOOL_NAME` / `SUBAGENT_PROVIDER`（`'spawn'`）/ `SUBAGENT_KINDS`（只含 `'continuable'`）/ `BUILTIN_DENY` / `RESERVED_PTC_NAME`（`'run_code'`）/ `PERSONA_SECTION`（`'deployment:persona-prefix'`）。
 函数：`assertCallerAgent(exec)` / `readRestrictableNames(parent)` / `planToolFilter(requested, knownNames)` / `toolsNote(plan)` / `buildRequest(args, parent)` / `continuableChildId(started)` / `buildFace(args, plan)`（persona 恒为字符串）/ `newChildId()`（预留 id）/ `createChildFaces()`（建立窗口的待贴表：`remember` / `applyFor` / `take`）/ `applyChildFace(child, face)` / `shadowSendMessage(child)`（在子代理 scope 层注册不带平台标记的 `send_message` 克隆，返回 `'shadowed'` / `'absent'`；同 scope 重复注册按幂等处理）/ `delegate(args, exec, deps)`；提问通道另有 `createOwnerIndex()` / `resolveAskOwner(caller, ownerId, agents)` / `questionRequest(questions, agent, signal)` / `answerResult(result)` / `askUser(questions, exec, deps)`。
+
+**目录表（`subplugins/delegate/lib/context-tools.mjs`，零 import、纯数据 + 纯函数）**
+
+`CONTEXT_TOOL_GROUPS`（四组，冻结：`billion-context` / `save-token` / `compaction-weave` / `dsh-adg-compact`，每组 `{key, package, tools}`；`package` 只给安装期探测用）/ `contextToolNames(knownNames)`（本进程真注册过的名字，按目录顺序、去重）。语义与边界见 I19。
 
 **装配接口（`subplugins/delegate/index.mjs`）**
 

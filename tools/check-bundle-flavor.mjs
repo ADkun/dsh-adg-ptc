@@ -3,12 +3,13 @@
 // 以及 preset realm 那份 compaction-basic 的 `config.auto` 该不该在。
 //
 // 为什么单独一个脚本：`tools/check-preset.mjs` 读的是源文件（只拦「工具名被手写进 preset 源」），
-// 而生成物里是否残留旧说明是另一格盲区。工具名列表现在由运行期插件 `adg-context-tools` 动态生成，
-// 一旦生成物里还有旧的「本会话的上下文工具」段落，就会与运行期那句并存，装/卸插件后旧句反而变成错的事实。
+// 而生成物里是否残留旧说明是另一格盲区。工具名现在由 `delegate` 在派发那一刻自动补入，生成物里
+// 一个名字都不该有 —— 一旦还留着旧的「本会话的上下文工具」段落，就是在告诉模型"自己去写名字"，
+// 那段说明已经退场（2026-12-14），旧句留下就是错的事实。
 //
 // 味道（flavor）= 生成时带了哪些构建期组：`plain` 是空集，其余键由组表推导；
 // 全部合法键用 `node tools/resolve-flavor.mjs --list` 看，别在这里枚举。
-// 组表、包名、目录名都在 tools/flavors.mjs；包名/工具名本身在 subplugins/context-tools/lib/catalog.mjs。
+// 组表、包名、目录名都在 tools/flavors.mjs；包名/工具名本身在 subplugins/delegate/lib/context-tools.mjs。
 //
 // 用法：
 //   node tools/check-bundle-flavor.mjs <cordis.patch.yml> plain                        # 无旧说明，且 compaction-basic 没有 config.auto
@@ -46,15 +47,15 @@ const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n')
 const errors = []
 const report = []
 
-// ── 工具名列表已改为运行期动态生成 ─────────────────────────────────────────────
-// 生成物（调度 persona）里不应再出现安装期写下的那段说明：一旦出现，就会与运行期插件
-// adg-context-tools 按当前已装插件现算的那句并存，用户装了/卸了插件后旧句反而变成错的事实。
+// ── 上下文工具不进生成物 ───────────────────────────────────────────────────────
+// 生成物（调度 persona）里不该出现「自己把工具名写进 tools」的说明：那段话已随 adg-context-tools
+// 插件退场，工具名由 delegate 在派发时自动补入。残留旧句就是把责任又推回给模型。
 const NOTE_MARKER = '**本会话的上下文工具'
 const noteLines = lines.filter((line) => line.includes(NOTE_MARKER))
 if (noteLines.length > 0) {
-  errors.push(`生成物里仍有 ${noteLines.length} 段 ${NOTE_MARKER} 说明：工具名列表已改由运行期插件 adg-context-tools 动态生成，生成物里不许再写死`)
+  errors.push(`生成物里仍有 ${noteLines.length} 段 ${NOTE_MARKER} 说明：那段说明已退场，工具名由 delegate 派发时自动补入，生成物里不许写`)
 }
-report.push('context-tools[dynamic]')
+report.push(noteLines.length === 0 ? 'context-tools[absent]' : `context-tools[LEAK ${noteLines.length}]`)
 
 // ── compaction：挂 bili 时 preset realm 里的自动压缩必须被关掉 ──────────────────
 // 判据用的是 bili 自己的键 `config.auto`（billion-context 的 dsh.bundle.patch.yml 就是这么写的，

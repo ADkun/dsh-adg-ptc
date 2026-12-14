@@ -9,11 +9,13 @@
   "exports": {
     ".": "./index.mjs",
     "./lib/delegate.mjs": "./lib/delegate.mjs",
+    "./lib/context-tools.mjs": "./lib/context-tools.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "index.mjs",
     "lib/delegate.mjs",
+    "lib/context-tools.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

@@ -46,7 +46,13 @@ import {
 /** 模块根目录：从 import.meta.url 推，绝不写死本机绝对路径。 */
 const MODULE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 一份「典型 profile」的可用全局工具名：五个内置禁用名全在，外加 `notify_user`（它故意**不在**名单里）。 */
+/**
+ * 一份「典型 profile」的可用全局工具名：五个内置禁用名全在，外加 `notify_user`（它故意**不在**名单里）。
+ *
+ * **刻意不含任何上下文工具**（`compress` / `fold` / `unfold` / …）：那批名字会被 `planToolFilter`
+ * 自动补进 allow 清单，放进来会让下面每条 allow 断言都跟着目录表漂。它们由
+ * `test/context-tools.test.mjs` 的 C 系列覆盖。
+ */
 const KNOWN = [
   'Read',
   'Write',
@@ -61,7 +67,6 @@ const KNOWN = [
   'ralph',
   'ask_user_question',
   'notify_user',
-  'compress',
   'send_message',
 ];
 
@@ -284,7 +289,8 @@ test('D3 tools 给清单 ⇒ allow 与 deny 同时下发（allow 只留清单里
   assert.deepEqual(filter.deny, [...BUILTIN_DENY]);
   assert.deepEqual(out.tools, ['Read', 'Bash', CONTINUATION_TOOL]);
   assert.equal(out.persona, 'set');
-  assert.match(out.tools_note, /^只保留 3 个：Read、Bash、send_message/);
+  // 「只保留…」只列**调用方点名的**：send_message 与上下文工具各有一句专门说（下面两条断言）
+  assert.match(out.tools_note, /^只保留你点名的 2 个：Read、Bash；/);
   assert.match(out.tools_note, /send_message 是平台续接通道/);
   assert.match(out.tools_note, /忽略了 1 个点名的名字：delegate（内置禁用）/);
 });
@@ -308,7 +314,7 @@ test('D4 清单里的未知名被剔除、去重，并逐条出现在 tools_note
     fx2.deps,
   );
   assert.deepEqual(out2.tools, ['Read', CONTINUATION_TOOL]);
-  assert.match(out2.tools_note, /只保留 2 个：Read、send_message/);
+  assert.match(out2.tools_note, /^只保留你点名的 1 个：Read；/);
   assert.match(out2.tools_note, /忽略了 2 个点名的名字/);
   assert.match(out2.tools_note, /nosuch_tool（这次没有这个工具名）/);
   assert.match(out2.tools_note, /agent_brower（这次没有这个工具名）/);
@@ -361,7 +367,7 @@ test('D5 内置 deny 六个名字即使被点名也不进 allow（且仍在 deny
   const out2 = await delegate({ ...BASE_ARGS, tools: [] }, { agent: none.parent, signal: undefined }, none.deps);
   assert.deepEqual(none.ledger.restrict[0].allow, []);
   assert.deepEqual(out2.tools, []);
-  assert.match(out2.tools_note, /^空清单：本次不给子代理任何工具/);
+  assert.match(out2.tools_note, /^空清单：本次不下发任何任务能力/);
 });
 
 test('D6 点名 run_code ⇒ 当场拒绝（抛错），且在调用任何服务之前', async () => {
@@ -518,8 +524,12 @@ test('D12 入口三件套 / 工具名三处一致 / 零依赖 / 无本机绝对�
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
 
-  // 纯逻辑层零 import：不碰 cordis、不碰 dsh-*
-  assert.ok(!/^\s*import\s/m.test(lib));
+  // 纯逻辑层只允许 import 同目录那份纯数据表（上下文工具目录）：
+  // 不碰 cordis、不碰 @deepseek-ai/*、不碰 node:*（这一层要能脱离 dsh 单独跑）
+  assert.deepEqual(
+    [...lib.matchAll(/^\s*import\s[^;]*?from\s+'([^']+)'/gm)].map((match) => match[1]),
+    ['./context-tools.mjs'],
+  );
   assert.ok(!/from\s+'@deepseek-ai\//.test(lib));
 
   for (const [file, source] of [
@@ -544,7 +554,7 @@ test('D13 真 defineTool 编出的定义能在假服务上跑通一次完整调�
   const rendered = definition.output.render({}, value);
   assert.equal(rendered[0].type, 'text');
   assert.match(rendered[0].text, new RegExp(value.subagent_id));
-  assert.match(rendered[0].text, /只保留 2 个：Read、send_message/);
+  assert.match(rendered[0].text, /只保留你点名的 1 个：Read；/);
 });
 
 // ── ask_user（I12）：子代理的提问通道 ────────────────────────────────────────
@@ -907,7 +917,7 @@ test('D25 knownNames 里没有 send_message ⇒ 不强行注入（且不抛错�
   const empty = planToolFilter([], lean);
   assert.deepEqual(empty.tools, []);
   assert.deepEqual(empty.filter.allow, []);
-  assert.match(toolsNote(empty), /^空清单：本次不给子代理任何工具/);
+  assert.match(toolsNote(empty), /^空清单：本次不下发任何任务能力/);
 });
 
 test('D26 tools: [] 时 send_message 仍在（平台提示照样会被追加）', async () => {
@@ -915,15 +925,28 @@ test('D26 tools: [] 时 send_message 仍在（平台提示照样会被追加）'
   const out = await delegate({ ...BASE_ARGS, tools: [] }, { agent: fx.parent, signal: undefined }, fx.deps);
   assert.deepEqual(fx.ledger.restrict[0].allow, [CONTINUATION_TOOL]);
   assert.deepEqual(out.tools, [CONTINUATION_TOOL]);
-  assert.match(out.tools_note, /^只保留 1 个：send_message/);
+  // 空清单 + 只有续接通道：不许说成"只保留 1 个"（那会因为调用方点了一个名）
+  assert.match(out.tools_note, /^空清单：本次不下发任何任务能力/);
   assert.match(out.tools_note, new RegExp(CONTINUATION_TOOL + ' 是平台续接通道'));
 });
 
 test('D27 tools_note 文案反映 send_message 被保留的原因', () => {
   const plan = planToolFilter(['Read', 'Bash'], new Set(KNOWN));
   const note = toolsNote(plan);
-  assert.match(note, /只保留 3 个：Read、Bash、send_message/);
+  // 「只保留…」不含 send_message —— 它由下一句点名，同一批名字不付两遍钱
+  assert.match(note, /^只保留你点名的 2 个：Read、Bash；/);
   assert.match(note, /send_message 是平台续接通道，不是任务能力，本次一并保留以便回传结果/);
+});
+
+test('D42 只点名 send_message：不计进「只保留 N 个」（它是机制件，不是任务能力）', () => {
+  const plan = planToolFilter([CONTINUATION_TOOL], new Set(KNOWN));
+  // 工具面照旧：它在点名的位置上（D24）
+  assert.deepEqual(plan.tools, [CONTINUATION_TOOL]);
+  // 但"点名了几个任务能力"是 0 —— 否则会谎称「只保留你点名的 1 个：send_message」
+  assert.equal(plan.namedCount, 0);
+  assert.deepEqual(plan.namedTools, []);
+  // 于是落进空清单分支：不说"没有工具"，而由续接通道那句解释它为什么还在
+  assert.match(toolsNote(plan), /^空清单：本次不下发任何任务能力；send_message 是平台续接通道/);
 });
 // ── 影子注册：摘掉平台标记，让那段续接提示不再被追加（I17）──────────────────
 // 平台的判据是子代理**看得见**的 send_message 定义上的一个非枚举 Symbol 标记；本插件在子代理

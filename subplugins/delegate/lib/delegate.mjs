@@ -3,10 +3,13 @@
 // 能力面下发（persona / toolFilter 贴到已建立的子代理身上），以及**子代理的提问通道**
 // （`ask_user`：把子代理的问题以派它的那个调度者的名义问出去，见文件末尾一节）。
 //
-// 这里**零 import**：不碰 cordis、不碰文件系统、不碰真会话对象 —— 全是可离线单测的纯函数
-// （唯一例外 `readRestrictableNames`，它只读调用方 ctx 上的工具视图，喂假对象同样成立）。
-// 见 test/delegate.test.mjs 与 design.md 的 I1..I10。
+// 这里只 import 一份同目录的纯数据表（`./context-tools.mjs`：上下文工具目录），不碰 cordis、
+// 不碰文件系统、不碰真会话对象 —— 全是可离线单测的纯函数（唯一例外 `readRestrictableNames`，
+// 它只读调用方 ctx 上的工具视图，喂假对象同样成立）。
+// 见 test/delegate.test.mjs 与 design.md 的 I1..I10、I19。
 // 插件的服务解析与注册在 ../index.mjs。
+
+import { contextToolNames } from './context-tools.mjs';
 
 /** 工具名：全 DSH 内唯一；调度 persona 里写的就是这个字符串。 */
 export const TOOL_NAME = 'delegate';
@@ -140,7 +143,15 @@ export function readRestrictableNames(parent) {
  * 只要它在本次可用名里，就**无条件**并入最终 allow 清单，不随调用方有没有点名它而变；调用方
  * 已经点名过就不再重复追加。`requested === undefined` 走纯 deny 分支，`send_message` 本来就在
  * 继承目录里，不需要动。`plan.tools` 就是"实际下发给子代理的 allow 清单"：调用方点名的可用名
- * 按点名顺序在前，续接通道追加在末尾；省略 `tools` 时是 `[]`（未过滤的意思写在 tools_note 里）。
+ * 按点名顺序在前，**上下文工具**与续接通道追加在末尾；省略 `tools` 时是 `[]`（未过滤的意思写在
+ * tools_note 里）。
+ *
+ * **上下文工具自动补入**（`./context-tools.mjs` 的目录表）：给了清单就补，调用方不用知道它们。
+ * 这是子代理翻旧账（折叠掉的历史、被裁掉的工具结果、预算额度）要用的那批工具，而调用方想的是
+ * 任务能力，很容易漏 —— 所以由这里兜住，不再靠系统提示词里求模型别忘（旧做法，已删）。
+ * 只补本进程**真注册过**的名字（`knownNames` 是平台 restrict() 的对照表），没装就静默不出现；
+ * `run_code` 与内置 deny 名单里的名字**永不**进自动集（前者会让 restrict 抛错，后者是安全边界）。
+ * `autoAdded` 只记真补进去的那些（调用方自己点名过的不算），tools_note 据此报告。
  *
  * 三条处理口径（`ignored` 与 `tools` 一起回显给调用方，**不静默丢弃**）：
  * - 对照表里没有的名字 → `reason: 'unknown'`，剔除并写进 tools_note；
@@ -149,7 +160,7 @@ export function readRestrictableNames(parent) {
  *
  * @param {unknown} requested `args.tools` 原值
  * @param {Set<string>} knownNames 本次可用的全局工具名
- * @returns {{provided: boolean, denyNames: string[], tools: string[], ignored: {name: string, reason: 'unknown'|'denied'}[], filter: {allow?: string[], deny: string[]}|undefined}}
+ * @returns {{provided: boolean, denyNames: string[], tools: string[], ignored: {name: string, reason: 'unknown'|'denied'}[], autoAdded: string[], namedTools: string[], namedCount: number, filter: {allow?: string[], deny: string[]}|undefined}}
  */
 export function planToolFilter(requested, knownNames) {
   if (!(knownNames instanceof Set)) {
@@ -169,6 +180,10 @@ export function planToolFilter(requested, knownNames) {
       denyNames,
       tools: [],
       ignored: [],
+      // 不过滤 = 子代理本来就继承全部，没有 allow 可补（补了反而是给它开口子）。
+      autoAdded: [],
+      namedTools: [],
+      namedCount: 0,
       // 一个名字都减不掉时（这五个名字都不在本 profile）就没有要下发的滤镜。
       filter: denyNames.length === 0 ? undefined : { deny: denyNames },
     };
@@ -201,6 +216,23 @@ export function planToolFilter(requested, knownNames) {
     tools.push(raw);
   }
 
+  // 调用方点名且通过校验的**任务能力**：`namedCount` 判"空清单"、`namedTools` 就是 tools_note 里要
+  // 逐个列出的那一份。自动补来的与续接通道都不算 —— 它们各自在后面两句里点名，不在这里重复列；
+  // 所以点名了 `send_message` 也要从这里剔掉（只剩它时 `namedCount` 落 0，走"空清单"，语义更准）。
+  // `plan.tools` 不动：它仍留在点名的位置上（D24）。
+  const namedTools = tools.filter((name) => name !== CONTINUATION_TOOL);
+  const namedCount = namedTools.length;
+
+  // 上下文工具补在点名清单之后（重复只算第一次）：这批是子代理干活时会用到的机制工具，
+  // 调用方漏了不该让子代理手上空着。`run_code` 与内置 deny 里的名字永不进来。
+  const autoAdded = [];
+  for (const name of contextToolNames(knownNames)) {
+    if (name === RESERVED_PTC_NAME || BUILTIN_DENY.includes(name) || seen.has(name)) continue;
+    seen.add(name);
+    autoAdded.push(name);
+    tools.push(name);
+  }
+
   // `send_message` 是平台续接通道、不是任务能力（见 `CONTINUATION_TOOL`）：只要它在本次可用名里就
   // **无条件**并入最终 allow 清单，不随调用方有没有点名它而变；点名过就不再重复追加。
   // 省略 `tools` 的纯 deny 分支不剥它（它本来就在继承目录里），所以只在这里动。
@@ -209,12 +241,26 @@ export function planToolFilter(requested, knownNames) {
     tools.push(CONTINUATION_TOOL);
   }
 
-  return { provided: true, denyNames, tools, ignored, filter: { allow: tools, deny: denyNames } };
+  return {
+    provided: true,
+    denyNames,
+    tools,
+    ignored,
+    autoAdded,
+    namedTools,
+    namedCount,
+    filter: { allow: tools, deny: denyNames },
+  };
 }
 
 /**
- * `tools_note`：一句人话，说明这次是"未过滤 = 拿到继承到的全部"还是"只保留 N 个"，
- * 并列出被忽略的点名（未知名 / 内置禁用）。这是给模型看的反馈，不是日志。
+ * `tools_note`：一句人话，说明这次是"未过滤 = 拿到继承到的全部"还是"只保留你点名的 N 个"、
+ * 自动补入了哪些上下文工具，并列出被忽略的点名（未知名 / 内置禁用）。这是给模型看的反馈，不是日志。
+ *
+ * 分句次序固定（模型照着对账）：未过滤/只保留/空清单 → 续接通道 → 自动补入 → 忽略了。
+ * **同一批名字只列一次**：句子只列调用方点名的那几个，自动补入与续接通道各有一句自己点名，
+ * 三句无重叠、并集就是这次完整的工具面。自动补入那句**只在真补入时**出现（N=0 一字不加）：
+ * 它是"我替你补了什么"的事实陈述，没补就不该有。
  *
  * @param {ReturnType<typeof planToolFilter>} plan
  * @returns {string}
@@ -227,13 +273,22 @@ export function toolsNote(plan) {
         ? '未过滤：子代理拿到它继承到的全部工具（本次没有需要减去的内置名单项）'
         : `未过滤：子代理拿到它继承到的全部工具（另按内置 deny 名单减去 ${plan.denyNames.length} 项：${plan.denyNames.join('、')}）`,
     );
-  } else if (plan.tools.length === 0) {
-    parts.push('空清单：本次不给子代理任何工具');
+  } else if (plan.namedCount === 0) {
+    // 调用方一个任务工具都没点名。**不能**说成"什么工具都没有"：上下文工具与续接通道照留，
+    // 那几个名字由下面那句自动补入报出来（见 I19）。
+    parts.push('空清单：本次不下发任何任务能力');
   } else {
-    parts.push(`只保留 ${plan.tools.length} 个：${plan.tools.join('、')}`);
-    if (plan.tools.includes(CONTINUATION_TOOL)) {
-      parts.push(`${CONTINUATION_TOOL} 是平台续接通道，不是任务能力，本次一并保留以便回传结果`);
-    }
+    // 只列**调用方点名的**那几个：自动补入的与续接通道各有一句专门说（下两句），
+    // 在这里再列一遍等于每次委派都为同一批名字付两遍钱。
+    parts.push(`只保留你点名的 ${plan.namedCount} 个：${plan.namedTools.join('、')}`);
+  }
+  // 机制件照留（不是任务能力，也不一定出自调用方的清单）：说清它为什么还在，
+  // 否则模型会以为自己的清单被吞了一部分。
+  if (plan.provided && plan.tools.includes(CONTINUATION_TOOL)) {
+    parts.push(`${CONTINUATION_TOOL} 是平台续接通道，不是任务能力，本次一并保留以便回传结果`);
+  }
+  if (plan.autoAdded.length > 0) {
+    parts.push(`另自动补入上下文工具 ${plan.autoAdded.length} 个：${plan.autoAdded.join('、')}`);
   }
   if (plan.ignored.length > 0) {
     const described = plan.ignored.map(

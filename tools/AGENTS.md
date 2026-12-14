@@ -1,6 +1,6 @@
 # AGENTS.md — tools
 
-`tools/` 有七个脚本：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块 `package.json` 声明的入口（`files` / `main` / `exports` / `dsh.*`）与运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：不许残留安装期写死的上下文工具说明）、`flavors.mjs`（味道组表的单一事实来源，工具名与包名转导出运行期映射表）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有七个脚本：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块 `package.json` 声明的入口（`files` / `main` / `exports` / `dsh.*`）与运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
@@ -13,7 +13,9 @@ node tools/gen-preset-bundle.mjs   # 不带旗标 = plain；不传位置参数�
 # 改过生成器、flavors.mjs 或 agent.cordis.yml → **清单里每个味道都要生成并各自验一遍**。
 # 味道清单只有一份（tools/flavors.mjs）：`resolve-flavor.mjs --list` 逐行给出"味道键 / 稳定目录名 / gen 旗标"。
 # 为什么非跑不可：check-preset 读的是**源文件**（委派行按 4 空格缩进就够它匹配），产物是它的盲区 ——
-# "那段说明在不在 / 名字全不全 / 注错方向 / 自动压缩没关掉"只有 check-bundle-flavor.mjs 钉得住，它自己探测缩进。
+# "那段说明在不在 / 自动压缩没关掉"只有 check-bundle-flavor.mjs 钉得住，它自己探测缩进。
+# 它只 grep `**本会话的上下文工具` 这一个 marker，**不逐名扫描**：fold / delay / budget 是通用英文词，
+# 扫名字会把注释一起误伤。名字那一侧（有没有被手写进源 allow）由 check-preset.mjs 拦。
 node tools/resolve-flavor.mjs --list | while IFS="$(printf '\t')" read -r key dir flags; do
   out="bundle/adg-$(printf '%s' "$key" | tr '+' '-')"
   node tools/gen-preset-bundle.mjs $out $flags && node tools/check-bundle-flavor.mjs "$out/cordis.patch.yml" "$key"
@@ -21,7 +23,8 @@ done
 # 单跑一种：node tools/gen-preset-bundle.mjs --with-billion-context --with-compaction-weave bundle/adg-bili-weave
 # 味道键的记号按固定顺序用 + 连（bili / save-token / weave）；写错会 exit 2「未知的味道键」。旗标可叠加。
 # 探测与味道映射（安装脚本对**每个注入组各问一次**，再拿结果去映射目录与旗标）：
-# 口径是"装了什么才注入什么"：装着才把那一组的全局层工具名写进调度 persona 那段说明（由调度者随每次委派放进 `delegate` 的 `tools`），没装就不注入；
+# 探测只回答"这个 profile 装着哪几组"，据此挑味道目录、决定要不要关 preset realm 的自动压缩；
+# 它**不决定任何工具名** —— 子代理要哪些上下文工具，由 `delegate` 在派发那一刻按本进程实际注册的名字补入；
 # auto 模式下味道由该 profile 自己的探测结果决定（`--<组>=on|off` 才整体覆盖），装完用 check-bundle-flavor.mjs 断言那一份 —— 见根 `AGENTS.md` 红线 10。
 node tools/has-bundle.mjs ~/.dsh/profiles web [desktop ...]                       # 每 profile 一行 "<name>\t<0|1>"（1 = 挂着；缺省探测 billion-context）；正常输出 exit 0，**用法错**（参数不成对等）才 exit 2
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-plugin-save-token    # 换一组问同一个 profile
@@ -51,9 +54,11 @@ node tools/resolve-flavor.mjs --list                                            
 7. **部署清单必须由机检兜住：`package.json` 的 `files`、`install.ps1` / `install.sh` 的手写清单、模块里真实 import 的本地文件，三者任一处加删都要对齐。**
    来源：清单漏一个文件，那个模块装进 profile 后运行期静态 import 解析不到，dsh 启动即 `ERR_MODULE_NOT_FOUND`、整个插件不激活（真实故障：`install.ps1` 的 `$tbFiles` 漏了 `lib\outline.mjs`，`adg-turn-bookmarks` 报 failed to import）；`package.json` 的 `files` 是给 npm pack 用的，安装脚本的清单是另一份，两边漂移不报错、只静默少文件；**靠 `exports` / `dsh.bundle.patch` 加载的文件（如 `client.js`）不在 import 图上，两份同时漏时只有「读 `main`/`exports`/`dsh.*`」这条判据抓得住**。载体：[机检] `node tools/check-subplugin-deploy.mjs` ⇒ exit `0`；负例：从任一清单删掉一个被 import 的文件 ⇒ exit `1` 并指名"运行期 import 了 X，清单没写"。
 
-## 上下文工具组（运行期动态，唯一映射表）
+## 上下文工具组（运行期补入，唯一映射表）
 
-**上下文工具名只能由运行期插件 `adg-context-tools` 按当前 profile 已装插件动态生成，禁止手写进 `preset/agent.cordis.yml`，也禁止在生成物里写死。** 映射表唯一源是 `subplugins/context-tools/lib/catalog.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context → `compress` / `decompress` / `search_context` / `acp_status`；save-token → `save_token_expand`；compaction-weave → `context_compact` / `history_list` / `history_search` / `history_read`；dsh-adg-compact → `fold` / `unfold` / `recall` / `budget` / `delay`）。`tools/flavors.mjs` 从这里转导出，构建期只决定味道目录与 bili 的 `compaction-basic.auto=false`，不再决定提示词里的工具名。装/卸相关插件后，下一次系统提示词组装即按探测结果更新；不要试图在安装脚本里固化名单。
+**上下文工具名既不许进 `preset/agent.cordis.yml`，也不许进生成物：`delegate` 在派发那一刻把它们自动补进那次委派的工具集合。** 名单唯一源是 `subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context → `compress` / `decompress` / `search_context` / `acp_status`，同属该插件的 `acp_cache` 故意不给子代理；save-token → `save_token_expand`；compaction-weave → `context_compact` / `history_list` / `history_search` / `history_read`；dsh-adg-compact → `fold` / `unfold` / `recall` / `budget` / `delay`）。`tools/flavors.mjs` 只从这张表取**包名**；`tools/check-preset.mjs` 直接 import 这张表建"手写即 ERROR"的名单（四组全覆盖，含没有构建期味道条目的 `dsh-adg-compact`）。构建期只剩味道目录与 bili 的 `compaction-basic.auto=false` 两件事。
+
+所以本模块的两个校验各钉一头：`check-preset.mjs` 判"名字没被手写进委派行的 `allow:`"（四组全覆盖；射程就到这里）；`check-bundle-flavor.mjs` 判"生成物里没残留那段会让模型照抄的旧说明"—— 它只 grep `**本会话的上下文工具` 一个 marker，不逐名扫描（理由见上一节）。**补什么由这台机器的 `restrictableNames` 决定**（平台 `restrict()` 用的同一张校验表），装与卸在下一次派发就跟上 —— 不要试图在安装脚本或构建期固化名单，也不要为了"让子代理拿到某个工具"来改本模块。
 
 **改三个旋钮插件的版本 / 包名 / 键集 → 同步 `FACTORY_DEFAULTS` 与 `EXPECTED_ROWS` 的 `name` / `allowedKeys`，并重跑 `node tools/check-preset.mjs`**。`EXPECTED_ROWS` 里每行的 `name` 是期望包名、`allowedKeys` 是该插件 `config:` 认的全部键，`FACTORY_DEFAULTS` 记的是它该有的出厂值。不同步的后果两边都是缺陷：**合法配置被拦下**，或**整行挂载失败被放过**。来源：`@deepseek-ai/dsh-*` 的包名会随 dsh 升级改名，插件也会加删键。载体：[机检] 改完跑 `node tools/check-preset.mjs` ⇒ **exit 0**（ERROR 必须为 0），且报告里委派行清单非空、旋钮生效值行与插件的出厂默认值一致。
 

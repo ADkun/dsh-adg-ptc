@@ -15,6 +15,8 @@ cd subplugins/delegate && node --test test                        # 单元测试
 cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必须加这个 flag
 ```
 
+两份用例文件：`test/delegate.test.mjs`（D 系列：委派本身的边界、能力面窗口、`ask_user`）与 `test/context-tools.test.mjs`（C 系列：上下文工具自动补入，见 R16 / design.md 的 I19）。`node --test test` 两条一起跑。
+
 `node --test` 默认按测试文件起子进程跑用例，而受限沙箱里跨进程的管道 stdio 会被拦（EPERM）；
 `--test-isolation=none` 让用例在同一个进程里跑，绕开那一层（`browser/`、`desktop/`
 加这个 flag 是同一条口径）。
@@ -46,12 +48,14 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | R13 | `ask_user` 的 owner 必须是**派它的那个调度者**（按配对表取回 id、用 `agents.get(id)` 换成活着的那个 Agent 实例）；取不到就**抛错**，禁止退回"以子代理自己的名义问"。 | 用户提问服务在带 agent 时只认 live runtime root：子代理自己问拿 `DELEGATED_CALLER` —— 那不是"问不到人"，而是"看起来问过了却没人能答"。同一性要求（`agents.get(id) === agent`）决定了不能用 id 或快照顶替，dsh 重启后配对表的旧条目也不作数。 | `subplugins/delegate/test/delegate.test.mjs` 的 D15 / D17 / D20；`subplugins/delegate/lib/delegate.mjs` 的 `resolveAskOwner` / `createOwnerIndex` |
 | R14 | 能力面（persona / toolFilter）**只经能力面窗口**下发且 fail-closed：预留 `childId`（`newChildId()`）→ 派发前登记 `createChildFaces()` → `agent/created` 里**同步**贴 `tools.restrict` / persona 段 → `take()` 收口三态（`applied` / `failed` / `pending`）；`failed` 或兜底形状不符 ⇒ **先 `dispose()` 回收再抛错**；返回 id 与预留 id 不一致 ⇒ 抛错；禁止把 persona / toolFilter 塞进平台 request。 | 平台 0.2.x 的 `SubagentStartRequest` 没有这两个字段（塞进去会被静默丢弃），委派缝隙里没有别的入口。**时点**同样是硬要求：`startLocal` 里"装配子代理 → 投递首条 prompt → 返回"是一次性的，等返回再贴就迟了 —— 子代理首轮会带着从 preset 继承来的调度者 persona 定型。下发失败还把子代理留着当成功，等于交出一个"没受限、没 persona"的假成果。 | design.md 的 I7b / I9 / I16；D8 / D22 / D23 / D28–D31 |
 | R15 | `send_message` 是平台续接通道、不是任务能力：只要它在本次可用名里就必须无条件留在 `allow` 里（不随调用方是否点名它而变，`tools: []` 也照留）；**同时**在建立窗口里往子代理**自己的 scope 层**注册一份不带平台标记的同名克隆（影子注册，`shadowSendMessage`），让平台那句续接提示不再被追加 —— 两者缺一不可，**不许**用剥掉工具的方式来消提示。 | 平台在 `startActivation` 时就按子代理继承到的工具目录追加「用 send_message 回传结果」的续接提示（`@deepseek-ai/dsh-subagent` 的 `withContinuableReturnGuidance` / `isAdjacentAgentSendMessageTool`），判据只是那份定义上一个**非枚举** Symbol 标记，平台没有开关。创建后窗口的 `restrict({allow})` 把它剥掉会让提示与工具面自相矛盾（工具没了，提示还在）。影子注册只管摘标记、`execute` 直接复用原定义，工具面语义一字未改。条件化：只在 `knownNames` 里存在时并入（否则 `restrict()` 抛 unknown global tool）；读不到 `send_message` 就跳过影子注册，`ctx.tools` 形状不符则 fail-closed 抛错；同一 scope 重复注册（平台抛 `is already registered in this scope`）按幂等吞掉仍算 `'shadowed'`，**别的注册错误照抛**。**定位口径**：平台里挑起这段续接提示的是 `withContinuableReturnGuidance` / `isAdjacentAgentSendMessageTool` 两个符号 —— 按符号名定位，不按行号硬读（行号随 dsh 版本漂移）。它**不是**内置 deny 的一员，也不得替 `run_code` 开后门。 | D24–D27、D35–D41；`subplugins/delegate/lib/delegate.mjs` 的 `CONTINUATION_TOOL` / `planToolFilter` / `shadowSendMessage`；design.md 的 I17 / I17b |
+| R16 | 上下文工具**只能**由 `lib/context-tools.mjs` 的目录表 ∩ 本进程实际注册的名字（`knownNames`）补入，且只在调用方给了 `tools` 的分支里补；禁止读文件系统/算 mtime/缓存探测结果，禁止把没注册的名字写进 `allow`，也禁止把这段说明写回系统提示词（那里已经不点名任何工具）。`run_code` 与 `BUILTIN_DENY` 里的名字**永不**进自动集；`tools_note` 只在真补入时加一句。 | 这批工具（折叠/回读/预算）是子代理翻旧账要用的，调度者想的是任务能力、必然漏；靠系统提示词求模型照做等于每轮重发一句话还赌它自觉（2026-12-14 已删）。但"补什么"必须是这台机器上**真有**的东西 —— 名字写进 `allow` 而未注册会让整次委派抛 `names unknown global tool`；反过来读文件系统猜装配结果，就是第二个真相源、装/卸插件后立刻漂。 | C1–C6；design.md 的 I19；`subplugins/delegate/lib/context-tools.mjs` |
 
 ## 跨模块路由
 
 | 你要做什么 | 先读 | 再读 |
 |---|---|---|
 | 改工具计划（allow / deny / 忽略口径） | [design.md](design.md) 的「核心数据模型」I1–I6 | [testing-guide.md](testing-guide.md) 的「用例总表」D2–D6 |
+| 改上下文工具名单或补入规则（"哪些名字会自动进工具面"） | [design.md](design.md) 的 I19 | [testing-guide.md](testing-guide.md) 的「用例总表」C1–C6；`subplugins/delegate/lib/context-tools.mjs` 的目录表（`tools/flavors.mjs` 也从这里取包名） |
 | 改派发路径 | `design.md` 的 I4 / I9 / I10 | 平台契约：`@deepseek-ai/dsh-subagent` 的 `SubagentRuntime.startActivation` 与 `SubagentActivationSpec`；`@deepseek-ai/dsh-tool-subagent` 的同名执行路径（参考实现） |
 | 改能力面窗口（能力面载体：预留 id / `agent/created` 监听 / 三态收口） | `design.md` 的 I7 / I7b / I16 | 平台对照：`@deepseek-ai/dsh-subagent` 的 `applyChildOverrides` / `applyChildComposition`、`startLocal` 的时序，`@deepseek-ai/dsh-agent` 的 `agent/created` announce；`testing-guide.md` 的人工 review 项（`agent/created` 的时点） |
 | 改工具名或参数 | `preset/agent.cordis.yml` 的调度 persona（**唯一消费方**；`delegate` 是全局层工具名，**不需要写进 preset 的委派行**） | `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（工具名要能过 preset 的静态自检） |
@@ -66,7 +70,7 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
-| `subplugins/delegate/` 任何文件 | 重装子插件（`install.*`：稳定副本 + `dsh plugin --profile <p> add`）+ **重启 dsh** + 新会话（监听器在插件装载那一刻注册，运行中的旧会话不补挂） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给一个 `tools` 清单；再派一次**不给** persona），按 [testing-guide.md](testing-guide.md) 的「验证 ≠ 装载」核对 `tools_note`、子代理首轮的工具面、首轮有没有调度者 persona 残留，以及子代理**首条 prompt 末尾有没有那段续接提示**（影子注册生效后应当没有） |
+| `subplugins/delegate/` 任何文件 | 重装子插件（`install.*`：稳定副本 + `dsh plugin --profile <p> add`）+ **重启 dsh** + 新会话（监听器在插件装载那一刻注册，运行中的旧会话不补挂） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给一个 `tools` 清单；再派一次**不给** persona），按 [testing-guide.md](testing-guide.md) 的「验证 ≠ 装载」核对 `tools_note`（含「另自动补入上下文工具 N 个」那句是否与子代理自报的工具面对得上）、子代理首轮的工具面、首轮有没有调度者 persona 残留，以及子代理**首条 prompt 末尾有没有那段续接提示**（影子注册生效后应当没有） |
 | 本模块任何 `.md` 文档 | 立即生效（只是文件） | 按 `adg-doc-criterion` 技能的质量红线清单自检 |
 
 **未观测**：装好子插件并重启 dsh 之后，`delegate` 是否真出现在调度者的工具面里、子代理是否真按这一次的 `tools` 与 `persona` 建立（含 `agent/created` 是否恒在首轮装配之前，见 I7b）；量法：在新会话里让调度者用一次 `delegate`（给一个 `tools` 清单、一次**不给** persona），按 [testing-guide.md](testing-guide.md) 的「验证 ≠ 装载」核对 `tools_note` 与子代理**首轮**自报的工具面 / persona 段 —— 首轮不该出现调度者 persona。

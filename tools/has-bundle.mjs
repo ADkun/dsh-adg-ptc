@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // tools/has-bundle.mjs —— 一个 profile 到底算不算"挂着某个 bundle 插件"，两处安装脚本共用一份判据。
 //
-// 为什么单独一个文件：这条判据决定安装侧的**味道选择** ——
-//   1. preset 生成物要不要在调度 persona 上追加该插件的上下文工具说明（见 gen-preset-bundle.mjs）；
-//   2. 这个 profile 该拿哪一份生成物（味道与目录名见 tools/flavors.mjs）。
-// 它只决定**味道**（这个 profile 该拿哪一份生成物），与任何插件启不启用无关。
+// 为什么单独一个文件：这条判据决定安装侧的**味道选择** —— 这个 profile 该拿哪一份生成物
+// （味道与目录名见 tools/flavors.mjs）、要不要关 preset realm 的自动压缩。
+// 它**不决定任何工具名**：子代理要哪些上下文工具，由 `delegate` 在派发那一刻按本进程实际注册的名字
+// 补入（装没装、注册了什么，平台自己知道；这里既不该也不必要去猜）。
 // 判据写成两份（install.ps1 一份、install.sh 一份）迟早会漂，漂了的后果不是"少个能力"就是"子代理一委派
 // 就抛 names unknown global tool"，所以两边都调这里。
 //

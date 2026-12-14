@@ -87,18 +87,15 @@ if (-not $Profiles -or $Profiles.Count -eq 0) {
 if ($Profiles.Count -eq 0) { throw "在 $profilesDir 下没找到可装 preset 的 profile（判据：dsh.profile.bundles 含 @deepseek-ai/dsh-web-app）" }
 
 # ── 0. 注入组探测（billion-context / save-token / compaction-weave；三组各探一次）────
-# 口径：**先探测该环境下是否装有对应插件；装了才注入它的工具名**（这正是 auto 的语义）。
-# 判据只有一条，决定这个 profile 的子代理能看见哪些全局层工具：
-#   子代理要不要看见某个插件的全局层工具（bili 的 compress / decompress / search_context / acp_status；
-#      save-token 的 save_token_expand；compaction-weave 的 context_compact / history_list / history_search /
-#      history_read）。这决定该 profile 链接哪一种味道的生成物（八种味道、各一个稳定目录，见文件头）。
-#      **按 profile 决定**：给没装的 profile 注入，调度者照那段说明把它们写进委派时会被 delegate 逐条
-#      剔掉（tools_note 里写明"这次没有这个工具名"，子代理拿不到）；反过来给装了的不注入，子代理就收到该
-#      插件的指令却没有工具可调（bili 的压缩指令 / save-token 的 `[save-token #id] … Call the
-#      save_token_expand tool` 通知 / weave 的压缩回执与归档提示里点名的 history_*）—— 两头都是缺陷，
-#      所以不能再用"宁可少给"一刀切。
+# 口径：**先探测这个 profile 装了哪几个 bundle，据此挑味道目录、决定要不要关 preset realm 的自动压缩。**
+# 工具名一个都不由这里决定 —— 补哪些上下文工具是 `delegate` 派发时按本进程实际注册的名字算的
+# （目录表 `subplugins/delegate/lib/context-tools.mjs`），**与味道无关**。
+# 判据只有一条，决定这个 profile 链接哪一种味道的生成物（八种味道、各一个稳定目录，见文件头）：
+#   挂了 billion-context 的 profile 必须关掉 preset realm 里 compaction-basic 的自动压缩（否则两边抢着
+#   折叠同一段历史），没挂的 profile 里它是唯一的压缩手段、绝不能关 —— 这个键只能二选一，所以按 profile 选。
+#   探错一组的后果只有这一条：挑错目录、`auto` 写错；子代理该拿到哪些工具名不受影响。
 #      `-BillionContext on|off` / `-SaveToken on|off` / `-CompactionWeave on|off` 是**整体覆盖**
-#      （所有目标 profile 同一味道），auto 才是按 profile 选；三组彼此独立，各探各的、各注入各的。
+#      （所有目标 profile 同一味道），auto 才是按 profile 选；三组彼此独立，各探各的 —— 探的是"装没装"，不是"注不注入"。
 # 判据在 tools\has-bundle.mjs（bili 用缺省包名，save-token 加 --package=dsh-plugin-save-token，
 # compaction-weave 加 --package=dsh-compaction-weave）：
 # 每个组两条判据都要成立才算"装着"，两处安装脚本共用一份实现，不要在这里重写。
@@ -191,7 +188,7 @@ foreach ($name in @($Profiles)) {
   if ($biliWanted[[string]$name]) { $flavorNoteParts += 'bili：关掉 preset realm 的 compaction-basic auto' }
   if ($saveTokenWanted[[string]$name]) { $flavorNoteParts += 'save-token（兼容目录，无构建期差异）' }
   if ($weaveWanted[[string]$name]) { $flavorNoteParts += 'compaction-weave（兼容目录，无构建期差异）' }
-  $flavorNote = $(if ($flavorNoteParts.Count -gt 0) { "构建期差异：$($flavorNoteParts -join ' + ')；工具名列表由运行期动态生成" } else { '无构建期差异（工具名列表由运行期动态生成）' })
+  $flavorNote = $(if ($flavorNoteParts.Count -gt 0) { "构建期差异：$($flavorNoteParts -join ' + ')；工具名与味道无关（由 delegate 派发时补入）" } else { '无构建期差异（工具名与味道无关，由 delegate 派发时补入）' })
   Write-Host "  味道 -> $name : $flavor（$flavorNote）"
 }
 # 覆盖开关与探测结果对不上时必须明说：判断错的那一方不是少个能力就是每次委派都挂（红线 7）。
@@ -390,7 +387,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
   New-Item -ItemType Directory -Force -Path (Join-Path $delegateDest 'lib') | Out-Null
-  $delegateFiles = @('index.mjs', 'lib\delegate.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+  $delegateFiles = @('index.mjs', 'lib\delegate.mjs', 'lib\context-tools.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $delegateCopied = 0
   $delegateMissing = @()
   foreach ($rel in $delegateFiles) {
@@ -508,47 +505,11 @@ if ($SkipPackages) {
   }
 }
 
-# ── 2b-5. subplugins/context-tools/ 插件（动态上下文工具委派提示）──────────────────────
-# 与 2b / 2b-1 / 2b-2 / 2b-3 / 2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
-# 它不注册任何工具：在 agent/created 时给 Adg PTC preset 的 agent 注册一段系统提示词 section；
-# 正文是 provider，每次组装时按当前 profile 实际安装的相关插件动态生成「派子代理要带上哪些工具名」。
-# 漏装的后果：新建 Adg 会话的系统提示词里没有这段说明（子代理可能收得到插件 nudge 却没有工具）。
-$ctxToolsSrc = Join-Path $here 'subplugins\context-tools'
-$ctxToolsDest = Join-Path $root 'plugins\adg-context-tools'
-$ctxToolsNote = ''
-$ctxToolsSkipped = $false
-# 4c-11 的断言要用它；先初始化，免得某个分支没赋值就被读。
-$ctxToolsInProfile = ''
-if ($SkipPackages) {
-  $ctxToolsNote = '跳过（-SkipPackages）'
-  $ctxToolsSkipped = $true
-} elseif (-not (Test-Path -LiteralPath (Join-Path $ctxToolsSrc 'package.json'))) {
-  $ctxToolsNote = "未找到 $ctxToolsSrc，跳过 subplugins/context-tools/ 插件部署"
-  $ctxToolsSkipped = $true
-} else {
-  # 与 package.json 的 files 字段故意不同：多一个 package.json（稳定副本要能当包被 dsh plugin add 解析）。
-  New-Item -ItemType Directory -Force -Path (Join-Path $ctxToolsDest 'lib') | Out-Null
-  $ctxToolsFiles = @('index.mjs', 'lib\catalog.mjs', 'lib\probe.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
-  $ctxToolsCopied = 0
-  $ctxToolsMissing = @()
-  foreach ($rel in $ctxToolsFiles) {
-    $from = Join-Path $ctxToolsSrc $rel
-    if (-not (Test-Path -LiteralPath $from)) { $ctxToolsMissing += $rel; continue }
-    $to = Join-Path $ctxToolsDest $rel
-    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
-    if ($same) { continue }
-    Copy-Item -Force -LiteralPath $from -Destination $to
-    $ctxToolsCopied += 1
-  }
-  if ($ctxToolsMissing.Count -gt 0) {
-    $ctxToolsNote = "subplugins/context-tools/ 部署不完整：源里缺 $($ctxToolsMissing -join ', ')"
-    $ctxToolsSkipped = $true
-  } elseif ($ctxToolsCopied -gt 0) {
-    $ctxToolsNote = "subplugins/context-tools/ 插件 -> $ctxToolsDest（本次更新 $ctxToolsCopied 个文件）"
-  } else {
-    $ctxToolsNote = "subplugins/context-tools/ 插件 -> $ctxToolsDest（已是最新，无需拷贝）"
-  }
-}
+# ── 2b-5.（已退场）subplugins/context-tools/ 插件 ───────────────────────────────────────
+# 2026-12-14 起不再有这一格：该插件只干一件事 —— 往系统提示词里塞「派子代理时要把这些上下文工具名
+# 一并写进 tools」。那句话改由 `delegate` 派发时自己承担（见 subplugins/delegate/lib/context-tools.mjs
+# 的目录表与 lib/delegate.mjs 的 planToolFilter）：自动补进那次委派的工具集合，系统提示词里不再有它。
+# 编号不重排（旧说明里的 2b-5 仍指这一格）；装过它的 profile 由 4c-10 的迁移摘除。
 
 # ── 2b-6. subplugins/tool-parallel/ 插件（并行执行提示）────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 / 2b-4 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
@@ -995,8 +956,9 @@ if ($SkipPackages) {
 # 把它编译成 bundle\adg-*\cordis.patch.yml，再拷进 $DSH_HOME\bundles\ 下各味道自己的稳定目录。
 # 源文件永远只有 preset\preset.yml + preset\agent.cordis.yml；bundle\adg-*\ 是构建产物
 # （在 .gitignore 里），每次安装都重新生成，所以没有人需要手改 patch。
-# 各注入组的工具名**只进生成物**、不进源文件（见 tools\gen-preset-bundle.mjs 与 tools\flavors.mjs 的注释），
-# 所以同一份源文件要按味道各生成一份。
+# 各注入组的工具名**既不进源文件、也不进生成物**：由 `delegate` 派发时按本进程实际注册的名字补入
+# （见 subplugins\delegate\lib\context-tools.mjs 的目录表与 lib\delegate.mjs 的 planToolFilter）。
+# 味道仍要各生成一份，但差异只剩 bili 那一行 `compaction-basic.auto`。
 # **每种味道都无条件生成**：省掉"这一跑要不要重建那一份"的判断，稳定目录里的形状永远等于它该有的形状。
 # 味道表**不在本脚本里手抄**：`node tools\resolve-flavor.mjs --list` 一次给出全部味道的
 # "味道键 / 稳定目录名 / gen 旗标"（拼法只写在 tools\flavors.mjs），以后再加入注入组不用改这里。
@@ -1012,7 +974,7 @@ foreach ($line in @(Get-Content -LiteralPath $flavorListLog -Encoding UTF8)) {
   $key = [string]$genParts[0]
   $flags = @(([string]$genParts[2] -split ' ') | Where-Object { $_ -ne '' })
   $autoNote = $(if ($flags -contains '--with-billion-context') { ' + compaction-basic auto: false' } else { '' })
-  $note = $(if ($flags.Count -eq 0) { '无构建期差异（工具名列表由运行期动态生成）' } else { "构建期旗标 $($flags -join ' ')$autoNote；工具名列表由运行期动态生成" })
+  $note = $(if ($flags.Count -eq 0) { '无构建期差异（工具名与味道无关，由 delegate 派发时补入）' } else { "构建期旗标 $($flags -join ' ')$autoNote；工具名与味道无关（由 delegate 派发时补入）" })
   $genFlavors += [ordered]@{
     flavor = $key
     out = (Join-Path $here ("bundle\adg-" + ($key -replace '\+', '-')))
@@ -1367,52 +1329,26 @@ foreach ($name in $Profiles) {
     }
   }
 
-  # 4c-10. adg-context-tools 插件（动态上下文工具提示）也装进这个 profile。
-  # 与 4c-8 同形。漏装的后果：系统提示词里没有那段「派子代理要带上哪些工具名」的说明（不报错、不崩）。
-  if ($ctxToolsSkipped) {
-    $installNotes += "$name : adg-context-tools 未部署（$ctxToolsNote）—— 系统提示词里不会有动态上下文工具说明"
-  } else {
-    $ctxToolsInProfile = Join-Path $profileDir "node_modules\adg-context-tools\package.json"
-    $ctxToolsNeedInstall = -not (Test-Path -LiteralPath $ctxToolsInProfile)
-    if (-not $ctxToolsNeedInstall) {
-      $installNotes += "$name : adg-context-tools 已经在 node_modules 里"
-    } elseif (-not $dshInvoke) {
-      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-context-tools 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$ctxToolsDest`""
-    } else {
-      Push-Location $profileDir
-      try {
-        $ctxToolsLog = Join-Path $profileDir 'pnpm-adg-context-tools.log'
-        cmd /c "$dshInvoke plugin --profile $name add `"file:$ctxToolsDest`" > `"$ctxToolsLog`" 2>&1"
-        $ctxToolsExit = $LASTEXITCODE
-      } finally { Pop-Location }
-      if (Test-Path -LiteralPath $ctxToolsInProfile) {
-        Remove-Item -LiteralPath $ctxToolsLog -Force -ErrorAction SilentlyContinue
-        $installNotes += "$name : 已装 adg-context-tools（dsh plugin add exit $ctxToolsExit）"
-      } else {
-        $installNotes += "$name : adg-context-tools 没装进 $profileDir（dsh plugin add exit $ctxToolsExit）—— 关掉 dsh 后重跑本脚本（日志 $ctxToolsLog）"
-        if (Test-Path -LiteralPath $ctxToolsLog) { Write-Host (Get-Content -LiteralPath $ctxToolsLog -Raw -Encoding UTF8) }
-      }
-    }
+  # 4c-10.（改任）adg-context-tools 已停用 —— 把装过它的 profile 从 dsh.profile.bundles 里摘掉。
+  # 原来这一格是「装 adg-context-tools」（那段「派子代理要带上哪些工具名」的系统提示词说明）。
+  # 那份责任现在归 `delegate`：派发时自动把上下文工具补进那次委派的工具集合（design.md 的 I19），
+  # 所以这个插件连同它的提示词一起退场。
+  # 摘掉即停用：dsh 的 profile-boot 按 dsh.profile.bundles 的顺序组装 patch 层，不在列表里的包不加载。
+  # 磁盘上的东西一分不少：profile 的 node_modules 与 package.json 的 dependencies 各留一份（删包要走
+  # pnpm；把 bundle 行加回去也还能恢复旧行为），用户根下 $DSH_HOME/plugins/adg-context-tools 的稳定副本
+  # 也留着 —— 它已不在任何 bundles 里，不会被加载。本步写的 <profile>/package.json.bak-adg-bundle 是
+  # **每次摘除时覆盖写**的整份拷贝（写于摘之前那一刻），不是"首装前的原始文件"。
+  $staleCtxTools = 'adg-context-tools'
+  $staleJson = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+  if (@($staleJson.dsh.profile.bundles) -contains $staleCtxTools) {
+    Copy-Item -LiteralPath $manifest -Destination "$manifest.bak-adg-bundle" -Force
+    $staleJson.dsh.profile.bundles = @(@($staleJson.dsh.profile.bundles) | Where-Object { $_ -ne $staleCtxTools })
+    [System.IO.File]::WriteAllText($manifest, ($staleJson | ConvertTo-Json -Depth 10), $utf8NoBom)
+    $installNotes += "$name : 已停用旧的 adg-context-tools（从 dsh.profile.bundles 摘掉；node_modules 里的残留不动，重启 dsh 后系统提示词里不再有那段说明）"
   }
 
-  # 4c-11. 读回来断言 adg-context-tools 的三格（判据与 4c-1 / 4c-3 / 4c-5 / 4c-7 / 4c-9 一样）。
-  if (-not $ctxToolsSkipped) {
-    $ctxToolsReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    $ctxToolsDepLine = @($ctxToolsReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-context-tools' }).Count -gt 0
-    $ctxToolsListedLine = @($ctxToolsReread.dsh.profile.bundles) -contains 'adg-context-tools'
-    $ctxToolsPkgName = ''
-    if (Test-Path -LiteralPath $ctxToolsInProfile) {
-      $ctxToolsPkgName = (Get-Content -LiteralPath $ctxToolsInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
-    }
-    if ($ctxToolsPkgName -ne 'adg-context-tools') { $ctxToolsNeedInstall = $true }
-    if ($ctxToolsDepLine -and $ctxToolsListedLine -and ($ctxToolsPkgName -eq 'adg-context-tools')) {
-      $installNotes += "$name : adg-context-tools 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
-    } elseif ($ctxToolsPkgName -eq 'adg-context-tools') {
-      $installNotes += "$name : adg-context-tools 包在位，但 manifest 缺一格（dependencies=$ctxToolsDepLine / dsh.profile.bundles=$ctxToolsListedLine）—— 手工补上再重启"
-    } else {
-      $installNotes += "$name : adg-context-tools **没装进 node_modules**（dependencies=$ctxToolsDepLine / dsh.profile.bundles=$ctxToolsListedLine）—— 系统提示词里不会有动态上下文工具说明"
-    }
-  }
+  # 4c-11.（已退场）adg-context-tools 的三格断言 —— 该插件已删除，这一格没有断言可做。
+  # 编号不重排（旧说明里的 4c-11 仍指这一格）：摘除结果在 4c-10 的迁移里报。
 
   # 4c-12. adg-tool-parallel 插件（并行执行提示）也装进这个 profile。
   # 与 4c-8 同形（file: 依赖 + reconcile）。漏装的后果：任何会话的系统提示词里
@@ -1887,7 +1823,6 @@ foreach ($spec in @(
     @{ Pkg = 'adg-delegate'; Dest = $delegateDest; Files = $delegateFiles },
     @{ Pkg = 'adg-settings'; Dest = $settingsDest; Files = $settingsFiles },
     @{ Pkg = 'adg-skill-inject'; Dest = $injectDest; Files = $injectFiles },
-    @{ Pkg = 'adg-context-tools'; Dest = $ctxToolsDest; Files = $ctxToolsFiles },
     @{ Pkg = 'adg-tool-parallel'; Dest = $parallelDest; Files = $parallelFiles },
     @{ Pkg = 'adg-turn-bookmarks'; Dest = $tbDest; Files = $tbFiles },
     @{ Pkg = 'adg-harness-identity'; Dest = $harnessDest; Files = $harnessFiles },
@@ -1946,7 +1881,6 @@ Write-Host "  notify  -> $notifyNote（notify_user 工具；每个 profile 的�
 Write-Host "  delegate -> $delegateNote（delegate 工具 —— 现有的**唯一委派入口**；只有调度智能体拿得到，子代理的永禁名单里有 delegate / ask_user_question / agent。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
 Write-Host "  settings -> $settingsNote（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
 Write-Host "  skill-inject -> $injectNote（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 thinking-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
-Write-Host "  context-tools -> $ctxToolsNote（动态上下文工具提示：每次组装系统提示词时探测当前 profile 装了哪些相关插件，并生成「派子代理要带上哪些工具名」的说明；不注册工具）"
 Write-Host "  turn-bookmarks -> $tbNote（轮次书签：每轮末尾一颗星标，收藏的轮次在右侧目录栏轨道条上染成粉色、正文提问行左侧加粉线；跳转仍走 dsh 原生轨道按钮；书签存会话目录 sidecar，不注册工具）"
 Write-Host "  tool-parallel -> $parallelNote（并行执行提示：给**每个** agent（调度者与子代理都算，不按 preset、不按呈现模式设门槛）在自己的 scope 上注册一段系统提示词，讲清无依赖的调用该一次全发、有依赖的串行接、平台按每个工具自己的并发安全声明调度（没声明的一律独占形成 barrier）；PTC 呈现的会话正文多一句 run_code 特例；末尾那份可并发/独占清单每次组装时现算，不写死工具名；不注册工具）"
 Write-Host "  harness-identity -> $harnessNote（去除系统提示词固定段：给每个 adg-ptc 的 agent 在自己的 scope 上注册三段同名（harness:identity / harness:source / app:web-surface）空文本 section，覆盖掉平台开头那行 'You are an AI agent, powered by DeepSeek Harness.' 与 checkout 段、Web GUI 段；不注册工具）"

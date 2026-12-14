@@ -9,7 +9,7 @@ last_reviewed: 2026-10-19
 
 两层验证，别把它们混成一层：
 
-- **机制层**（自动化、可离线）：工具计划、请求装配、唯一派发路径的分支、能力面在建立窗口的下发（含兜底与失败回收）、错误口径、入口与 bundle 的形状 —— 全在 `subplugins/delegate/test/delegate.test.mjs` 里，用假服务与假调用方跑。
+- **机制层**（自动化、可离线）：工具计划、请求装配、唯一派发路径的分支、能力面在建立窗口的下发（含兜底与失败回收）、错误口径、入口与 bundle 的形状 —— 在 `test/delegate.test.mjs`（D 系列）；上下文工具的自动补入在 `test/context-tools.test.mjs`（C 系列）。两份都用假服务与假调用方跑。
 - **装载层**（只能重启后观测）：`cordis.patch.yml` 能不能被 loader 装载、`delegate` 真出现在调度者的工具面里、子代理真的按这次的 `toolFilter` 与 `persona` 建立（含建立窗口与首轮装配的先后）—— 单元测试与静态自检都看不到这些。
 
 ## 命令
@@ -52,6 +52,7 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | D25 | `planToolFilter` | `knownNames` 不含 `send_message` ⇒ 不注入（`allow` 只留点名的可用名）且不抛错；`tools: []` 在无通道时仍是空清单 + 「空清单」 | I17 / I6 | D25 |
 | D26 | `delegate` + 假子代理 | `tools: []`（有 `send_message`）⇒ 假子代理 `restrict` 收到的 `allow` 恰为 `['send_message']`（平台提示照样会被追加） | I17 | D26 |
 | D27 | `toolsNote` | 保留 `send_message` 时文案含「send_message 是平台续接通道，不是任务能力，本次一并保留以便回传结果」 | I17 | D27 |
+| D42 | `planToolFilter` / `toolsNote` | **只**点名 `send_message` ⇒ `plan.tools` 仍是它（留在点名位置），但 `namedCount === 0`、`namedTools === []`，落进「空清单」分支（不说成「只保留你点名的 1 个」），紧接续接通道那句 | I17 / I19 | D42 |
 | D28 | `delegate` + 假 runtime 的**建立窗口回调** | 能力面在 `startActivation` **返回之前**就贴上（回调里 `restrict` 与 persona 段各一次）；返回后**不再**重复贴（同名段重复注册会抛）；头一轮装配看到的就是这次的 persona | I7b / I16 | D28 |
 | D29 | `delegate` + 关闭建立窗口的假 runtime | 漏过建立窗口（`take` 回 `pending`）⇒ 退回创建后窗口贴**一次**（persona 段照样落到子代理身上，兜底不静默） | I7b / I16 | D29 |
 | D30 | 建立窗口里贴失败 | 子代理 `ctx` 缺 `systemPrompt` ⇒ 监听器**不吞**该结论：`delegate` 取回 `failed` 后先 `dispose()` 再抛原始错误（`systemPrompt\.section 不可用`） | I9 / I7b | D30 |
@@ -66,8 +67,14 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | D39 | `ctx.tools` 形状不符 | `child.ctx.tools.get` / `register` 缺一或不是函数 ⇒ `shadowSendMessage` 抛错（消息含「tools.get / register 不是函数」）；`createChildFaces().applyFor` **不抛**、`status` 记 `failed` 并留原始错误（与 D34 同一纪律，不许把「没遮蔽」当「已遮蔽」回报） | I17b / I9 | D39 |
 | D40 | 同 scope 重复注册（影子幂等） | 假 `register` 照真实现的样子在第二次同名注册时抛 `tool "send_message" is already registered in this scope` ⇒ `shadowSendMessage` 仍返回 `'shadowed'`，注册条目只有一条；同一次 `applyChildFace` 连贴两次都返回 `['toolFilter','persona','shadowSendMessage']`（第二次不降级成失败）；两次都真调了 `register`（幂等是吞重复注册，不是跳过调用） | I17b | D40 |
 | D41 | 注册抛别的错误 | 假 `register` 抛与重复注册无关的错误 ⇒ `shadowSendMessage` **照抛**（不拿幂等当挡箭牌）；`createChildFaces().applyFor` 仍不抛、`status` 记 `failed` 并留原始错误（与 D34 / D39 同一纪律） | I17b / I9 | D41 |
+| C1 | `CONTEXT_TOOL_GROUPS` / `contextToolNames` | 目录表四组、冻结、组键与 `tools/flavors.mjs` 的构建期组一致；`contextToolNames` 只回对照表里有的名字、按目录顺序（不受 `Set` 插入顺序影响）、一个都没装时回空数组 | I19 | `test/context-tools.test.mjs` C1 |
+| C2 | `planToolFilter` | 点名在前、自动补的在后（`['Read','Bash']` ⇒ `Read、Bash、六个上下文工具、send_message`）；`autoAdded` 与 `tools` 里补进来的那几个一致；`filter.allow` 与 `tools` 是同一份；点名过的 `fold` 留在点名处、不重复追加 | I19 / I17 | C2 |
+| C3 | `planToolFilter` 的特殊分支 | 省略 `tools` ⇒ `autoAdded` 为空、滤镜只有 `deny`；`tools: []` ⇒ 只剩上下文工具 + `send_message`、`namedCount === 0`；瘦 profile（`['Read','delegate']`）⇒ 补不出东西也不报错；点名的未知名只进 `ignored`，自动补来的名字不混进去 | I19 / I3 | C3 |
+| C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 6 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `send_message`） | I19 | C4 |
+| C5 | `toolsNote` 的 N=0 | 没补入（相关插件都没装 / 调用方已点名全部上下文工具 / 省略了 `tools`）⇒ 一个字都不加；空清单先写「空清单：本次不下发任何任务能力」，再报补入的那几个 | I19 | C5 |
+| C6 | `delegate` 端到端（假 subagents + 假 services） | `restrict` 收到的 `allow`、回报的 `tools`、`tools_note` 里那句说的是**同一份**清单；空清单只留机制件；省略 `tools` 时不下发 `allow`；瘦 profile 与改造前逐字一致 | I19 / I16 | C6 |
 
-**测试纪律**：造工具定义一律用**真的** `defineTool`（作者侧 schema 方言与 `output` 硬要求只有真实现判得了）；假件只替换服务、调用方与子代理运行时，**不**替换 schema 编译器。假 `subagents` 只实现 `startActivation`（平台唯一入口）并记录 `dispose`，它的 `onCreate` 回调模拟平台"装配子代理 → `agent/created` → 投递首条 prompt → 返回"的**建立窗口**；假子代理用 ledger 记下 `restrict` / `section` / `registered` 的每次调用 —— persona / toolFilter / 影子注册都在建立窗口贴，测试就在这个窗口的**接收端**断言；假子代理的 `ctx.tools` 要成对给出 `get` / `register`（缺省让 `get` 一律回 `undefined`，老用例自然走影子注册的 `'absent'` 分支）。要造「带平台标记」的假 `send_message`，用真的 `defineTool` 再用 `Object.defineProperty(definition, Symbol.for('dsh.subagent.adjacentAgentSendMessageTool'), { value: true })` 补标记（缺省 `enumerable: false` 正是被测的那一点）—— 测试自己拼这个 Symbol，**不 import** 平台内部符号。用例之间不共享可变状态，所以可以任意顺序、并发跑。
+**测试纪律**：造工具定义一律用**真的** `defineTool`（作者侧 schema 方言与 `output` 硬要求只有真实现判得了）；假件只替换服务、调用方与子代理运行时，**不**替换 schema 编译器。假 `subagents` 只实现 `startActivation`（平台唯一入口）并记录 `dispose`，它的 `onCreate` 回调模拟平台"装配子代理 → `agent/created` → 投递首条 prompt → 返回"的**建立窗口**；假子代理用 ledger 记下 `restrict` / `section` / `registered` 的每次调用 —— persona / toolFilter / 影子注册都在建立窗口贴，测试就在这个窗口的**接收端**断言；假子代理的 `ctx.tools` 要成对给出 `get` / `register`（缺省让 `get` 一律回 `undefined`，老用例自然走影子注册的 `'absent'` 分支）。要造「带平台标记」的假 `send_message`，用真的 `defineTool` 再用 `Object.defineProperty(definition, Symbol.for('dsh.subagent.adjacentAgentSendMessageTool'), { value: true })` 补标记（缺省 `enumerable: false` 正是被测的那一点）—— 测试自己拼这个 Symbol，**不 import** 平台内部符号。用例之间不共享可变状态，所以可以任意顺序、并发跑。D 系列夹具的 `KNOWN` **刻意不含任何上下文工具**（放进来的话每条 allow 断言都会跟着目录表漂）；"补了谁、补在哪儿"由 C 系列用自带的最小夹具覆盖（那边复用 `createChildFaces`，不复制 D 系列那套完整夹具）。
 
 ## 迁移矩阵
 
@@ -108,6 +115,7 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 **未观测**：并发多条委派时对照表读数的稳定性；量法：并发派两条，断言两条的 `tools` / `tools_note` 一致。
 **未观测**：`ask_user` 的登录墙端到端链路（子代理开有头窗口 → 直接问用户 → 用户在卡片上作答 → 答复回到子代理 → 它自己复核登录态并继续）；量法：在真站点登录墙前派一次带 `ask_user` 的浏览器委派，读转写：它这一轮调的是 `ask_user` 还是 `notify_user`、卡片落在哪个会话、拿到答复后有没有先复核登录态再继续。
 **未观测**：配对表跨越 dsh 重启 / 子代理被 `send_message` 续起之后还能不能取到活着的调度者（预期：重启后旧条目查不到活实例 ⇒ 抛错；续起同一进程内的子代理 ⇒ 仍能问）；量法：派一个带 `ask_user` 的子代理，让它先只报一句、用 `send_message` 续起后再问一次，观察是 `asked_as: 'scheduler'` 还是那条"委派你的调度者此刻不是活着的会话"。
+**未观测**：I19 的"装了谁就补谁"在真机上是否成立（单元测试喂的是假对照表，只能证明合并与文案）；量法：重启 dsh 后在新会话里派一个子代理（`tools` 只给一个任务能力），核对 `tools_note` 里那句的名字与子代理首轮自报的工具面逐个相同；换一个没装任何相关插件的 profile 再派一次，那句应当整个不出现。
 **未观测**：I17 / I17b 在真实会话里的端到端效果 —— 那段续接提示是否真的不再出现在子代理**首条** prompt 末尾、子代理首轮能否真的调到 `send_message` 并把结果回传、父代理这一轮是否只收到一条结果（机制层只证明「子代理 scope 层里那份 `send_message` 不带平台标记」与「本插件保留了这个通道」）；量法：新会话里让调度者用一次 `delegate`（给 `tools: []`），让子代理**首轮就**报告自己的工具面里有没有 `send_message`、并真的调一次 `send_message` 回传结果，与 `tools_note` 比对；再把它的首条 prompt 末尾取出来，断言**没有** `Your parent agent id is` 那段，且父代理这一轮只收到一条结算、不是两条。
 
 ## 交付前的最小闭环

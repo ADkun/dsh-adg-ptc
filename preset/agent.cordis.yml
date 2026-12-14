@@ -25,10 +25,11 @@
 #   5. 不给委派行写 `maxDepth`（写 0 会让每一次委派失败），也不给任何请求写
 #      `maxTokens` / `agentOptions` / `reasoningEffort`。
 #   6. `delegate` 的 `tools` 里不写 `workflow` / `ralph`，也不写 `skill`。
-#   7. 构建期注入的工具名（billion-context 的 `compress` / `decompress` / `search_context` /
-#      `acp_status`，save-token 的 `save_token_expand`）与 `compaction-basic` 的 `config.auto`
-#      只能由 `tools/gen-preset-bundle.mjs` 按探测结果注入（清单在 `tools/flavors.mjs`），
-#      不许手写进本文件 —— `tools/check-preset.mjs` 会把它们判成 ERROR。
+#   7. 上下文工具名**一个都不写进本文件、也不进生成物**：`delegate` 在派发那一刻按本进程实际注册
+#      的名字自动补进那次委派（目录表唯一源 `subplugins/delegate/lib/context-tools.mjs`）。
+#      写进委派行的 `allow:` 会被 `tools/check-preset.mjs` 判成 ERROR（写在别处它扫不到，靠 review ——
+#      而本文件的注释会被原样拷进生成物，所以哪儿都不许写）。构建期只剩两件事：挑味道目录、按探测结果
+#      给 `compaction-basic` 写 `config.auto`（`tools/gen-preset-bundle.mjs`）。
 #   8. 调度 persona 的 `prefix` 块当前为空 —— 正文已迁到 `skills/agsi-elegance/SKILL.md`，
 #      由 `adg-skill-inject` 注入；禁止回填旧七段或复制技能正文（逐条判据见
 #      `preset/testing-guide.md` 的 SV1–SV4）。
@@ -285,11 +286,9 @@
     #      disabled 的 codex/claude-code 行同理 —— 名字缺失的后果是"**这一次委派**失败"，
     #      不是挂载失败。有 pwsh 的委派要同时给 job_list / job_output / job_kill，
     #      否则"后台跑了但取不回来"。
-    #   3. 本文件里**不许**出现任何**构建期注入**的名字：三个注入组（billion-context 的
-    #      compress / decompress / search_context / acp_status、save-token 的 save_token_expand、
-    #      compaction-weave 的 context_compact / history_list / history_search / history_read）
-    #      由别的 bundle 注册在**全局层**，装了才存在，所以只由 `node tools/gen-preset-bundle.mjs`
-    #      按目标 profile 注入（清单唯一来源 `tools/flavors.mjs`，见 AGENTS.md 红线 10）。
+    #   3. 本文件里**不许**出现任何上下文工具名：那几个名字由别的 bundle 注册在**全局层**（装了才
+    #      存在），写死即可能让一次委派抛 unknown global tool。`delegate` 派发时会按本进程实际注册
+    #      的名字自动补入 —— 名单唯一源 `subplugins/delegate/lib/context-tools.mjs`（见 AGENTS.md 红线 10）。
     #
     # 为什么没有通用 `subagent` / `subagent_fork` 行：子代理继承父代理这套 composition，
     # 一旦保留通用行，子代理就能绕过自己的范围再开一个不受限的子代理；上面那条对 `agent`

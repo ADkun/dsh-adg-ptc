@@ -40,8 +40,9 @@
 //      除外：`compaction-basic` 的 `auto` 是**构建期注入**的键（红线 10）—— 源文件里出现就报错，
 //      指向 `node tools/gen-preset-bundle.mjs --with-billion-context`（它按 bili 自己的
 //      `dsh.bundle.patch.yml` 往生成物里写 `auto: false`，见 README「与 billion-context 协同」）。
-//      同理，别的 bundle 注册到全局层的工具名（billion-context 的四个上下文工具、save-token 的
-//      `save_token_expand`）也只能出现在生成物里：清单来自 tools/flavors.mjs，本脚本**不另抄一份**。
+//      另一类禁区是**上下文工具名**（billion-context 的 `compress` / save-token 的 `save_token_expand` /
+//      dsh-adg-compact 的 `fold` …）：它们既不进源文件、也不进生成物，由 `delegate` 派发时自动补入
+//      （红线 10）。清单直接取 subplugins/delegate/lib/context-tools.mjs 的目录表，本脚本**不另抄一份**。
 //
 // 用法：
 //   node tools/check-preset.mjs                                  # 校验仓库里的 preset/
@@ -59,6 +60,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
 import { GROUP_ORDER, INJECTION_GROUPS } from './flavors.mjs'
+import { CONTEXT_TOOL_GROUPS } from '../subplugins/delegate/lib/context-tools.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const target = resolve(process.argv[2] ?? join(here, '..', 'preset', 'agent.cordis.yml'))
@@ -143,27 +145,27 @@ const SCHEDULER_ONLY = new Map([
 ])
 
 /**
- * 由**构建期**注入、不该出现在源文件里的名字：别的 bundle 注册到全局层的工具。
+ * 由**别的 bundle** 注册在全局层、不该出现在源文件里的名字：上下文工具那一批。
  * 本文件（preset/agent.cordis.yml）是单一事实来源，必须对"没装那个 bundle"的机器也成立 ——
  * 那些名字在未挂载时**不存在**，写进 allow 会让每一次委派当场抛 `names unknown global tool`。
- * 要它们生效请走生成那一步：`node tools/gen-preset-bundle.mjs <该组的旗标>`
- * （install.ps1 / install.sh 会探测目标 profile 挂了哪些组，自动带上对应旗标）。
- * 清单**从 tools/flavors.mjs 推导**，不在这里另抄一份 —— 抄了就会漂，漂了就是"委派全失败"或"漏注入"。
- * 值里的 `notInjected` 是那组里**故意不注入**的名字（例如 bili 的 acp_cache）：同样算红线 10 违规，
- * 提示语不同（它的修法是改清单，不是加旗标）。
+ * 它们**不需要被写进任何地方**：`delegate` 在派发那一刻按本进程实际注册的名字自动补入
+ * （根 AGENTS.md 红线 10）；这里只需要拦住"有人把它手写回源文件"。
+ * 清单**直接取运行期目录表**（四组全覆盖，含 flavor 组表里没有条目的 dsh-adg-compact）：
+ * 本文件与 tools/flavors.mjs 都不另抄 —— 抄了就会漂，漂了就是"委派全失败"或"漏补入"。
+ * flavors 的 `notInjected` 补上目录表**刻意不收**的那几个（acp_cache）：同样算红线 10 违规，
+ * 只是提示语多一句"修法要同时改两份名单"。
  */
-const BUILD_TIME_INJECTED_TOOLS = new Map()
+const FOREIGN_BUNDLE_TOOLS = new Map()
+for (const group of CONTEXT_TOOL_GROUPS) {
+  const reason = `${group.package} 注册的全局工具：只有装了该 bundle 的 profile 里才有，由 delegate 派发时按本进程实际注册的名字自动补入`
+  for (const tool of group.tools) FOREIGN_BUNDLE_TOOLS.set(tool, reason)
+}
 for (const group of GROUP_ORDER) {
-  const spec = INJECTION_GROUPS[group]
-  for (const tool of spec.tools) {
-    BUILD_TIME_INJECTED_TOOLS.set(tool, { flag: spec.flag, reason: spec.sourceReason, notInjected: false })
-  }
-  for (const tool of spec.notInjected) {
-    BUILD_TIME_INJECTED_TOOLS.set(tool, {
-      flag: spec.flag,
-      reason: `${spec.sourceReason}（注意：gen 的注入清单里**没有**这个，需要它请改 tools/flavors.mjs 里 ${group} 组的 tools）`,
-      notInjected: true,
-    })
+  for (const tool of INJECTION_GROUPS[group].notInjected) {
+    FOREIGN_BUNDLE_TOOLS.set(
+      tool,
+      `故意不给子代理的上下文工具。注意：要改它得同时动 tools/flavors.mjs 里 ${group} 组的 notInjected 与 subplugins/delegate/lib/context-tools.mjs 的目录表`,
+    )
   }
 }
 
@@ -277,9 +279,8 @@ for (const row of activeRows) {
   if (!row.hasAllow) warn(`第 ${row.line} 行 ${row.id}：没有 toolFilter —— 这是现在刻意的形态（能力面由 delegate 的 tools 逐次给）；写着它只会把 capability 固定在挂载期`)
   else if (row.allow.length === 0) fail(`第 ${row.line} 行 ${row.id}：toolFilter.allow 为空——restrict() 只看 allow/deny，空 allow 等于什么都不给；要么删掉这个键，要么填名字`)
   for (const tool of row.allow) {
-    if (BUILD_TIME_INJECTED_TOOLS.has(tool)) {
-      const injected = BUILD_TIME_INJECTED_TOOLS.get(tool)
-      fail(`第 ${row.line} 行 ${row.id}：allow 里的 "${tool}" 是构建期注入的名字（${injected.reason}）——不要手写进源文件，用 node tools/gen-preset-bundle.mjs ${injected.flag} 生成`)
+    if (FOREIGN_BUNDLE_TOOLS.has(tool)) {
+      fail(`第 ${row.line} 行 ${row.id}：allow 里的 "${tool}" 是别的 bundle 注册的上下文工具（${FOREIGN_BUNDLE_TOOLS.get(tool)}）——不要手写进源文件：没装那个 bundle 的机器上它不存在，restrict() 会抛 names unknown global tool`)
       continue
     }
     if (SCHEDULER_ONLY.has(tool)) {

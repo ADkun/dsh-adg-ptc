@@ -20,10 +20,9 @@
 //   node tools/gen-preset-bundle.mjs --with-compaction-weave  # 兼容旗标；安装期已无提示词差异
 //   （旗标可叠加；味道键/目录名由 tools/flavors.mjs 统一定义）
 //
-// **工具名列表已不再由本脚本注入。** 那段「用 delegate 派子代理时必须写进 tools 的名字」现在是运行期
-// 插件 `subplugins/context-tools`（包名 `adg-context-tools`）的职责：它每次组装系统提示词时探测当前
-// profile 装了哪些相关插件，再按 `lib/catalog.mjs` 的映射表拼出说明。这样安装后装/卸插件不需要重新
-// 生成 bundle，也不会留下过时的工具名。
+// **工具名不进生成物。** 子代理要用的上下文工具名由 `delegate` 在派发那一刻自动补进那次委派的工具
+// 集合（目录表在 subplugins/delegate/lib/context-tools.mjs，合并逻辑在 lib/delegate.mjs 的
+// planToolFilter）：装了什么补什么，装/卸插件不用重新生成 bundle，也不会留下过时的名字。
 //
 // `--with-billion-context` 仅保留一个与工具列表无关的构建期差异：给 `compaction` 组的
 // `compaction-basic` 注入 `config: {auto: false}` —— 与 billion-context 自己的 profile 层补丁同键同值。
@@ -93,10 +92,10 @@ function fail(message) {
 }
 
 /**
- * 注入清单不写在这里：组表、工具名、味道键、目录名都在 `tools/flavors.mjs`（单一事实来源）。
- * 从某个版本起，**工具名列表改由运行期插件 `adg-context-tools` 动态生成**：它每次组装系统提示词时
- * 探测当前 profile 装了哪些相关插件，再拼出那段说明。本脚本只保留一个与工具清单无关的构建期差异：
- * 给挂了 billion-context 的 profile 关掉 preset realm 里的自动压缩（见 disableAutoCompaction）。
+ * 组表、工具名、味道键、目录名都在 `tools/flavors.mjs`（单一事实来源）；**工具名不进生成物**——
+ * 它们在运行期由 `delegate` 按本进程实际注册的名字补入（见文件头的说明）。所以本脚本只剩一个与
+ * 工具清单无关的构建期差异：给挂了 billion-context 的 profile 关掉 preset realm 里的自动压缩
+ * （见 disableAutoCompaction）。
  */
 
 /**
@@ -236,7 +235,7 @@ for (const group of ACTIVE_GROUPS) {
   if (spec.autoCompactionOff) {
     process.stdout.write(`  ${group.padEnd(19)}已注入：compaction-basic 的 auto 设为 false\n`)
   } else {
-    process.stdout.write(`  ${group.padEnd(19)}无构建期差异（工具名列表由运行期插件 adg-context-tools 动态生成）\n`)
+    process.stdout.write(`  ${group.padEnd(19)}无构建期差异（工具名改由 delegate 派发时自动补入，生成物里不写）\n`)
   }
 }
 process.stdout.write('  package.json      来自 preset/bundle.package.json\n')

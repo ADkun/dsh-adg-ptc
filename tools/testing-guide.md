@@ -54,14 +54,13 @@ last_reviewed: 2026-10-05
 | G-8 | 分工不混用 | 判"该用哪个脚本" | — | 人：`check-preset.mjs` 管 `agent.cordis.yml` 的**语义硬约束**，生成器管**形状与嵌缩进**；谁都不覆盖对方 |
 | G-9 | 生成物的运行期效果 | 装进 profile 后看真实挂载 | — | **未观测**：见文末「未观测」 |
 | F-0 | 全部味道的生成 + 断言 | 按 `node tools/resolve-flavor.mjs --list` 的每一行跑 `node tools/gen-preset-bundle.mjs bundle/adg-<记号> <旗标> && node tools/check-bundle-flavor.mjs bundle/adg-<记号>/cordis.patch.yml <味道键>`（单跑一种：`node tools/gen-preset-bundle.mjs --with-billion-context --with-compaction-weave bundle/adg-bili-weave`） | — | 机检：**清单里每一行都退出码 `0`**（条目数 = 2^组数，别把条数写死）。改了 `tools/flavors.mjs`、`tools/gen-preset-bundle.mjs` 或 `preset/agent.cordis.yml` 就必须全跑：`check-preset.mjs` 只看源文件，产物是它的盲区 |
-| F-1 | 逐味道的残留与 auto 断言 | 看 F-0 每条断言各自的报告行 | — | 机检：每种味道都先看到 `context-tools[dynamic]`；生成物里不得出现 `**本会话的上下文工具` 旧说明（出现即 ERROR）；不含 `bili` 的味道报 `compaction-basic[auto=未写]`，含 `bili` 的报 `auto=false` |
-| F-2 | 运行期名单的次序与内容 | `cd subplugins/context-tools && node --test test` | — | 机检：`context-tools.test.mjs` 断言句内顺序按映射表、四组组合与可扩展映射均正确；生成物本身不再承载名单，不能拿产物核名单 |
+| F-1 | 逐味道的残留与 auto 断言 | 看 F-0 每条断言各自的报告行 | — | 机检：每种味道的报告首行都是 `context-tools[absent]`；生成物里不得出现 `**本会话的上下文工具` 旧说明（出现即 ERROR）；不含 `bili` 的味道报 `compaction-basic[auto=未写]`，含 `bili` 的报 `auto=false` |
+| F-2 | 自动补入的名单、次序与去重 | `cd subplugins/delegate && node --test --test-isolation=none test`（C 系列） | — | 机检：C1 判目录表与 `contextToolNames` 的过滤、顺序、去重；C2 判合并次序（点名的在前、自动补的在后，重复只算第一次）；C6 端到端判 `restrict()` 收到的 `allow` 与返回的 `tools` / `tools_note` 三者一致。生成物本身不承载名单，**不能拿产物核名单** |
 | F-3 | `compaction-basic` 的 `auto` | 报告里的 `compaction-basic[auto=…]` 行 | — | 机检：不含 `bili` 的味道（`plain` / `save-token` / `weave` / `save-token+weave`）报 `auto=未写`；含 `bili` 的报 `auto=false`（这个键只在 bili 组激活时注入；weave 组不要求它） |
-| F-4 | 负例：生成物残留旧说明 | 在 plain 产物里临时插一行 `**本会话的上下文工具`，按 `plain` 断 | — | 机检：退出码 `1`；报告 `context-tools[dynamic]`；一条 `ERROR`（生成物里仍有 1 段旧说明）；末行 `不通过：1 个错误（plain 味道 / 1 行报告）` |
+| F-4 | 负例：生成物残留旧说明 | 在 plain 产物里临时插一行 `**本会话的上下文工具`，按 `plain` 断 | — | 机检：退出码 `1`；报告行变成 `context-tools[LEAK 1]`；一条 `ERROR`（生成物里仍有 1 段旧说明）；末行 `不通过：1 个错误（plain 味道 / 2 行报告）` |
 | F-5 | 负例：错味道的 auto | 拿 bili 产物按 `plain` 断 | — | 机检：退出码 `1`；报告 `compaction-basic[auto=false]`；一条 `ERROR`（味道 plain 不该有 config.auto）；末行 `不通过：1 个错误（plain 味道 / 1 行报告）` |
 | F-6 | 负例：未知味道键 | `node tools/check-bundle-flavor.mjs bundle/adg-plain/cordis.patch.yml nope` | — | 机检：退出码 `2`、stderr `未知的味道键：nope（可用：<flavorKeys() 全集>）`（全集与 `resolve-flavor.mjs --list` 一致，别手抄成固定集合 —— 现役 8 种） |
-| F-7 | `notInjected` 的名字 | 读 `check-bundle-flavor.mjs` 与 `flavors.mjs` 的 `NEVER_INJECTED = notInjectedFor(GROUP_ORDER)` | — | 人：`acp_cache` 出现在任何味道里都应报 `ERROR …：那段说明里出现 acp_cache：它们不在任何注入清单里（gen 脚本与 tools/flavors.mjs 的清单需对齐）` |
-| F-8 | 手写注入名进源文件（反向守卫） | 夹具 A 的委派行（`- id: agent` 那一段，本身刻意不写 `allow`）临时补一段 `allow:`，在末尾分别加 `save_token_expand`、`acp_cache`、`compress` 三行，各跑一次 `node tools/check-preset.mjs <夹具>` | I1 的推论 | 机检：三条都退出码 `1`、末行 `不通过：1 个错误，<N> 个警告`；报错文本里点名该名字、说明它是构建期注入的名字，并指回对应的生成旗标（`acp_cache` 那条例外：括注里多一句"gen 的注入清单里**没有**这个，需要它请改 `tools/flavors.mjs` 里 billion-context 组的 `tools`"）。名字清单由校验器从 `tools/flavors.mjs` **推导**，不另抄 |
+| F-7 | 手写上下文工具名进源文件（反向守卫） | 夹具 A 的委派行（`- id: agent` 那一段，本身刻意不写 `allow`）临时补一段 `allow:`，在末尾分别加 `save_token_expand`、`acp_cache`、`compress` 三行，各跑一次 `node tools/check-preset.mjs <夹具>` | I1 的推论 | 机检：三条都退出码 `1`；报错文本里点名该名字、说明这类名字由 `delegate` 在派发时按本进程实际注册的名字自动补入、**不许手写**（`acp_cache` 那支多一句：这类名字故意不给子代理，真需要请同时改 `tools/flavors.mjs` 的 `notInjected` 与 `subplugins/delegate/lib/context-tools.mjs` 的目录表）；**不再指回任何生成旗标**（那会把人引去改一个与工具名无关的开关）。名字清单由校验器直接 `import` `subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS`（四组全覆盖），只额外从 `tools/flavors.mjs` 的 `notInjected` 补 `acp_cache` —— 不另抄 |
 | F-9 | 手写 `config.auto` 进源文件 | 在夹具 A 的 `compaction-basic` 行 `config:` 下加 `auto: false`，跑校验器与 `node tools/gen-preset-bundle.mjs --with-billion-context <临时出目录>` | — | 机检：两条都退出码 `1`（校验器报"构建期注入的键"；生成器拒绝叠加第二份 `config`）。这个键在插件的 `allowedKeys` 里，所以它必须**单独**一条规则挡住，不能靠"未知键"那条 |
 | F-10 | 生成物里委派行恰好一条 | 拿一份产物按它自己的味道断 | — | 机检：``ERROR 委派行应当恰好一条 `- id: agent`，实际 N 条``、退出码 `1` |
 | P-1 | 逐组探测 | `node tools/has-bundle.mjs ~/.dsh/profiles <profile...>`（缺省探测 billion-context），再换 `--package=dsh-plugin-save-token` / `--package=dsh-compaction-weave` 问同一批 profile | — | 机检：每 profile 一行 `<name>\t<0\|1>`、**退出码恒 0**（挂没挂是数据，不是错误）；缺参数退出码 `2` |
@@ -75,7 +74,7 @@ last_reviewed: 2026-10-05
 | D-3 | 两处同时漏（靠 exports 加载的 client.js） | 同时从 `$tbFiles` 与 `subplugins/turn-bookmarks/package.json` 的 `files` 删 `client.js` | — | 机检：exit 1，报 `main/exports/dsh 指向 client.js` —— 专抓"不经 import、靠 manifest 加载"的盲区 |
 | D-4 | 入口在 `cli.mjs` | 在 `subplugins/notify/cli.mjs` 里 import 一个清单外的新文件 | — | 机检：exit 1，报 `cli.mjs 运行期 import 了 …`（清单里每个 JS 文件都当入口，不写死 index/client） |
 | D-5 | 新增模块没配部署 | 造一个带 `package.json` 的 `subplugins/scaffold/` | — | 机检：exit 1，报 `subplugins/scaffold 有 package.json，但 install.ps1 里没有任何部署块把它当源目录` |
-| D-6 | 两份脚本清单漂移 | 只从 `install.sh` 的 `for ctx_tools_rel in …` 删掉 `lib/probe.mjs` | — | 机检：exit 1，报 `install.sh 与 install.ps1 对 subplugins/context-tools 的部署清单不一致：仅 ps 有 [lib/probe.mjs]` |
+| D-6 | 两份脚本清单漂移 | 只从 `install.sh` 的 `for delegate_rel in …` 删掉 `lib/context-tools.mjs` | — | 机检：exit 1，报 `install.sh 与 install.ps1 对 subplugins/delegate 的部署清单不一致：仅 ps 有 [lib/context-tools.mjs]` |
 
 ## 迁移矩阵
 
@@ -166,7 +165,7 @@ last_reviewed: 2026-10-05
 
 ## 未观测
 
-- **未观测**：全部味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：把某一份装进目标 profile（`install.*` 或 `plugin_manager` 的 `install_bundle`）→ 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（把那段说明里的名字写进那次 `tools`），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `context_compact`，`bili+save-token` 应看得见那 5 个，`bili+save-token+weave` 应看得见全部 9 个）。
+- **未观测**：全部味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：把某一份装进目标 profile（`install.*` 或 `plugin_manager` 的 `install_bundle`）→ 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（只点名任务能力，上下文工具应当自动补进来），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `context_compact`，`bili+save-token` 应看得见那 5 个，`bili+save-token+weave` 应看得见全部 9 个）。
 - **未观测**：装了 compaction-weave 时，带 `context_compact` / `history_*` 的子代理是否真能调用（本仓库只按"包装着"探测并注入名字；weave 的引擎在它把配置树里那条压缩行改名之后才注册这几个工具，而 preset realm 里的 `compaction-basic` 是否被它改名、与 profile 层是否冲突，都没有在本机量过）；量法：装 weave 的 profile → 重启 dsh → 新会话里派一个带这四个名字的子代理，让它调一次 `history_list` 并报返回值；再在调度者侧调一次 `context_compact` 看回执。
 - **未观测**：装了 save-token 时派出的子代理收到 `[save-token #id]` 通知后是否真去调 `save_token_expand`；量法：新会话里派一次会产出大工具结果的任务，看转写里有没有那次调用与它的回执（通知文本逐字点名该工具名，所以"通知到了但没调"与"通知没到"要分开看）。
 - **未观测**：preset realm 里 `compaction-basic` 的 `auto: false` 是否真的关掉了原生自动折叠（产物断言只证明**键写对了**）；量法：Adg 转写里找自动折叠的痕迹（与手动 `/compact`、bili 的压缩路径对齐），确认没有非预期折叠，且手动 `/compact` 仍可用。

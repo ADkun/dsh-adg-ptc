@@ -17,7 +17,7 @@ last_reviewed: 2026-12-14
 
 | 目标 | 验收判据 | 状态 | 关联 |
 |---|---|---|---|
-| 子插件健康自检：每个子插件能自己回答「我依赖的外部契约还在不在」，并由一条总入口一次跑完 —— 本仓已有十四个子插件，DSH 每次升级都可能让某一个静默失效（插件不激活只打一行 warning） | ① 每个 `subplugins/<dir>` 提供零依赖 `health.mjs`，只检查自己依赖的外部契约（client 锚点选择器 / 槽位名 / 服务名 / section 名 / 包名能否解析），不复跑业务逻辑；② `node tools/check-plugins-health.mjs` 输出一张表（模块 / 检查项 / 通过·失效 / 证据），全通过 exit 0、任一失效 exit 1；③ 人为改坏一个契约（例如替换 `data-slot="conversation.input.model"`）时，只点名受影响模块且退出码非 0，其余模块不得误报；④ 覆盖「装了没加载」：profile 的 `node_modules/<包名>` 存在而 `dsh.profile.bundles` 里缺该包时判失效 | approved | `AGENTS.md` 的 Quality Gates |
+| 子插件健康自检：每个子插件能自己回答「我依赖的外部契约还在不在」，并由一条总入口一次跑完 —— 本仓已有十三个子插件，DSH 每次升级都可能让某一个静默失效（插件不激活只打一行 warning） | ① 每个 `subplugins/<dir>` 提供零依赖 `health.mjs`，只检查自己依赖的外部契约（client 锚点选择器 / 槽位名 / 服务名 / section 名 / 包名能否解析），不复跑业务逻辑；② `node tools/check-plugins-health.mjs` 输出一张表（模块 / 检查项 / 通过·失效 / 证据），全通过 exit 0、任一失效 exit 1；③ 人为改坏一个契约（例如替换 `data-slot="conversation.input.model"`）时，只点名受影响模块且退出码非 0，其余模块不得误报；④ 覆盖「装了没加载」：profile 的 `node_modules/<包名>` 存在而 `dsh.profile.bundles` 里缺该包时判失效 | approved | `AGENTS.md` 的 Quality Gates |
 
 ## 待决策
 

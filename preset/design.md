@@ -30,7 +30,7 @@ last_reviewed: 2026-10-15
 
 **挂载方式**：本 preset 是一个 **bundle** —— `preset/bundle.package.json` 声明包清单与 `dsh.bundle.patch`，生成物的 patch 里只有一行 `- insert:`，内含一条 Loader 声明（`id: preset-adg-ptc`、`name: '@deepseek-ai/dsh-agent-preset'`、`config: {id: adg-ptc, name, description, order: 20, plugins: [...源文件原样...]}`）。**同一个 profile 里 `preset-adg-ptc` 只能有一个"家"**（bundle 或 profile 补丁二者之一）：两份同 id 的 `insert:` 行是危险形状，不要制造。
 
-**依赖（同仓库）**：`tools/check-preset.mjs`（静态判据）、`tools/gen-preset-bundle.mjs` 与 `tools/flavors.mjs`（味道与注入清单的唯一来源）、`tools/check-bundle-flavor.mjs`（产物侧断言）、`subplugins/delegate/`（全局工具 `delegate` 的注册方，**唯一委派入口**）、`browser/`（命令行契约）、`subplugins/notify/`（`notify_user` 的注册方）。
+**依赖（同仓库）**：`tools/check-preset.mjs`（静态判据）、`tools/gen-preset-bundle.mjs` 与 `tools/flavors.mjs`（味道键与稳定目录名的唯一来源；工具名不经过它）、`tools/check-bundle-flavor.mjs`（产物侧断言）、`subplugins/delegate/`（全局工具 `delegate` 的注册方，**唯一委派入口**）、`browser/`（命令行契约）、`subplugins/notify/`（`notify_user` 的注册方）。
 
 **被依赖**：`install.*`（按探测结果选味道并注册）、根 `README.md`（人向说明）。
 
@@ -86,7 +86,7 @@ stateDiagram-v2
 
 - 不变量：
   - **I8**：active 委派行的 `config.toolName` 全文件唯一，且**恰好有一条**的 `toolName` 是 `agent` —— 它就是本 preset 唯一的委派入口（`provider: spawn`、`backgroundMode: continuable` 对它是硬要求）；其余同组行只能以 `disabled: true` 存在。
-  - **I9**：工具面只能写已注册的工具名 —— 委派行的 `toolFilter.allow` 里写未知名会让 `restrict()` 抛 `names unknown global tool …`、那次委派当场失败；经 `delegate` 的 `tools` 点名的未知名由插件**剔除后逐条写进 `tools_note`**（不抛错，但不许静默丢掉），`run_code` 一律当场抛错。`bash` / `read_image` / `subagent_codex` / `subagent_claude_code` 是**条件性注册**的名字（目标环境未必有，自检只给 WARN）；构建期注入的那几个名字禁止手写。
+  - **I9**：工具面只能写已注册的工具名 —— 委派行的 `toolFilter.allow` 里写未知名会让 `restrict()` 抛 `names unknown global tool …`、那次委派当场失败；经 `delegate` 的 `tools` 点名的未知名由插件**剔除后逐条写进 `tools_note`**（不抛错，但不许静默丢掉），`run_code` 一律当场抛错。`bash` / `read_image` / `subagent_codex` / `subagent_claude_code` 是**条件性注册**的名字（目标环境未必有，自检只给 WARN）；别的 bundle 注册的上下文工具名禁止手写（它们由 `delegate` 在派发时按本进程实际注册的名字自动补入，见 `subplugins/delegate/design.md` 的 I19）。
   - **I10**：子代理的工具面不得含任何"能再开子代理"的名字（`agent` / `delegate`；闸门是 `adg-delegate` 的内置 deny + 平台深度默认 1）。`workflow` / `ralph` 原来也在这条里：`workflow` / `ralph` 不在本 composition 的注册面里（名字不存在）⇒ 写进任何 `allow` 属于**未知名**，`restrict()` 当场抛 `names unknown global tool …`（不再是"策略越界 WARN"）。
   - **I11**：委派行的 `config.backgroundMode` 必须 `continuable`（本 preset 委派一律后台接续；`delegate` 默认也是后台）。
   - **I12**：委派行不得写 `maxDepth`，`delegate` 也不得给子代理传 `maxDepth`（写 `0` 会让每次委派以 `subagent depth 1 exceeds maxDepth 0` 失败）。
@@ -118,7 +118,7 @@ stateDiagram-v2
 
 - **实现制品**：`preset/agent.cordis.yml`（组合文本，唯一真相源）。
 - **模式显示元数据**：`preset/preset.yml` 的顶层标量 `name` / `description` / `order`（`order: 20`）；生成器缺了它们会 exit 1。
-- **bundle 生成入口与形状**：`node tools/gen-preset-bundle.mjs [旗标] [<outDir>]` 读那三份源文件，写 `<outDir>/{cordis.patch.yml,package.json}`；patch 内容是一行 `insert:` 内含 Loader 声明行（见「依赖关系」的挂载方式）。味道键、稳定目录名与注入清单的唯一来源是 `tools/flavors.mjs`。
+- **bundle 生成入口与形状**：`node tools/gen-preset-bundle.mjs [旗标] [<outDir>]` 读那三份源文件，写 `<outDir>/{cordis.patch.yml,package.json}`；patch 内容是一行 `insert:` 内含 Loader 声明行（见「依赖关系」的挂载方式）。味道键与稳定目录名的唯一来源是 `tools/flavors.mjs`；**工具名一个都不经过它**（那批由 `delegate` 派发时按本进程实际注册的名字补入，目录表在 `subplugins/delegate/lib/context-tools.mjs`）。
 - **委派入口与工具面**：全局工具 `delegate`（由第一方子插件 `adg-delegate` 注册，**只有调度智能体拿得到**）+ `delegation` 组那条唯一委派行 `agent`（`@deepseek-ai/dsh-tool-subagent`）。调度者能派谁**不是一个固定名单**：它每次现给 `tools` 与可选 `persona`，不另建契约副本；`delegate` 的参数与 deny 名单以 `subplugins/delegate/design.md` 为准。
 - **自动化任务（scheduled tasks）**：`preset/agent.cordis.yml` 挂 `- id: tool-schedule`（`@deepseek-ai/dsh-tool-schedule`），它在 preset scope 注册四个模型面工具 `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit`；`schedule` 服务由 host 组合（`dsh-web-app/cordis.patch.yml`）在 root scope 提供（与 standard / cordis / ptc 内置 preset 的挂法同形）。**这四个工具是调度者专用**：`runForCaller` 对 `delegationDepthOf(agent) > 0` 的子代理返回 `subagent_session`（"A delegated subagent cannot use scheduled tasks."）—— 所以永远不要把它们写进任何一次委派的 `tools`。host 未提供 `schedule` 服务时该行经 `ctx.inject(['schedule'], …)` 保持惰性（不注册、不报错）。
 
@@ -136,7 +136,7 @@ stateDiagram-v2
 | R6 | 禁止给委派行写 `maxDepth`，也禁止 `delegate` 给子代理传 `maxDepth`（见 I12：`subagent depth 1 exceeds maxDepth 0` 会让每次委派失败）。 | 组合文本 + `subplugins/delegate/AGENTS.md` 的 R6 | `[机检]` |
 | R7 | 禁止给任何请求设 `maxTokens` / `agentOptions` / `reasoningEffort`（见 I13）。理由：输出只占账单很小一份，压它损伤质量。 | 组合文本 | `[机检]` |
 | R8 | 工具面只能写已注册的工具名（见 I9）。理由：`dsh-tools` 的 `restrict()` 遇到未知名直接抛 `names unknown global tool …`。 | `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（合法名单的唯一来源）+ `subplugins/delegate/AGENTS.md` 的 R2 / R3 | `[机检]` |
-| R9 | 构建期注入组的名字只能由构建期注入，禁止手写进源文件 —— 目前三组：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不注入）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`；三组彼此独立，各探各的、各注入各的。理由：两头都是缺陷 —— **不给**时这些插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件**时名字不存在，经 `delegate` 的 `tools` 点名会被剔进 `tools_note`，写进静态 `allow` 则撞 R8 当场抛错。所以口径是"源文件中立、生成物按探测决定"。 | 清单唯一来源 `tools/flavors.mjs` 的 `INJECTION_GROUPS` | `[机检]` |
+| R9 | 别的 bundle 注册的上下文工具名禁止手写进源文件、也禁止写进生成物 —— 四个来源：billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不给子代理）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`、dsh-adg-compact 的 `fold` / `unfold` / `recall` / `budget` / `delay`。理由：两头都是缺陷 —— **不给**时这些插件的指令与通知只看自己的 config、不看这个请求有没有那些工具，子代理会收到"去调某个工具"却没有工具可调；**给了但目标 profile 没装那个插件**时名字不存在，经 `delegate` 的 `tools` 点名会被剔进 `tools_note`，写进静态 `allow` 则撞 R8 当场抛错。所以口径是"源文件中立、生成物不写、派发时由 `delegate` 按本进程实际注册的名字补入"。 | 目录表唯一来源 `subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS`；`tools/flavors.mjs` 只取包名与审计名单 | `[机检]` |
 | R10 | 禁止删掉或绕过浏览器任务的权限闸门。理由：浏览器驱动在受限文件策略下会失败（表现为非零退出码与 `拒绝访问` 一类错误），而子代理的权限在**委派那一刻**被捕获、子代理不能自升权。**事后补救**只有一条路：停掉重派（新权限只对"切换之后新开的"子代理生效）；禁止把闸门写成"切完权限旧子代理就自动能用"。 | `skills/adg-browser-use/SKILL.md` + 一次真实委派 | `[评]`+`[人]` |
 | R11 | 禁止把权限闸门写成"权限强制"或安全边界。理由：它是**提示级**的；写成强制会让调度者放弃如实交代环境，反而更容易在受限环境里白跑一轮。同样禁止把补救路径写成"父代理一定能给子代理升到完全权限"：子会话的权限在委派那一刻就定了，父代理升上去也改不了它，只能重派。 | `skills/adg-browser-use/SKILL.md`（受限沙箱起不来、登录墙 → 停手如实报出） | `[评]` |
 | R12 | 禁止给子代理平台的 `ask_user_question`（它只认 live runtime root，子代理调用拿 `DELEGATED_CALLER`），也禁止把"子代理停手 → 把未决问题写进最终结果 → 等调度者转达"当成默认做法（见 I17）：子代理要问人就给它 `ask_user` —— 那一问以**派它的调度者**为 owner，卡片落在调度者与用户对话的那个会话里，答复直接回到子代理手上，它当场接着干；`ask_user` 因此必须留在可给名单里。人工介入这件事没有次数上限。 | `subplugins/delegate/design.md` + `adg-delegate` 的 `BUILTIN_DENY` 与 `MUST_BE_AVAILABLE_TO_CHILDREN` | `[机检]`+`[评]` |
