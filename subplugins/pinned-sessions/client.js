@@ -1530,6 +1530,32 @@ window.__ModuleLoader__.load({
       const watch = source => {
         if (source && typeof source.subscribe === 'function') stops.push(source.subscribe(repaint));
       };
+      // uiSession.sessionStatus 在 0.3.x 是「点服务」(uiSession.sessionStatus)：直接点属性会走
+      // cordis 的 inject 守卫，抛 "cannot get property 'uiSession.sessionStatus' without inject"。
+      // 改用 ctx.get 按全名取（不经守卫）；0.2.2 上它是 uiSession 的普通属性，ctx.get 取不到再
+      // 退回属性（且只有当它确实是带 getSnapshot 的对象时才用），两版都不抛。
+      let sessionStatus;
+      let statusWatched = false;
+      const resolveSessionStatus = () => {
+        try {
+          const dotted = ctx.get('uiSession.sessionStatus');
+          if (dotted !== undefined) return dotted;
+        } catch (error) { /* 名字不成立（0.2.2）：当作没有 */ }
+        if (uiSession !== undefined) {
+          try {
+            const prop = uiSession.sessionStatus;
+            if (prop !== undefined && typeof prop.getSnapshot === 'function') return prop;
+          } catch (error) { /* 0.3.x：点属性会抛 without inject，忽略 */ }
+        }
+        return undefined;
+      };
+      const bindStatus = () => {
+        if (sessionStatus === undefined) sessionStatus = resolveSessionStatus();
+        if (sessionStatus !== undefined && !statusWatched) {
+          watch(sessionStatus);
+          statusWatched = true;
+        }
+      };
       /** 主视图里正在看的那个会话（与原生行选中态同一判据）；面板打开或拿不到时为 null。 */
       const currentSession = () => {
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
@@ -1653,7 +1679,8 @@ window.__ModuleLoader__.load({
       function read() {
         const snapshot = workspaces.list.getSnapshot();
         const list = sessions.list.getSnapshot();
-        const statuses = uiSession === undefined ? undefined : uiSession.sessionStatus.getSnapshot();
+        bindStatus();
+        const statuses = sessionStatus === undefined ? undefined : sessionStatus.getSnapshot();
         const panel = layout === undefined ? null : layout.panelInfo.getSnapshot().activePanelId;
         const current = panel === null ? mainViewSessionId(list) : null;
         // 点开暂留：那一行还是主视图里这个会话就留着；换成别的会话（或它已经不可用）就放走。
@@ -1836,7 +1863,7 @@ window.__ModuleLoader__.load({
         // 文案是在 read() 时按当前语言取的，所以换语言只要重画一次，不必重启：
         // 订阅 locale 的 LocaleFace（它就是 ctx.locale，自带 getSnapshot/subscribe）。
         watch(locale);
-        if (uiSession !== undefined) watch(uiSession.sessionStatus);
+        bindStatus();
         if (layout !== undefined) watch(layout.panelInfo);
         const onStorage = event => {
           if (event.key === COLLAPSED_KEY || event.key === UNREAD_KEY || event.key === DSM_UNREAD_KEY || event.key === ORDER_KEY) view.refresh();
