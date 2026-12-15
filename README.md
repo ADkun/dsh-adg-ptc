@@ -23,13 +23,14 @@
 - **`subplugins/bigger-choice/`** —— 仓库内部第一方子插件 `dsh-bigger-choice`（并入自上游同名插件）：**不注册工具**，纯客户端：把输入框模型选择器的下拉框放大（一屏多看到十几个模型），加「免费」「收藏」两枚可叠加筛选开关与行内收藏星标，并按价格从低到高排序；
 - **`subplugins/git-bash/`** —— 仓库内部第一方子插件 `dsh-git-bash`（并入自上游同名插件）：在**全局层注册工具 `bash`**，直接调用本机 Git Bash（`bash.exe`，路径可在插件页配置）执行命令 —— 会话里那个 `bash` 工具就是它供给的；
 - **`subplugins/maximize/`** —— 仓库内部第一方子插件 `dsh-maximize`（并入自上游同名插件）：**不注册工具**，纯客户端：在会话页最右侧贴一条边缘悬浮按钮，点击进入 / 退出全屏（全屏时隐藏顶栏、底栏输入框与左侧栏，ESC 也可退出）；
-- **`skills/`** —— 三十份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
+- **`skills/`** —— 三十一份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
     - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
     - `adg-doc-criterion` —— 给**写文档的调度者与子代理**看：项目「文档工程师」角色规范 —— 文档首先写给人看（清晰、可审核第一）、人类可读与可审核契约、引用形式规范（同仓库相对路径 / 跨仓库绝对 URL + 显式 ref、**禁止行号**）、`AGENTS.md` / `design.md` / `roadmap.md` / `testing-guide.md` / `glossary.md` / `docs/adr/` / `coding-standards.md` 的写作规范、质量红线清单与反模式；
     - `thinking-framework` —— 给**调度智能体**用：思考框架正文不靠人 read —— 由 `adg-skill-inject` 插件（见上）直接注入调度者系统提示词；技能文件本身是正文的事实源（改完重启即换）；它可加入设置页的「**注入技能列表**」（出厂默认列表只含它自己；可加多份、排序、清空）；
     - `agsi-elegance` —— 给**做交付的调度者与子代理**看：用户自己的一份准则（`D:/dsh/agsi.md` 的入库版）—— 优雅与审美（结果优雅六条 / 过程优雅三条 / 交付前自问）、执行框架（目标 · 为谁服务 · 范围 · 验证标准 + 三级闭环验证）、程序化与脱敏；与 `thinking-framework` 分工：后者管「怎么想」，它管「做成什么样」；
+    - `simple-this-time` —— 给**用户自己**用的一次性减负开关：只有消息里打 `/simple-this-time` 才注入，且不进模型目录（`disable-model-invocation: true`）；带上它的那一次请求走最短的简单路径，跳过验证与不直接产出结果的仓库流程（自检、验收、索引回写、文档同步等），到最终答复为止；之后的消息恢复原样。最终回复照常，让用户仍能判断完成质量；正确性、安全与硬红线、用户明确要求、其他同时点名技能的核心做法都不省；
   - **Matt Pocock 原文**（[mattpocock/skills](https://github.com/mattpocock/skills)，MIT，按上游 SKILL.md 原样收录，附属文件一并带上）：
     - `grill-me` —— 用户入口：把方案 / 决策画成**设计树**，按「轮」追问整个前沿、每问附推荐答案，直到每个分支都定下来（正文即上游 `grilling` 全文，自含；本仓库不再单列 `grilling`）；
     - `grill-with-docs` —— 拷问 + 就地建领域词汇表（`glossary.md`）与 ADR，边聊边沉淀文档（委派 `grill-me` 与 `domain-modeling`）；
