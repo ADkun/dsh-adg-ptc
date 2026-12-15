@@ -2,7 +2,7 @@
 title: harness-identity 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-15
 ---
 
 # testing-guide.md — harness-identity（`adg-harness-identity` 去除系统提示词固定段插件）
@@ -11,7 +11,7 @@ last_reviewed: 2026-11-15
 
 ## 用例总表
 
-用例 ID 前缀含义：**G** = 判定（`shouldInjectFor`）· **P** = 名单清洗（`sanitizePresets` / `sanitizeSegmentExempt` / `isSegmentName`）· **S** = 覆盖常量（三段 section 的 name / order / 空文本 / 豁免过滤 / complete 保护）· **U** = 设置文件读取（`readSectionExempt` 的三层回落）· **W** = 假 ctx 接线（`apply` 行为）· **C** = 文件契约 / 防漂移 · **M** = 真实挂载（手工，未自动化）。全部 `node --test test` 现为 41 条（G1–G5 / P1–P9 / S1–S6 / U1 / W0–W10 / C1–C5），全绿；M 系列见「覆盖边界」。
+用例 ID 前缀含义：**G** = 判定（`shouldInjectFor`）· **P** = 名单清洗（`sanitizePresets` / `sanitizeSegmentExempt` / `isSegmentName`）· **S** = 覆盖常量（三段 section 的 name / order / 空文本 / 豁免过滤 / complete 保护）· **U** = 设置文件读取（`readSectionExempt` / `readWordScrub` 的三层回落）· **W** = 假 ctx 接线（`apply` 行为）· **C** = 文件契约 / 防漂移 · **WS** = 抹词（`scrub` / `scrubPresentation` / 接线） · **M** = 真实挂载（手工，未自动化）。全部 `node --test test` 现为 52 条（G1–G9 / P1–P9 / S1–S6 / U1–U2 / W0–W10 / C1–C5 / WS1–WS8），全绿；M 系列见「覆盖边界」。
 
 | ID | 测什么 | 怎么测 | 对应不变量 | 类型 |
 |---|---|---|---|---|
@@ -43,9 +43,18 @@ last_reviewed: 2026-11-15
 | C3 | `package.json` 的 name / main / dsh.bundle.patch / engines 与实现一致 | 读 pkg 断言四字段 | I11 | [机检] |
 | C4 | 零第三方依赖：`index.mjs` 与 `lib/section.mjs` 不含 `@deepseek-ai` | 读源码正则否定 | I9 | [机检] |
 | C5 | 源码里出现三个 section 名与各自 order（常量单点钉住） | 两文件拼接后 `match` 六正则 | I1 / I3 | [机检] |
+| WS1 | `scrub` 逐条映射正确（E1–E7 / C1–C4） | 对每条规则的输入各断言输出（`WS_MAP`） | I13 | [机检] |
+| WS2 | 顺序敏感：`The DSH file sandbox` → `The file sandbox`（不被 E7 拆成 `The the host runtime…`） | `scrub(...)` 两例 | I13 | [机检] |
+| WS3 | C4 边界：`deepseek-chat` / `DeepSeek-V3` / `use deepseek-reasoner` 原样；独立 ` DeepSeek `→`AI 助手` | `scrub(...)` | I13 | [机检] |
+| WS4 | 中文整句 C1 优先：`该助手为DeepSeek，由深度求索公司创造。`→`你是一个乐于助人的 AI 助手。` | `scrub(...)` | I13 | [机检] |
+| WS5 | 非字符串 / 空串 / 无品牌词 原样返回 | `scrub(42/null/undefined/'')`、干净串 | I13 | [机检] |
+| WS6 | 幂等 `scrub(scrub(x))===scrub(x)` | 三个样本（英文 / 中文 / 干净） | I13 | [机检] |
+| WS7 | `scrubPresentation`：段抹词、complete 保留、两条值行整条删、`sandbox:policy` 改名 `:sanitized`、入参不改 | 手工构造 `PromptPresentation` 断言 | I12 / I14 | [机检] |
+| WS8 | 集成（接线）：adg-ptc 的 assemble handler 抹词+删值行（默认开）、开关关原样返回、非 adg-ptc 不注册；`readWordScrub` 三层回落（U2） | 假 agent 记录的 assemble handler + 临时 profile 文件 | I13 / I14 | [机检] |
 | M1 | 新 Adg 调度者会话的系统提示词既无 `You are an AI agent…` 一行，也无 checkout 段与 Web GUI 段 | 重启 dsh → 新建「Adg PTC 模式」对话 → 读系统提示词，肉眼确认三段都不在、且无多余空行 | I1 / I2 / I10 | [人] |
 | M2 | 子代理的系统提示词里那三段同样消失 | 同一会话里派一个子代理，读它自己的系统提示词 | I5 / I6 / I10 | [人] |
 | M3 | 设置页把某段勾成「不过滤」后，仅新建会话保留该段 | 设置页保存 ⇒ 新建「Adg PTC 模式」会话 ⇒ 该段在、另两段不在；旧会话不变（section 只在 agent/created 注册一次） | I12 | [人] |
+| M4 | 抹词默认开时，保留段与 `sandbox:policy` 里的品牌词换成中性说法、两条 `harness:source`/`app:web-surface` 值行消失 | 重启 dsh → 新 Adg 会话 → 读系统提示词与 runtime-context 快照，确认无 `DeepSeek` / `DSH` / `checkout` / `深度求索`；在设置页关掉抹词、开新会话确认这些文字回来（开关每次组装现读，但监听器在 agent 创建时注册，需新会话才挂） | I13 / I14 | [人] |
 
 ## 沙箱注意
 
@@ -70,8 +79,9 @@ last_reviewed: 2026-11-15
 
 - **单测证明不了运行期接线**：G/S/W/C 全部在**假 ctx** 上跑，只能证明"判定对、常量对、apply 会按预期调 section、文件契约一致"；它证明不了真实 dsh 里 `agent/created` 的时序、也证明不了渲染结果 —— 那些是 M1/M2 的事。
 - **M1/M2 是抽样，不是回归**：手工在真会话里看一眼，覆盖"调度者 + 子代理"两侧各一次；不代表其它 preset / 其它 profile 也验证过（本插件只对 `adg-ptc` 生效，别的本就不该动）。
-- **只删固定段正文，不删同名 runtime-context 值行**：`dsh-harness-dev-context` 的 `Current … checkout` / `Current … Web GUI URL` 两行是 `systemPrompt.context()`，本插件不覆盖（[design.md](design.md) 3.4）。M1 只判 system prompt 里那三段不在，不判 runtime context 值行。
+- **runtime-context 值行与抹词**：`dsh-harness-dev-context` 的 `Current … checkout` / `Current … Web GUI URL` 两行是 `systemPrompt.context()`；抹词**关**时本插件不覆盖它们，抹词**开**时整条删掉（[design.md](design.md) 3.4 / 3.6）。M1 只判 system prompt 里那三段不在；值行的去留由 M4 观测。抹词只替换**品牌词**，不改 `sandbox:policy` 里的工作目录根路径（那是功能信息）。
 - **安装三格只证明"包在位 + 被选中"**：`install.ps1` 第 4c-17 步的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）不证明运行期真的注册了覆盖 section —— 那要重启后由 M1 观测。
 - **系统提示词不是机制闸门**：删掉这几段只是"少几句平台默认话术"，它们**不是**权限 / 沙箱 / 工具能力的边界。不要把"没有这些话"当成任何安全或行为保证。
 - **complete 无法运行时判定**：平台 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，本模块与设置页都判不出某段是否 complete，只能靠静态名单 + 页面警告；拿不准的段请保持过滤或先查平台源码。
 - **豁免只对新会话生效**：`agent/created` 只触发一次，改设置不会改动已在跑的会话（M3 的第二半就是量这个）。
+- **抹词的作用面与边界**：`scrub` 只替换 `SCRUB_RULES` 里的品牌词（`:sanitized` 改名仅作用于 context，用来躲过 `refreshContext` 每步按名重解析）；它**不是**内容审查，也不改工具名 / 入参 / 结果。单测与 `renderContextSections` 真实模拟已证替换与改名正确，但真实会话里每步的重解析时机仍属 M4 观测。

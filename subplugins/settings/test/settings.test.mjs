@@ -79,7 +79,9 @@ import {
 import {
   SECTION_EXEMPT_KEY,
   SECTION_LIMITS,
+  WORD_SCRUB_KEY,
   readSectionExempt,
+  readWordScrub,
 } from '../../harness-identity/lib/user-settings.mjs';
 
 /** 客户端 half 写死在 client.js 里的那两条常量（这里钉住契约）。 */
@@ -199,7 +201,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
   assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那十三项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段两项：预设白名单 + 段豁免名单 + 超能快捷键一项（keybinding）），
+  // 键集合就是那十四项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段三项：预设白名单 + 段豁免名单 + 抹词开关 + 超能快捷键一项（keybinding）），
   // 顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏 → 去除固定段栏）。
   assert.deepEqual(keys, [
     'skillInjectPresets',
@@ -214,6 +216,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'runCodeTimeoutSeconds',
     'harnessIdentityPresets',
     'harnessIdentitySectionExempt',
+    'harnessIdentityWordScrub',
     'superPowerShortcut',
   ]);
   for (const field of FIELDS) {
@@ -1178,6 +1181,22 @@ test('漂移: 段豁免 sectionList 的键/默认/界与 adg-harness-identity �
     fs.writeFileSync(file, JSON.stringify({ [SECTION_EXEMPT_KEY]: ['harness:identity', 'a/b', 'harness:identity', 'app:web-surface'] }));
     assert.deepEqual(readSectionExempt(file), ['harness:identity', 'app:web-surface']);
   });
+});
+
+test('漂移: 抹词开关 boolean 的键/默认与 adg-harness-identity 一致', () => {
+  const field = fieldFor('harnessIdentityWordScrub');
+  assert.equal(field.kind, 'boolean');
+  assert.equal(WORD_SCRUB_KEY, field.key);
+  assert.equal(field.default, true);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-settings-scrub-'));
+  try {
+    const file = path.join(dir, STORE_NAME);
+    assert.equal(readWordScrub(file), true, 'missing -> default true');
+    fs.writeFileSync(file, JSON.stringify({ [WORD_SCRUB_KEY]: false }));
+    assert.equal(readWordScrub(file), false, 'explicit false honored');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('漂移: settings 的段候选目录与 harness-identity 的 SECTION_TARGETS / COMPLETE_PROTECTED 一致', () => {

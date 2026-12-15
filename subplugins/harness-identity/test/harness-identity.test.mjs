@@ -22,7 +22,8 @@ import {
   shouldInjectFor,
   shadowSections,
 } from '../lib/section.mjs';
-import { SECTION_EXEMPT_KEY, readSectionExempt } from '../lib/user-settings.mjs';
+import { SECTION_EXEMPT_KEY, WORD_SCRUB_KEY, readSectionExempt, readWordScrub } from '../lib/user-settings.mjs';
+import { scrub, scrubPresentation, HOST_IDENTITY_CONTEXTS, SANITIZED_SUFFIX } from '../lib/brand-scrub.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const modRoot = join(here, '..');
@@ -35,10 +36,14 @@ const EXPECTED = [
 
 function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
   const pushes = [];
+  const assembleHandlers = [];
   const agentCtx = hasCtx
-    ? { systemPrompt: { section: (s) => { pushes.push(s); return () => {}; } } }
+    ? {
+        systemPrompt: { section: (s) => { pushes.push(s); return () => {}; } },
+        on: (event, cb) => { if (event === 'system-prompt/assemble') assembleHandlers.push(cb); return () => {}; },
+      }
     : undefined;
-  return { agent: { ctx: agentCtx, session: { header: { agentPreset: preset } } }, pushes };
+  return { agent: { ctx: agentCtx, session: { header: { agentPreset: preset } } }, pushes, assembleHandlers };
 }
 
 function makeCtx({ agentPresets = undefined } = {}) {
@@ -291,7 +296,7 @@ test('C3 package.json fields', () => {
 });
 
 test('C4 no @deepseek-ai imports', () => {
-  for (const rel of ['index.mjs', 'lib/section.mjs', 'lib/user-settings.mjs']) {
+  for (const rel of ['index.mjs', 'lib/section.mjs', 'lib/user-settings.mjs', 'lib/brand-scrub.mjs']) {
     const src = readFileSync(join(modRoot, rel), 'utf8');
     assert.equal(/@deepseek-ai/.test(src), false, rel);
   }
@@ -381,4 +386,168 @@ test('W10 exempt from settings file reduces pushed sections (wiring)', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── 抹词（brand scrub）用例：WS1–WS7 / U2 ──────────────────────────────
+
+const WS_MAP = [
+  ['E1', 'You help the user customize DeepSeek Harness itself.', 'You help the user customize the host framework and its plugins.'],
+  ['E2', 'Current DSH file policy: workspace-write.', 'Current file policy: workspace-write.'],
+  ['E3', 'The DSH file sandbox does X', 'The file sandbox does X'],
+  ['E4', 'enforced by the DSH file sandbox may', 'enforced by the file sandbox may'],
+  ['E5', 'DeepSeek Harness is here', 'the host runtime is here'],
+  ['E6', 'powered by dsh rocks', 'powered by the agent rocks'],
+  ['E7', 'DSH is big', 'the host runtime is big'],
+  ['C1', '该助手为DeepSeek，由深度求索公司创造。', '你是一个乐于助人的 AI 助手。'],
+  ['C2', '由深度求索公司创造', '由通用 AI 平台提供'],
+  ['C3', '深度求索出品', '通用 AI 平台出品'],
+  ['C4', '这是 DeepSeek 模型', '这是 AI 助手 模型'],
+];
+
+test('WS1 scrub maps each E1-E7 / C1-C4 rule', () => {
+  for (const [id, input, want] of WS_MAP) assert.equal(scrub(input), want, id);
+});
+
+test('WS2 order-sensitive: The DSH file sandbox -> The file sandbox (not split by E7)', () => {
+  assert.equal(scrub('The DSH file sandbox'), 'The file sandbox');
+  assert.equal(scrub('Current DSH file policy: The DSH file sandbox'), 'Current file policy: The file sandbox');
+});
+
+test('WS3 C4 keeps model ids; standalone DeepSeek -> AI 助手', () => {
+  for (const keep of ['deepseek-chat', 'DeepSeek-V3', 'use deepseek-reasoner']) assert.equal(scrub(keep), keep, keep);
+  assert.equal(scrub('独立 DeepSeek 独立'), '独立 AI 助手 独立');
+});
+
+test('WS4 C1 whole Chinese persona sentence', () => {
+  assert.equal(scrub('该助手为DeepSeek，由深度求索公司创造。'), '你是一个乐于助人的 AI 助手。');
+});
+
+test('WS5 non-string / empty / brand-free pass through unchanged', () => {
+  for (const v of ['', 42, null, undefined]) assert.equal(scrub(v), v);
+  assert.equal(scrub('plain clean text'), 'plain clean text');
+});
+
+test('WS6 idempotent: scrub(scrub(x)) === scrub(x)', () => {
+  for (const s of ['You help the user customize DeepSeek Harness itself. Current DSH file policy: The DSH file sandbox powered by dsh DSH', '该助手为DeepSeek，由深度求索公司创造。深度求索 DeepSeek deepseek-chat', 'plain']) {
+    assert.equal(scrub(scrub(s)), scrub(s), s);
+  }
+});
+
+test('scrubPresentation: section scrubbed, complete preserved, value-line ctx deleted, sandbox ctx renamed, input immutable', () => {
+  const asm = {
+    sections: [
+      { name: 'deploy.policy', order: 500, text: 'The DSH file sandbox applies.' },
+      { name: 'harness:identity', order: -1000, text: '' },
+      { name: 'persona', order: 0, text: 'clean', complete: true },
+    ],
+    contexts: [
+      { name: 'sandbox:policy', text: 'Current DSH file policy: workspace-write.' },
+      { name: 'harness:source', text: 'Current DeepSeek Harness implementation checkout: C:/x.' },
+      { name: 'app:web-surface', text: 'Current DeepSeek Harness Web GUI URL: http://x.' },
+      { name: 'date', text: '2026-12-15' },
+    ],
+    variables: { v: '1' },
+  };
+  const out = scrubPresentation(asm);
+  assert.equal(out.sections[0].text, 'The file sandbox applies.');
+  assert.equal(out.sections[1].text, '');
+  assert.equal(out.sections[2].complete, true);
+  assert.equal(out.sections[2].text, 'clean');
+  assert.deepEqual(out.contexts.map((c) => c.name), ['sandbox:policy' + SANITIZED_SUFFIX, 'date']);
+  assert.equal(out.contexts[0].text, 'Current file policy: workspace-write.');
+  assert.equal(out.contexts[1].text, '2026-12-15');
+  assert.deepEqual(out.variables, { v: '1' });
+  assert.equal(asm.sections[0].text, 'The DSH file sandbox applies.');
+  assert.equal(asm.contexts.length, 4);
+  assert.deepEqual([...HOST_IDENTITY_CONTEXTS], ['harness:source', 'app:web-surface']);
+});
+
+async function withProfileFile(contents, fn) {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-ws-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(join(dir, 'adg-settings.json'), JSON.stringify(contents));
+    return await fn();
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const WS_ASSEMBLY = () => ({
+  sections: [
+    { name: 'harness:identity', order: -1000, text: '' },
+    { name: 'deploy.policy', order: 500, text: 'The DSH file sandbox applies. You help the user customize DeepSeek Harness itself.' },
+  ],
+  contexts: [
+    { name: 'sandbox:policy', text: 'Current DSH file policy: workspace-write.' },
+    { name: 'harness:source', text: 'Current DeepSeek Harness implementation checkout: C:/x.' },
+    { name: 'app:web-surface', text: 'Current DeepSeek Harness Web GUI URL: http://x.' },
+    { name: 'date', text: '2026-12-15' },
+  ],
+  variables: {},
+});
+
+test('WS7 integration: adg-ptc assemble handler scrubs brand + drops value lines (default on)', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['adg-ptc'] }, async () => {
+    const ctx = makeCtx();
+    apply(ctx);
+    const { agent, assembleHandlers } = makeAgent({ preset: 'adg-ptc' });
+    ctx._emit({ agent });
+    assert.equal(assembleHandlers.length, 1, 'adg-ptc agent 应注册恰好一个 assemble 监听器');
+    const base = WS_ASSEMBLY();
+    const out = await assembleHandlers[0](base, {}, () => Promise.resolve(base));
+    assert.equal(out.sections[0].text, '');
+    assert.equal(out.sections[1].text, 'The file sandbox applies. You help the user customize the host framework and its plugins.');
+    assert.deepEqual(out.contexts.map((c) => c.name), ['sandbox:policy' + SANITIZED_SUFFIX, 'date']);
+    assert.equal(out.contexts[0].text, 'Current file policy: workspace-write.');
+    const flat = JSON.stringify(out);
+    for (const bad of ['DeepSeek', 'DSH', 'checkout', '深度求索']) assert.equal(flat.includes(bad), false, 'brand token leaked: ' + bad);
+  });
+});
+
+test('WS7b switch off (harnessIdentityWordScrub:false) leaves assembly untouched', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['adg-ptc'], [WORD_SCRUB_KEY]: false }, async () => {
+    const ctx = makeCtx();
+    apply(ctx);
+    const { agent, assembleHandlers } = makeAgent({ preset: 'adg-ptc' });
+    ctx._emit({ agent });
+    const base = WS_ASSEMBLY();
+    const out = await assembleHandlers[0](base, {}, () => Promise.resolve(base));
+    assert.equal(out, base, 'flag off 必须原样返回 next() 的结果');
+    assert.equal(out.contexts.length, 4);
+    assert.equal(out.sections[1].text.includes('DSH'), true);
+  });
+});
+
+test('WS7c non adg-ptc agent registers no assemble handler', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['adg-ptc'] }, () => {
+    const ctx = makeCtx();
+    apply(ctx);
+    const { agent, assembleHandlers } = makeAgent({ preset: 'native-x' });
+    ctx._emit({ agent });
+    assert.equal(assembleHandlers.length, 0);
+  });
+});
+
+test('U2 readWordScrub: default true; explicit false honored; non-bool/bad -> true', () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-u2-'));
+  try {
+    const file = join(dir, 'adg-settings.json');
+    assert.equal(readWordScrub(file), true, 'missing file -> default true');
+    writeFileSync(file, 'not json');
+    assert.equal(readWordScrub(file), true, 'bad json -> true');
+    writeFileSync(file, JSON.stringify({ [WORD_SCRUB_KEY]: false }));
+    assert.equal(readWordScrub(file), false, 'explicit false honored');
+    writeFileSync(file, JSON.stringify({ [WORD_SCRUB_KEY]: 'false' }));
+    assert.equal(readWordScrub(file), true, 'non-boolean -> default true');
+    writeFileSync(file, JSON.stringify({ other: 1 }));
+    assert.equal(readWordScrub(file), true, 'missing key -> default true');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 

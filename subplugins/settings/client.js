@@ -76,6 +76,9 @@ window.__ModuleLoader__.load({
         'field.harnessIdentitySectionExempt.label': '段过滤管理',
         'field.harnessIdentitySectionExempt.hint':
           '逐段决定「哪几段保留」：默认全部过滤（＝现状），勾选某段的「不过滤」即豁免它（fail-open，不遮蔽）。下面每段的原文预览来自当前全局段；受保护段（complete）永不被过滤。改动只对新建会话生效，已在跑的旧会话不受影响。',
+        'field.harnessIdentityWordScrub.label': '品牌词替换（抹词）',
+        'field.harnessIdentityWordScrub.hint':
+          '开启后，把保留下来的系统提示词里出现的品牌指纹词（DeepSeek / DSH / 深度求索 等）换成中性说法，并去掉「当前实现路径 / Web GUI URL」两条值行（真实路径与网址本身也是指纹）。只对上面勾选的预设生效，每次组装现读现算、保存后立即生效。出厂开；关掉则这些文字原样保留。',
         'group.superPower': '超能',
         'field.superPowerShortcut.label': '超能快捷键',
         'field.superPowerShortcut.hint':
@@ -191,6 +194,9 @@ window.__ModuleLoader__.load({
         'field.harnessIdentitySectionExempt.label': 'Per-section filtering',
         'field.harnessIdentitySectionExempt.hint':
           'Decide section by section which of the fixed sections to keep: all are filtered by default (= current behaviour); ticking “Keep” exempts one (fail-open, not shadowed). The preview below is the current global text; protected (complete) sections are never filtered. Changes apply to new conversations only.',
+        'field.harnessIdentityWordScrub.label': 'Brand word scrub',
+        'field.harnessIdentityWordScrub.hint':
+          'When on, brand fingerprint words (DeepSeek / DSH / etc.) in the retained system prompt are replaced with neutral wording, and the two "current implementation path / Web GUI URL" value lines are dropped (the real path and URL are fingerprints too). Applies only to the presets ticked above; evaluated on every assembly, so it takes effect right after saving. On by default; turn off to leave that text untouched.',
         'group.superPower': 'Super power',
         'field.superPowerShortcut.label': 'Super-power shortcut',
         'field.superPowerShortcut.hint':

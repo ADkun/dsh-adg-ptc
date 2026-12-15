@@ -32,6 +32,9 @@ export const PRESETS_KEY = 'harnessIdentityPresets';
 /** 段豁免字段的键名（与登记表上那条 sectionList 的 key 一致）。 */
 export const SECTION_EXEMPT_KEY = 'harnessIdentitySectionExempt';
 
+/** 抹词开关字段的键名（与登记表上那条 harnessIdentityWordScrub 一致）。 */
+export const WORD_SCRUB_KEY = 'harnessIdentityWordScrub';
+
 /** 出厂白名单的一份浅拷贝（供读取失败 / 缺项时回落，避免调用方改到冻结的常量）。 */
 function factoryDefaults() {
   return [...DEFAULT_PRESETS];
@@ -85,6 +88,24 @@ export function readSectionExempt(file = settingsFile()) {
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return [];
   return sanitizeSegmentExempt(raw[SECTION_EXEMPT_KEY]) ?? [];
+}
+
+/**
+ * 一份设置文件里读得出的「抹词开关」。默认开：缺键 / 读不出 / 非布尔 => true（默认开）。
+ * 只认真正的布尔值 —— 手改成字符串 "false" 之类按「读不出」处理、回落默认开（宁可多抹，不漏抹）。
+ * 与其它读取一样每次现读、不缓存：设置页保存后对下一次组装立即生效，不需要重启 dsh。
+ * @param {string} [file]
+ * @returns {boolean}
+ */
+export function readWordScrub(file = settingsFile()) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return true;
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return true;
+  return typeof raw[WORD_SCRUB_KEY] === 'boolean' ? raw[WORD_SCRUB_KEY] : true;
 }
 
 /** 界与出厂值（供设置页的漂移检查核对；本文件不定义它们，只是把它们露出来）。 */

@@ -25,4 +25,5 @@
         runCodeTimeoutSeconds: 300
         harnessIdentityPresets: [adg-ptc]
         harnessIdentitySectionExempt: []
+        harnessIdentityWordScrub: true
         superPowerShortcut: 'Ctrl+Alt+Shift+S'

@@ -235,6 +235,15 @@ export const FIELDS = Object.freeze([
     hintKey: 'field.harnessIdentitySectionExempt.hint',
   }),
   Object.freeze({
+    key: 'harnessIdentityWordScrub',
+    kind: 'boolean',
+    group: 'harnessIdentity',
+    default: true,
+    consumer: 'adg-harness-identity',
+    labelKey: 'field.harnessIdentityWordScrub.label',
+    hintKey: 'field.harnessIdentityWordScrub.hint',
+  }),
+  Object.freeze({
     key: 'superPowerShortcut',
     kind: 'keybinding',
     group: 'superPower',

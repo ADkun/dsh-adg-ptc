@@ -1,8 +1,8 @@
 # AGENTS.md — harness-identity（`adg-harness-identity` 去除系统提示词固定段插件）
 
-本模块 = 一个 dsh 插件包 **`adg-harness-identity`**：**不注册任何工具**，在全局层监听 `agent/created`，对每个 **`adg-ptc` preset 的 agent**（调度者与子代理都算）在**它自己的 scope** 上注册**三段**与平台全局同名的空文本系统提示词 section（`harness:identity` / `harness:source` / `app:web-surface`），覆盖掉平台固定添加的三段默认文本（开头 `You are an AI agent, powered by DeepSeek Harness.` 一行、checkout 说明一段、Web GUI 说明一段）。设计与不变量见 [design.md](design.md)，验证见 [testing-guide.md](testing-guide.md)。
+本模块 = 一个 dsh 插件包 **`adg-harness-identity`**：**不注册任何工具**，在全局层监听 `agent/created`，对每个 **`adg-ptc` preset 的 agent**（调度者与子代理都算）在**它自己的 scope** 上注册**三段**与平台全局同名的空文本系统提示词 section（`harness:identity` / `harness:source` / `app:web-surface`），覆盖掉平台固定添加的三段默认文本（开头 `You are an AI agent, powered by DeepSeek Harness.` 一行、checkout 说明一段、Web GUI 说明一段）。另有一档独立的「抹词」（设置键 `harnessIdentityWordScrub`，默认开）：把保留下来的提示词文本里的品牌指纹词逐词换成中性说法，并把 `harness:source` / `app:web-surface` 两条 path/URL 值行整条删掉（`lib/brand-scrub.mjs`，见 design.md 3.6）。设计与不变量见 [design.md](design.md)，验证见 [testing-guide.md](testing-guide.md)。
 
-**它解决的问题**：DSH 默认在每个 agent 的系统提示词里固定加几段平台默认话术 —— 开头一行 `You are an AI agent, powered by DeepSeek Harness.`，以及 `dsh-harness-dev-context` 插件注册的 checkout 说明段（`harness:source`）与 Web GUI 说明段（`app:web-surface`）。本仓库要把这**三段**都**完全去掉**（不是替换成别的话，是让它们不存在、也不留空行）。用一个第一方插件做，而不是改 profile 配置。注意：那两段同名还各有一条 runtime-context 的“当前值行”（`Current … checkout` / `Current … Web GUI URL`），那是另一套机制，本插件**不碰**（见 design.md 3.4）。
+**它解决的问题**：DSH 默认在每个 agent 的系统提示词里固定加几段平台默认话术 —— 开头一行 `You are an AI agent, powered by DeepSeek Harness.`，以及 `dsh-harness-dev-context` 插件注册的 checkout 说明段（`harness:source`）与 Web GUI 说明段（`app:web-surface`）。本仓库要把这**三段**都**完全去掉**（不是替换成别的话，是让它们不存在、也不留空行）。用一个第一方插件做，而不是改 profile 配置。注意：那两段同名还各有一条 runtime-context 的“当前值行”（`Current … checkout` / `Current … Web GUI URL`），那是另一套机制，本插件在抹词**关**时一个字不动、抹词**开**时整条删掉（见 design.md 3.4 / 3.6）。此外，凡保留下来的文本里带品牌指纹词（如 `sandbox:policy` 里的 `Current DSH file policy`），抹词开启时都会换成中性说法。
 
 **为什么本模块有独立文档**（三样信号都在）：有独立命令（`cd subplugins/harness-identity && node --test test`）；有模块特有红线（覆盖必须靠"同名 section + 空文本"，section 名必须逐字对齐平台）；有跨模块路由（`install.ps1` 部署它）。
 
@@ -24,7 +24,7 @@ node --test test                        # 单元测试：判定 + 覆盖常量 +
 node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必须加这个 flag
 ```
 
-零第三方依赖：只用 Node 内建能力与两个仓库内文件（`index.mjs` / `lib/section.mjs`）。没有构建步骤 —— `main` 直接指 `./index.mjs`。**没有 `node_modules` 依赖**：本模块不 import 任何 `@deepseek-ai/*` 包（平台契约按 [design.md](design.md) 第 5 节抄录的 section 名 / order / 过滤口径写死判据）。
+零第三方依赖：只用 Node 内建能力与本仓库内文件（`index.mjs` / `lib/section.mjs` / `lib/user-settings.mjs` / `lib/brand-scrub.mjs`）。没有构建步骤 —— `main` 直接指 `./index.mjs`。**没有 `node_modules` 依赖**：本模块不 import 任何 `@deepseek-ai/*` 包（平台契约按 [design.md](design.md) 第 5 节抄录的 section 名 / order / 过滤口径写死判据）。
 
 ## 红线
 
@@ -41,6 +41,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 - **R9 三段 section 的 name / order（`SECTION_TARGETS`）与出厂白名单 `DEFAULT_PRESETS` 只在 `lib/section.mjs` 一处**（`COMPLETE_PROTECTED` / `MAX_SEGMENT_*` / `SEGMENT_NAME` 同样只在这一处；实际生效白名单由 `harnessIdentityPresets` 给出、段豁免由 `harnessIdentitySectionExempt` 给出，缺省分别回落到出厂白名单与空数组）。理由：另抄一份就是漂移源，改一处漏一处会静默失效。来源：design.md 的 I3。载体：[机检] C5（源码里三个 section 名与 `-1000` / `10000` / `10100` 只从 lib 来）。
 - **R10 禁止为了装 / 换插件去杀或重启正在跑的 dsh。** 理由：宿主进程就是用户正在用的会话；宿主占着 `node_modules` 时 `pnpm` 报 `os error 32` 是**预期**。载体：[评] 按「生效方式」如实报告"需重启"，不擅自杀进程。
 - **R11 `complete:true` 的段绝不允许被过滤（遮蔽）；`COMPLETE_PROTECTED` 静态名单必须生效，`shadowSections` 永不解蔽名单里的段。** 理由：遮蔽 complete 段时 scoped 同名整条替换（`dsh-scope` 的 `src/store.ts`）会把那条 section 连同 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts` 不再走「只呈现该 complete 段」的分支，而是早返回其余所有非空段——系统提示词变成「其余段拼起来」，**并非空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）；而 `assemble()` 输出不带 complete 标志、运行时无法判定，只能静态登记 + 页面标注。段级豁免（`harnessIdentitySectionExempt`）只能**减少**被遮蔽的段（fail-open），不能增加。来源：design.md 的 3.5 / I12。载体：[机检] S5 / S6 / W10；[评] 读 `section.mjs` 的 `shadowSections`。
+- **R12 「删三段」与「抹词」是两档能力，互不改写：抹词（独立 scoped `system-prompt/assemble` waterfall 监听器，`lib/brand-scrub.mjs`）只改**其它**保留文本与 context，绝不能把三段固定段写回非空（I2 铁律不变）。context 抹词必须改名加 `:sanitized` 以躲过 `refreshContext` 按名重解析；`harness:source`/`app:web-surface` 两条值行只在抹词开时整条删、关时原样。** 理由：只改 text 不改名会被 `refreshContext` 每步按原名把带品牌的原文覆盖回来（brand 复现）；把三段写非空则从「删除」变成「替换」，破坏本插件语义。来源：design.md 的 3.6 / I2 / I13 / I14。载体：[机检] WS1–WS8；[评] 读 `index.mjs` / `lib/brand-scrub.mjs`。
 
 ## 跨模块路由
 
@@ -48,6 +49,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 |---|---|---|
 | 改判定口径 / section 名 / order | [design.md](design.md) 的「核心数据模型」 | [testing-guide.md](testing-guide.md) 的「用例总表」 |
 | 想给开头再加/改一段话（不是删除） | 本文件 R6 | 另开一个新 section 名的模块；不要改这三个名字（`harness:identity` / `harness:source` / `app:web-surface`） |
+| 改抹词词表 / 开关 / context 处理 | [design.md](design.md) 的 3.6 | `lib/brand-scrub.mjs` 的 `SCRUB_RULES`（词表单点）；开关键 `harnessIdentityWordScrub`；改词表要同步重跑 WS1 逐条映射用例 |
 | 改装载形状 | `install.ps1` 的第 2b-8 / 4c-16 / 4c-17 步 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
@@ -66,4 +68,4 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 
 部署由 `install.ps1` 的第 2b-8 步（把 `subplugins/harness-identity/` 拷到用户根的稳定副本）与第 4c-16 / 4c-17 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `tool-parallel` / `turn-bookmarks` 也没管）—— Windows 上装本模块走 `install.ps1`。
 
-**未观测**：重启 dsh 后，系统提示词里那三段（`You are an AI agent…` 一行、checkout 段、Web GUI 段）是否真的都消失（调度者与子代理两侧都要看）；量法见 [testing-guide.md](testing-guide.md) 的 M1 / M2。
+**未观测**：重启 dsh 后，系统提示词里那三段（`You are an AI agent…` 一行、checkout 段、Web GUI 段）是否真的都消失（调度者与子代理两侧都要看）；量法见 [testing-guide.md](testing-guide.md) 的 M1 / M2。另：抹词默认开时，保留段与 runtime context 里的品牌词是否也换成中性说法、两条值行是否消失（量法见 testing-guide.md 的 M4）；抹词开关本身每次组装现读、改开关不用重启，但监听器在 agent 创建时注册，仍需重启 dsh + 新会话才挂上。

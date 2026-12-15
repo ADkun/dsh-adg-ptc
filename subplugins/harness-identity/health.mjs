@@ -13,6 +13,7 @@ export const health = {
     { kind: 'section', name: 'harness:source', pkg: 'dsh-harness-dev-context' },
     { kind: 'section', name: 'app:web-surface', pkg: 'dsh-harness-dev-context' },
     { kind: 'service', name: 'systemPrompt', pkg: 'dsh-system-prompt' },
+    { kind: 'event', name: 'system-prompt/assemble', pkg: 'dsh-system-prompt' },
     { kind: 'service', name: 'agentPresets', pkg: 'dsh-agent-preset-registry' },
     { kind: 'api', name: 'composedPreset', pkg: 'dsh-agent-preset-registry' },
     { kind: 'event', name: 'agent/created', pkg: 'dsh-agent' },

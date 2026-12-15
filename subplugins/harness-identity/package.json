@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Adg 去除系统提示词固定段插件：给 adg-ptc 的每个 agent（调度者与子代理）在各自 scope 上注册三段同名空文本 section（harness:identity / harness:source / app:web-surface），覆盖平台固定添加的三段默认文本（'You are an AI agent...' 一行、checkout 说明段、Web GUI 说明段；不注册任何工具）",
+  "description": "Adg 去除系统提示词固定段插件：给 adg-ptc 的每个 agent（调度者与子代理）在各自 scope 上注册三段同名空文本 section（harness:identity / harness:source / app:web-surface），覆盖平台固定添加的三段默认文本（'You are an AI agent...' 一行、checkout 说明段、Web GUI 说明段；不注册任何工具；并对保留的提示词文本做品牌词替换（抹词））",
   "license": "MIT",
   "main": "./index.mjs",
   "exports": {
     ".": "./index.mjs",
     "./lib/section.mjs": "./lib/section.mjs",
     "./lib/user-settings.mjs": "./lib/user-settings.mjs",
+    "./lib/brand-scrub.mjs": "./lib/brand-scrub.mjs",
     "./package.json": "./package.json"
   },
   "files": [
@@ -17,6 +18,7 @@
     "index.mjs",
     "lib/section.mjs",
     "lib/user-settings.mjs",
+    "lib/brand-scrub.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

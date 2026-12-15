@@ -2,7 +2,7 @@
 title: harness-identity 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-15
 ---
 
 # design.md — harness-identity（`adg-harness-identity` 去除系统提示词固定段插件）
@@ -21,8 +21,8 @@ last_reviewed: 2026-11-15
 
 **不做什么**（四条边界，写下来是为了不让下一个读者误读）：
 
-- **不是"替换"。** 正文是空串，不是另一句话。渲染时这一整段被丢弃 —— 既不出现旧话，也不出现新话，也不留空行（见 3.3）。要给 Adg 会话加自定义开场白/提示，请另开一个自有 section 名的模块。
-- **只删"固定段正文"，不删同名 runtime-context 的"当前值行"。** `harness:source` / `app:web-surface` 还有一对 **`systemPrompt.context()`** 注册（渲染成 `Current … implementation checkout: "<路径>"` 与 `Current … Web GUI URL: "<url>"` 两行）。那是 **context**（另一套机制，见 3.4），不是 system-prompt section；本插件**不碰**它们。要连值行一起去，是另一个需求。
+- **三段固定段是"删除"，不是"替换"。** 这三段正文是空串，不是另一句话，渲染时整段被丢弃 —— 既不出现旧话，也不出现新话，也不留空行（见 3.3）。要给 Adg 会话加自定义开场白/提示，请另开一个自有 section 名的模块。（"删三段"与下面的"抹词"是两档能力，互不改写。）
+- **另有一档独立的"抹词"（保留但改词，见 3.6）。** 设置键 `harnessIdentityWordScrub`（默认开）：对被**保留**的提示词文本里的品牌指纹词逐词替换（不是删段），并把 `harness:source` / `app:web-surface` 那对 **`systemPrompt.context()` 值行**（`Current … checkout: "<路径>"` / `Current … Web GUI URL: "<url>"`，另一套机制见 3.4）整条删掉 —— 真实安装路径 / URL / checkout 本身就是指纹。抹词**关**时这两行走原样（与旧行为一致）。
 - **不改任何工具、不加任何能力。** 本插件不注册工具、不改写工具入参/结果，它只影响系统提示词里的几段。
 - **不碰非 `adg-ptc` 的会话。** 按 preset 身份逐 agent 判定（拿不到就不覆盖，见 3.1）；别的 preset / 别的 profile 的 agent 一个字都不动。
 
@@ -82,13 +82,27 @@ return presetId === 'adg-ptc';
 
 ### 3.4 与本插件无关的同名 context（别混淆）
 
-`dsh-harness-dev-context` 除 section 外，还以同名（`harness:source` / `app:web-surface`）注册了 **`systemPrompt.context()`**，渲染成 `Current … implementation checkout: "<路径>"` 与 `Current … Web GUI URL: "<url>"` 两行，进的是每步的"Current runtime context"快照、**不是 system prompt**。它们走 `assemble` 的 `contexts` 分支（`renderContextSnapshot`），与本插件的 section 覆盖互不影响。本插件不覆盖它们（见 1「不做」）。
+`dsh-harness-dev-context` 除 section 外，还以同名（`harness:source` / `app:web-surface`）注册了 **`systemPrompt.context()`**，渲染成 `Current … implementation checkout: "<路径>"` 与 `Current … Web GUI URL: "<url>"` 两行，进的是每步的"Current runtime context"快照、**不是 system prompt**。它们走 `assemble` 的 `contexts` 分支（`renderContextSnapshot`），与本插件的 section 覆盖互不影响。本插件对它们分两种情形：抹词**关**时一个字不动（旧行为）；抹词**开**时整条删掉（见 3.6）。
 
 ### 3.5 段级豁免与 complete 保护（设置键 `harnessIdentitySectionExempt`）
 
 - **段级豁免**：`user-settings.mjs` 的 `readSectionExempt()` 每次 `agent/created` 现读设置文件的 `harnessIdentitySectionExempt`（与白名单同一份文件、同一种宽容读法）。值是「不过滤（豁免）」的段名数组；缺键 / 读不出 / 非数组 => `[]` ＝全部过滤（保持现状）。`shadowSections(exempt)` 跳过名单里的段 ⇒ 那些段保留（fail-open，不遮蔽）。插件升级后新增的段若不在名单里，默认仍被过滤。
 - **complete 保护（安全红线）**：`complete:true` 的段一旦被同名空段遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts` 不再走「只呈现该 complete 段」的分支（`sections: [completeSection]` 那一支），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。
 - 生效方式不变：豁免名单在 `agent/created` 判定一次，**只对新建会话生效**，已在跑的旧会话不补挂。
+
+### 3.6 抹词：保留但改词（设置键 `harnessIdentityWordScrub`，默认开）
+
+本插件另有一档独立能力（`lib/brand-scrub.mjs`）：**不删段，而是把保留下来的提示词文本里的品牌指纹词逐词换成中性说法**。与"删三段"并存、互不改写：三段固定段仍是空串（I2 不变），抹词作用在**其它**保留文本与 context 上。
+
+- **词表（单点常量 `SCRUB_RULES`，顺序即语义）**：E1–E4 精确串 → E5–E7 英文正则 → C1–C4 中文正则。出处：上游 `yexi-by/dsh-unrestricted@v0.2.19`（commit `6380eea`）`src/rules.js` 的 `sanitizeSectionBrandText`；本仓自持副本、不 import 上游（两包各自发布）。**顺序不能乱**：E1–E4 必须在 E7（`\bDSH\b`）前，否则 `The DSH file sandbox` 会被拆成 `The the host runtime …`；C1（整句）必须在 C2/C3 前，否则被碎片规则拆碎；C4 用 `(?<![A-Za-z0-9_-])…(?![A-Za-z0-9_-])` 边界护住 `deepseek-chat` / `DeepSeek-V3` 之类模型 id。
+- **挂载点**：`agent/created` 判定为 adg-ptc 后，在 `agent.ctx` 上 `agentCtx.on('system-prompt/assemble', …)` 注册一个 **scoped** waterfall 监听器。该事件 `@mode waterfall`、scope-filtered（`scopeTarget`）：监听器只收到本 agent scope 的组装 ⇒ 与"删三段"同一条 fail-closed 白名单、同样逐 agent、随 scope 自动拆除。handler：`const original = await next()`（next 在 try 外）；`readWordScrub()` 为真则 `return scrubPresentation(original)`，否则原样返回；`scrubPresentation` 抛错则回退 `original`。
+- **`scrubPresentation`（纯函数）对一次 `PromptPresentation` 做两件事**：
+  - `sections`：逐条 `text = scrub(text)`，保留 order/name/complete/replacement/retire/interpolate 等一切其它字段（I12：complete 段**只可能被动词、绝不丢 complete 标志**；而平台在 waterfall 后会用注册时的 complete 快照把该段整条还原，所以对 complete 段的改写不会落地——见第 5 节，属平台保护，不是本插件越权）。
+  - `contexts`：先整条删掉 `HOST_IDENTITY_CONTEXTS`（`harness:source` / `app:web-surface` 两条值行——真实安装路径、URL、checkout 记号本身就是指纹）。其余把 `text = scrub(text)`；**命中则改名加 `:sanitized`**（`SANITIZED_SUFFIX`）。
+- **为什么 context 必须改名（关键坑）**：每步 `step()` 都会 `refreshContext(assembly)` 重新解析 contexts（`dsh-system-prompt` 的 `refreshContext`：对每条 `accepted`，`providers.get(accepted.name)` 命中就用 provider 的**原文**覆盖）。若只把 `sandbox:policy` 的 text 抹词、不改名，下一步它会被按原名 `sandbox:policy` 重新解析回带 "DSH" 的原文（brand 复现）；改名成 `sandbox:policy:sanitized` 后 `providers.get` 落空 ⇒ 保留已抹词的 accepted 值。sections 不受 refreshContext 影响（"Sections… retain the accepted assembly"，waterfall 不重跑），故不需要改名。**复核点（升级 dsh 时）**：这套改名只在「带品牌词的 context 非 `required:true`」时成立 —— 若平台把 `sandbox:policy` 改成 `required:true`，`refreshContext` 会对 required 未消费项按原名把 provider 原文补回来、brand 复现；升级后按第 5 节重核这条前提。
+- **开关**：`readWordScrub()` 每次组装现读设置文件（默认开；缺键/读不出/非布尔都回落到开）。改开关对**下一次组装**即生效（不需要重启、也不需要新会话）——因为 handler 在每次 assemble 现读现判。
+- **幂等与透传**：`scrub(scrub(x)) === scrub(x)`；非字符串 / 空串原样返回；不新增/不留空行（只替换既有文本里的子串）。
+- **不做**：不改 `sandbox:policy` 等 context 里的**工作目录根路径**（那是模型判断可写范围所需的功能信息，且不在本档范围——本档只中和两条值行）；不抹模型 id；不碰工具名/入参/结果。
 
 ## 4. 不变量
 
@@ -106,6 +120,8 @@ return presetId === 'adg-ptc';
 | I10 | 运行中的旧 agent 不补挂 —— section 只在 agent 创建那一刻注册一次 | [AGENTS.md](AGENTS.md) 的「生效方式」 |
 | I11 | 插件名 / 行 id / 包名三者一致（`adg-harness-identity`） | C1 / C3 |
 | I12 | `complete` 段绝不被遮蔽：`shadowSections` 跳过 `COMPLETE_PROTECTED`（静态名单，当前为空）；段级豁免只能减少遮蔽、不能增加 | S6 / W10 + [评] 读 `shadowSections` |
+| I13 | 抹词（`scrubPresentation`）只对 adg-ptc agent 的 assemble 生效、受 `harnessIdentityWordScrub`（默认开）控制；不改写"三段固定段仍为空串"（I2）与 complete 保护（I12）；词表单点在 `lib/brand-scrub.mjs` 的 `SCRUB_RULES` | WS1–WS7 + [评] 读 `index.mjs` / `lib/brand-scrub.mjs` |
+| I14 | context 抹词必须改名（`:sanitized`）以躲过 `refreshContext` 按名重解析；两条值行在抹词开时整条删除、关时原样 | WS7 + 真实 `renderContextSections` 模拟 |
 
 ## 5. 平台契约速查（升级 dsh 后重核这几条）
 
@@ -121,6 +137,9 @@ return presetId === 'adg-ptc';
 - **assemble 取 section 并解析函数文本**：`assemble(context)` `const sectionByName = this.layers.merge(scope, layer=>layer.sections)`，每段 `text: typeof section.text === "function" ? section.text(context) : section.text`，再 `sort(comparePromptSections)` 渲染。
 - **空文本被丢弃**：`renderPrompt` `sections.map(s=>s.interpolate===false?s.text:interpolate(s.text)).filter(text=>text.length>0).join('\n\n')`。
 - `ctx.systemPrompt.section({name, order, text})` —— `text` 是 `string | ((context) => string)`；本模块用空串常量。
+- **`system-prompt/assemble` 是 presentation waterfall**：`@mode waterfall`，签名 `(assembly: PromptPresentation, context: AssembleContext, next) => Promise<PromptPresentation>`；`PromptPresentation = { sections: AssembledSection[], contexts: AssembledContext[], variables }`；scope-filtered（`scopeTarget(this, scope)`：注册在 `agent.ctx` 的 scoped 监听器只收到本 scope 的组装；`scopeTarget` 的过滤逻辑是「监听器 scope 标签等于、或被包含在组装 scope 链里」才触发）。
+- **complete 段在 waterfall 后被还原**：`assemble()` 末尾 `if (completeSection !== undefined) presentation.sections = [completeSection]`（注册时快照）——middleware 对 complete 段的改写不落地、也不能增删它。
+- **`refreshContext(assembly)` 每步重解析 contexts**：`for (const accepted of assembly.contexts)`：`providers.get(accepted.name)` 命中则用 provider 原文覆盖、`undefined` 则保留 accepted —— 故 context 抹词必须改名（见 3.6）；`AssembledContext = { name, text, interpolate? }`；sections 不在此重解析。
 
 ## 6. 未观测项
 
@@ -128,3 +147,5 @@ return presetId === 'adg-ptc';
 - **未观测**：子代理的系统提示词里那三段是否同样消失（子代理由 `delegate` 现建 scope，覆盖按 preset 身份逐 agent 判定）；量法：新 Adg 会话里派一个子代理，看它自己的系统提示词。
 - **未观测**：平台是否会在同一 agent 上重复触发 `agent/created`（若重复触发，第二次 `section()` 会因同 scope 重名抛错，但被 try/catch 吞掉、第一次注册仍生效）；量法：查 dsh 日志里同一 agent 的 `agent/created` 次数，并确认那三段仍然消失。
 - **未观测**：dsh 升级后三段的名字 / 是否仍由 global 层注册 / 是否仍按 `text.length>0` 过滤空段；量法：升级后跑本模块单测（S2/S3/C5 钉住名字与 order），并在真会话里确认三段仍消失。
+- **未观测**：真实会话里抹词是否对保留段与 `sandbox:policy` 生效、两条 `harness:source`/`app:web-surface` 值行是否消失。量法：重启 dsh + 新建 Adg 会话，读系统提示词（section）与 runtime-context 快照（值行），确认不含 `DeepSeek` / `DSH` / `checkout` / `深度求索`。
+- **未观测**：`agent.ctx.on('system-prompt/assemble')` 的 scoped 监听器在真实 cordis 里是否只收到本 agent 的组装（`scopeTarget` 过滤）。量法：同一进程开一个非 adg-ptc 会话，确认其系统提示词里品牌词仍在（未被本插件抹）。
