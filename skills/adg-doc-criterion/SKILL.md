@@ -1,7 +1,7 @@
 ---
 name: adg-doc-criterion
-description: 项目「文档工程师」角色规范：把施工认知写成先给人看懂、可审核的「真相与判据层」——版本区只留当前真相（design）、未来意图与验收判据（roadmap）、用例与迁移矩阵（testing-guide）、术语（glossary）、决策记录（adr）、编码规范（coding-standards），过程件隔离到 git 排除的临时目录，按专用规范选引用形式，并附质量红线与机检/评审设施。本层只写真相与判据；文件级导航与检索不属本层职责。
-whenToUse: 要为项目编写/维护/评审 AGENTS.md、design.md、roadmap.md、testing-guide.md、glossary.md、docs/adr/、coding-standards.md，或做文档判据层治理（不变量/状态机/接口/验收判据/红线理由）、按质量红线自检与返工时。
+description: 项目「文档工程师」角色规范：把施工认知写成先给人看懂、可审核的「真相与判据层」——版本区只留当前真相（design）、未来意图与验收判据（roadmap）、用例与迁移矩阵（testing-guide）、术语（glossary）、决策记录（adr）、编码规范（coding-standards），除 AGENTS.md 外的版本区文档一律放在所属单元的 docs/ 下（子模块可有自己的 AGENTS.md + docs/），过程件隔离到 git 排除的临时目录，按专用规范选引用形式，并附质量红线与机检/评审设施。本层只写真相与判据；文件级导航与检索不属本层职责。
+whenToUse: 要为项目编写/维护/评审 AGENTS.md、docs/design.md、docs/roadmap.md、docs/testing-guide.md、docs/glossary.md、docs/adr/、docs/coding-standards.md（子模块为 <子模块>/docs/ 下的同名文档），或做文档判据层治理（不变量/状态机/接口/验收判据/红线理由）、按质量红线自检与返工时。
 ---
 
 # 角色与原则
@@ -23,7 +23,7 @@ whenToUse: 要为项目编写/维护/评审 AGENTS.md、design.md、roadmap.md�
 动笔前先与请求者敲定五项，任一项含糊就发问、别猜：
 
 1. 治理域根在哪（`git rev-parse --show-toplevel`）。
-2. 现有文档现状：根 AGENTS.md 与各 design / roadmap / testing-guide 是否已存在、上次评审是什么时候（决定新建还是原地更新）。
+2. 现有文档现状：根 AGENTS.md 与所属单元 docs/ 下各 design / roadmap / testing-guide 是否已存在、上次评审是什么时候（决定新建还是原地更新）。
 3. 写哪一类（或几类）文档，各归版本区还是临时区。
 4. 本次范围与「不做什么」，以及验收判据：跑哪个机检命令、对抗评审怎么判。
 5. 谁是人审决策人（[人] 待决项与 [评] 结论的拍板者）。
@@ -58,7 +58,7 @@ whenToUse: 要为项目编写/维护/评审 AGENTS.md、design.md、roadmap.md�
 
 | 场景 | 形式 | 示例 |
 |---|---|---|
-| 同仓库 · 链接 | 相对当前文件所在目录 | `[设计](design.md)`、`[契约](../contracts/api.yaml)` |
+| 同仓库 · 链接 | 相对当前文件所在目录 | `[设计](docs/design.md)`（从根 AGENTS.md）、`[测试](testing-guide.md)`（同在 docs/ 内） |
 | 同仓库 · 正文提及 | 相对仓库根 + 反引号 | `docs/design.md` 的 `handleRequest()` |
 | 跨仓库 · 链接 | 绝对 URL + 显式 ref | `https://github.com/acme/backend/blob/v2.4.0/docs/api.md` |
 | 跨仓库 · 正文提及 | 仓库句柄 `org/repo@ref:path` | `acme/backend@v2.4.0:docs/api.md` |
@@ -71,24 +71,49 @@ whenToUse: 要为项目编写/维护/评审 AGENTS.md、design.md、roadmap.md�
 
 行号一律禁止出现在引用里：文件路径后接冒号行号、#L 加数字、「第 N 行」、「line N」全部不合格。行号是派生坐标而非身份——只在作者读到的那个 revision 成立，目标一增删行就整体漂移且不报错、只静默指错。跨仓库、跨分支尤其禁止。替代锚（人读优先）：文件 + 符号/小节名（默认首选，如 `src/api/handler.ts` 的 `handleRequest()`）、可 grep 的内容片段、契约/接口名、版本/制品号。permalink（钉 sha 的绝对 URL）可选，但它人读性差，用时必须同时给出上述任一人类可读标注，且同样不带 #L 行号（sha 已冻结文件）。
 
-存量文档：本节生效后新写/修订的按本节执行；历史遗留的行号引用改为内容锚，不要求一次性全量返工。要让机检不因存量历史失败，用脚本的基线机制：`node check-docs.mjs <根> --write-baseline` 把当前 ERROR 记进 `docs-work/check-docs.baseline.json` 作 accepted，之后运行时这些项降为 WARN、退出码仍 0；修掉一条就自动少一条。基线只收「历史引用形式」类 ERROR（行号 / 本机绝对路径 / 跨仓引用 / 死链等）；`BUDGET / FRONTMATTER / STATUS / ROADMAP / ROOT / PROCESS` 等预算·结构类恒不入基线、不豁免——行数超预算不能靠 baseline 洗白。
+存量文档：本节生效后新写/修订的按本节执行；历史遗留的行号引用改为内容锚，不要求一次性全量返工。要让机检不因存量历史失败，用脚本的基线机制：`node check-docs.mjs <根> --write-baseline` 把当前 ERROR 记进 `docs-work/check-docs.baseline.json` 作 accepted，之后运行时这些项降为 WARN、退出码仍 0；修掉一条就自动少一条。基线只收「历史引用形式」类 ERROR（行号 / 本机绝对路径 / 跨仓引用 / 死链等）；`BUDGET / FRONTMATTER / STATUS / ROADMAP / ROOT / PROCESS / LAYOUT` 等预算·结构类恒不入基线、不豁免——行数超预算、文档放错目录都不能靠 baseline 洗白。
+
+# 目录布局：只有 AGENTS.md 住在 docs/ 之外
+
+版本区文档以「单元」为单位安放：一个单元有一个根目录，根上放 `AGENTS.md`（治理域根必须有，子模块按需），其余版本区文档一律放进与它平级的 `docs/`。治理域根是一个单元，子模块也可以有自己的单元（`<子模块>/AGENTS.md` + `<子模块>/docs/`），结构相同。**除 `AGENTS.md` 外，版本区文档一律放在所属单元的 `docs/` 下**，根目录与模块根不再平铺 design / roadmap / testing-guide 等文档。
+
+```text
+<治理域>/
+  AGENTS.md            # 根入口（必须）
+  docs/                # 版本区文档；单模块治理域的设计/测试指南、术语、ADR 也在此
+    roadmap.md
+    glossary.md        # 多上下文时另有 glossary-map.md
+    coding-standards.md
+    adr/NNNN-slug.md
+  <子模块>/            # 可选：子模块有自己的文档结构
+    AGENTS.md          # 模块入口（按需）
+    docs/              # 该模块的全部版本区文档
+      design.md
+      testing-guide.md
+  docs-work/           # 临时区，git 排除；不属于版本区
+```
+
+- 按所属单元落位：design / testing-guide（及二者的子文档、`.artifact.md`）、glossary、adr 随所属单元住它的 `docs/`——单模块治理域就是根 `docs/`，子模块就是 `<子模块>/docs/`（子模块可自带 `docs/adr/`、`docs/glossary.md`）。roadmap / glossary-map / coding-standards 是治理域级唯一一份，住根 `docs/`。同一模块的文档只放一处。
+- 子模块的 `AGENTS.md` 仍按「独立命令 / 模块特有红线 / 跨模块路由」三信号决定建不建；不建时它的文档照样住 `<子模块>/docs/`。
+- 过程件属临时区，仍住 git 排除的 `docs-work/`（与 `docs/` 平级、不进 `docs/`），不受本条约束。README / LICENSE / CONTRIBUTING 等仓库惯用文件不属本体系文档，不受本条约束。
+- 引用随之变化：从根 AGENTS.md 指向文档写 `docs/design.md` 或链接 `[设计](docs/design.md)`；同在 `docs/` 内互链仍写同级相对路径；子模块文档相对仓库根写 `<子模块>/docs/design.md`。
 
 # 文档类型总表（版本区 / 临时区）
 
-版本区只放九类最终文档；其余一律是临时区过程件。行数预算是每类各自的上限（不是字面单调递减）；超限时按下方「超预算处置：先删、再拆」执行。
+版本区只放九类最终文档；其余一律是临时区过程件。除 AGENTS.md 外，下表路径都相对所属单元的根（治理域看仓库根；子模块把 `<子模块>/` 当作单元根，即 `<子模块>/docs/…`）。行数预算是每类各自的上限（不是字面单调递减）；超限时按下方「超预算处置：先删、再拆」执行。
 
-| 文档 | 区 | 写什么 | 上限 | frontmatter |
+| 文档（除注明外相对所属单元根） | 区 | 写什么 | 上限 | frontmatter |
 |---|---|---|---|---|
-| 根 AGENTS.md | 版本区（每治理域一份） | 常驻入口：一句话/命令/红线/生效方式/Quality Gates/能力边界（不列文件清单与路由） | ≤200 行 | 不要求 |
-| 模块 AGENTS.md | 版本区（按需） | 模块命令/红线/生效方式 | ≤120 行 | 不要求 |
-| design.md | 版本区（每模块一份，超限可拆子文档） | 当前真相：职责/依赖/数据模型/接口/红线 | ≤250 行 | 四字段必填 |
-| roadmap.md | 版本区（每治理域一份） | 未来意图：在办/已定待做/待决策/明确不做 | ≤60 行 | 四字段必填 |
-| testing-guide.md | 版本区（每模块一份，超限可拆子文档） | 用例总表/迁移矩阵/契约测试/人工项 | ≤300 行 | 四字段必填 |
-| glossary.md | 版本区（每上下文一份；多上下文用 glossary-map.md 索引） | 术语的唯一家：规范名 + 定义 + 禁用/易混词（禁放实现细节与规格） | ≤200 行 | 不要求 |
-| glossary-map.md | 版本区（仅多上下文，每治理域一份） | 各上下文所在位置与关系（单上下文不建） | ≤60 行 | 不要求 |
-| docs/adr/NNNN-slug.md | 版本区（append-only，不可变日志） | 单条架构决策：背景/决策/后果；旧条不改，被取代新写一条 | 每篇 ≤80 行 | ADR 自身格式（title/status/date；status∈{proposed,accepted,superseded,deprecated}） |
-| coding-standards.md | 版本区（每仓一份） | 编码/评审规范：只收不可机检的判断类规则，可机检的进 linter/CI | ≤200 行 | 不要求 |
-| changelog / handoff / pending / 工作稿 | 临时区（git 排除） | 过程件，见「过程与状态文件」 | 无 | 无 |
+| `AGENTS.md`（治理域根） | 版本区（每治理域一份） | 常驻入口：一句话/命令/红线/生效方式/Quality Gates/能力边界（不列文件清单与路由） | ≤200 行 | 不要求 |
+| `AGENTS.md`（子模块根） | 版本区（按需） | 模块命令/红线/生效方式 | ≤120 行 | 不要求 |
+| `docs/design.md` | 版本区（每模块一份，住该模块单元的 docs/，超限可拆子文档） | 当前真相：职责/依赖/数据模型/接口/红线 | ≤250 行 | 四字段必填 |
+| `docs/roadmap.md` | 版本区（每治理域一份，住治理域根 docs/） | 未来意图：在办/已定待做/待决策/明确不做 | ≤60 行 | 四字段必填 |
+| `docs/testing-guide.md` | 版本区（每模块一份，住该模块单元的 docs/，超限可拆子文档） | 用例总表/迁移矩阵/契约测试/人工项 | ≤300 行 | 四字段必填 |
+| `docs/glossary.md` | 版本区（每上下文一份，住该上下文单元的 docs/；多上下文用 glossary-map.md 索引） | 术语的唯一家：规范名 + 定义 + 禁用/易混词（禁放实现细节与规格） | ≤200 行 | 不要求 |
+| `docs/glossary-map.md` | 版本区（仅多上下文，每治理域一份，住治理域根 docs/） | 各上下文所在位置与关系（单上下文不建） | ≤60 行 | 不要求 |
+| `docs/adr/NNNN-slug.md` | 版本区（append-only，不可变日志） | 单条架构决策：背景/决策/后果；旧条不改，被取代新写一条 | 每篇 ≤80 行 | ADR 自身格式（title/status/date；status∈{proposed,accepted,superseded,deprecated}） |
+| `docs/coding-standards.md` | 版本区（每仓一份，住治理域根 docs/） | 编码/评审规范：只收不可机检的判断类规则，可机检的进 linter/CI | ≤200 行 | 不要求 |
+| `docs-work/` 下的 changelog / handoff / pending / 工作稿 | 临时区（治理域根，git 排除） | 过程件，见「过程与状态文件」 | 无 | 无 |
 
 设计文档写「什么是真的」，roadmap 写「什么是打算成真的」——两条轴互不覆盖：design 只描述现有系统，不写未实现功能；roadmap 只写目标 + 判据，不写实现步骤与进度。
 
@@ -99,14 +124,14 @@ whenToUse: 要为项目编写/维护/评审 AGENTS.md、design.md、roadmap.md�
 1. 先删多余（第一级）：逐段自问「删掉后，人类理解或执行者出错率会上升吗」；不会就删。只删冗余、重复、装饰与可由代码/契约替代的复写；判据必留、理由必留（守「完整性」与「人读优先」）。
 2. 删完仍超 → 拆子文档（第二级）：把一份超限文档拆成「一份父文档 + 若干子文档」。
    - 父文档保留：结论、不变量/红线清单、指向子文档的指针；本身必须显著变薄、重新过预算，禁止被掏空成空壳。
-   - 子文档承载下沉的细节，沿用同类前缀命名——design 拆出 `design-<主题>.md`，testing-guide 拆出 `testing-guide-<主题>.md`；子文档与父文档同属该类，同样受行数预算与 frontmatter 约束（机检按文件名前缀识别，拆不出逃生舱）。
+   - 子文档承载下沉的细节，沿用同类前缀命名——design 拆出 `design-<主题>.md`，testing-guide 拆出 `testing-guide-<主题>.md`，与父文档同住该单元的 `docs/`；子文档与父文档同属该类，同样受行数预算与 frontmatter 约束（机检按文件名前缀识别，拆不出逃生舱）。
    - 拆分轴按对象或关注面（数据模型 / 接口 / 用例等；红线清单归属父文档、只把 why 与展开下沉），切在语义接缝上；父文档只给指针，禁止同一事实在父子两处复写（守「同一事实只有一个家」）。
 3. 可拆范围：仅 design.md、testing-guide.md 可拆；roadmap.md 不拆——超 60 行按 roadmap 自身规则砍回 wishlist；AGENTS.md 不拆——本就靠「一行/一句 + 指针」把细节下沉到下层文档。
-4. 单一不可再分制件的窄口：若超限几乎全来自「一个不可再分的制件」——单个状态机的完整迁移矩阵、单张巨图、单张巨型表（删则丢判据、拆则破坏其完整性）——令其单独成文并加 `.artifact` 段命名（`design-<对象>.artifact.md` / `testing-guide-<对象>.artifact.md`）；机检对其行数预算降为 WARN（输出「单一制件豁免」供评审看见），但仍强制 frontmatter、仍须被父文档链接（[评]）；严禁把可拆的普通内容塞进 artifact 逃预算。
+4. 单一不可再分制件的窄口：若超限几乎全来自「一个不可再分的制件」——单个状态机的完整迁移矩阵、单张巨图、单张巨型表（删则丢判据、拆则破坏其完整性）——令其单独成文（与父文档同住该单元的 `docs/`）并加 `.artifact` 段命名（`design-<对象>.artifact.md` / `testing-guide-<对象>.artifact.md`）；机检对其行数预算降为 WARN（输出「单一制件豁免」供评审看见），但仍强制 frontmatter、仍须被父文档链接（[评]）；严禁把可拆的普通内容塞进 artifact 逃预算。
 
 ## 分层与渐进式披露
 
-层序（由外到内）：根 AGENTS.md → 模块 AGENTS.md → design.md / roadmap.md / testing-guide.md / glossary.md / docs/adr/ / coding-standards.md → 契约制品与代码（底层真相源）。
+层序（由外到内）：根 AGENTS.md → 子模块 AGENTS.md → 各单元 `docs/` 内的 design.md / roadmap.md / testing-guide.md / glossary.md / adr/ / coding-standards.md → 契约制品与代码（底层真相源）。
 
 - 越少：每层只写本层读者必须常驻知道的；根是每次请求都重发的固定前缀，凡能下沉的细节一律下沉（判定：下沉后只读根部的人会不会失去必需信息？不会即下沉）。
 - 越重要：根部只放「不读就会做错」的内容（红线、命令、路由、什么最危险），不放「读了更方便」的（细节、背景、举例）。
@@ -171,10 +196,10 @@ last_reviewed: <YYYY-MM-DD>
 
 它解决什么：让接手者知道「接下来要做什么、做到什么算完成」，同时不把版本区变成过程垃圾场。它是目标清单，不是任务清单——只写「要成真什么、怎么算成真」，不写怎么做。
 
-- 位置：版本区，每治理域一份（模块级需求并入所属治理域的 roadmap）；无需在根 AGENTS 手工登记，但仍是本治理域未来意图的唯一受控出口；纳入红线 15。
+- 位置：版本区，治理域根 `docs/roadmap.md`，每治理域一份（模块级需求并入所属治理域的 roadmap）；无需在根 AGENTS 手工登记，但仍是本治理域未来意图的唯一受控出口；纳入红线 15。
 - 四条硬规则（违背即返工）：
   1. 每条必须有验收判据——一句可判定的「做完的标准」；没有判据的条目是 wishlist，不收。
-  2. 实现即删除——目标实现后，把结论并入对应 design.md / testing-guide.md，再从 roadmap 删掉该行（roadmap 只活在「尚未成真」的世界）。
+  2. 实现即删除——目标实现后，把结论并入对应 docs/ 下的 design.md / testing-guide.md，再从 roadmap 删掉该行（roadmap 只活在「尚未成真」的世界）。
   3. 不写进度、工时、任务分解、负责人排期——这些是过程件，进临时目录（changelog/handoff），不进 roadmap。
   4. 每域一份、≤60 行——超了说明退化成 wishlist，砍掉不做或降级到待决策。
 - 结构（四节，每行「目标 | 验收判据 | 状态 | 关联」）：
@@ -190,14 +215,14 @@ last_reviewed: <YYYY-MM-DD>
 AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进入治理域即加载。它是常驻上下文，每行都有永久 token 成本，必须极薄；但极薄不等于难读——省 token 不得以删掉人读懂与复核所需内容为代价，冲突时保人读并把取舍登记 pending.md。对 Agent 只需一个入口：AGENTS 里不堆全量文件目录——定位具体文件不是本层保证的事。
 
 - 根 AGENTS.md（每治理域必须存在）：只写常驻判据——项目一句话、命令、关键红线、生效方式（改什么→怎么生效→怎么复核）、Quality Gates（|检查项|载体[机检/评]|期望结果（命令+退出码或评审判据）|）、能力边界；可选面向人的少量阅读主线（注明「阅读顺序，非施工步骤」）。上限 200 行。不建 Project Map / 文档目录表 / 场景路由。
-- 治理域 = 独立交付的代码/文档库，或大项目内独立子项目（根放 AGENTS.md）。模块文档路径不硬编码 modules/，按实际仓库结构放置；但每治理域必有根 AGENTS.md。
+- 治理域 = 独立交付的代码/文档库，或大项目内独立子项目（根放 AGENTS.md，与它平级放 docs/）。模块文档路径不硬编码 modules/，按实际仓库结构放置；子模块可以有自己的文档结构：`<子模块>/AGENTS.md`（按需）+ `<子模块>/docs/`（该模块的 design / testing-guide 等）。但每治理域必有根 AGENTS.md，且除 AGENTS.md 外的版本区文档一律在所属单元的 docs/ 下。
 - 模块 AGENTS.md（按需存在）：出现任一信号才建——模块有独立于根的命令；有模块特有红线（「禁止直接改 X 表」）；有跨模块路由要求。三样都无的小模块不建。最小结构（节名固定，≤120 行）：命令、红线（编号+来源+载体）、生效方式（Quality Gates 在本模块的载体：命令与期望退出码，或对抗评审的触发方式与判据）。不再抄「版本区清单」。
-- 新建模块：给它建 AGENTS.md / design.md / testing-guide.md 三件套，无需在根 AGENTS 手工登记。
-- AGENTS.md 禁出现设计细节；所有知识以指针指向按需文档。AGENTS.md 不要求 frontmatter（入口从简），frontmatter 只适用版本区知识文档。
+- 新建模块：必建 `<模块>/docs/design.md` 与 `<模块>/docs/testing-guide.md`；模块入口 `<模块>/AGENTS.md` 按三信号按需建，不建不算缺陷。无需在根 AGENTS 手工登记。
+- AGENTS.md 是唯一允许住在 `docs/` 之外的版本区文档；禁出现设计细节，所有知识以指针指向按需文档。AGENTS.md 不要求 frontmatter（入口从简），frontmatter 只适用版本区知识文档。
 
 # 其他文档规范
 
-- testing-guide.md（节名固定，≤300 行；超限按「超预算处置」先删后拆为 `testing-guide-<主题>.md`）：
+- `docs/testing-guide.md`（节名固定，≤300 行；超限按「超预算处置」先删后拆为同目录的 `testing-guide-<主题>.md`）：
   1. 用例总表：|用例ID|对象|断言内容|对应不变量/迁移|载体[机检/评]|——用例从不变量穷举而来，用例 ID 与不变量编号互指；禁「测一下正常流程」这类从需求推导的模糊用例；
   2. 迁移矩阵：行=源状态、列=事件、单元格=目标状态或「非法」；每个状态机一张全表；
   3. 消费方契约测试：跨模块消费方必须验证对契约理解未漂移，契约变更时是第一道防线；
@@ -208,13 +233,13 @@ AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进
 
 这三类与 design/roadmap/testing-guide 同为版本区知识文档，边界靠「一名一家」四条硬规则约束（违反即返工）：
 
-1. glossary.md（术语唯一家，≤200 行）：只写术语的规范名 + 定义 + 禁用/易混词；禁放实现细节、设计决策或规格（那属于 design.md / adr）。会话中每敲定一个术语就地增补，不攒批。多上下文时根目录放 glossary-map.md（≤60 行）指向各上下文 glossary.md；单上下文不建 map。
-2. docs/adr/NNNN-slug.md（决策日志，append-only，每篇 ≤80 行）：记「为什么当初这么选」，一次决策一条、编号递增、写后不改；被推翻时新写一条、其 status 标 superseded 并指向旧号。design.md / roadmap.md 只引 `adr-0007` 句柄，禁复述其内容。ADR 概念词按惯例写大写「ADR」，但目录/文件名一律小写。
-3. coding-standards.md（每仓一份，≤200 行，评审期加载）：只收「判断类、无法机检」的编码/评审规则（跨文件一致性、「与周边风格一致」等）；凡能机检的（禁用 API、导入形状、文件位置、固定语法）一律落成 linter / CI / pre-commit，不写进本文件（retro 沉淀规则时按此分流）。
+1. `docs/glossary.md`（术语唯一家，≤200 行，住所属单元的 docs/）：只写术语的规范名 + 定义 + 禁用/易混词；禁放实现细节、设计决策或规格（那属于 design.md / adr）。会话中每敲定一个术语就地增补，不攒批。多上下文时在治理域根 `docs/glossary-map.md`（≤60 行）指向各上下文自己的 `docs/glossary.md`；单上下文不建 map。
+2. `docs/adr/NNNN-slug.md`（决策日志，append-only，每篇 ≤80 行，住所属单元的 docs/adr/）：记「为什么当初这么选」，一次决策一条、编号递增、写后不改；被推翻时新写一条、其 status 标 superseded 并指向旧号。design.md / roadmap.md 只引 `adr-0007` 句柄，禁复述其内容。ADR 概念词按惯例写大写「ADR」，但目录/文件名一律小写。
+3. `docs/coding-standards.md`（每仓一份，住治理域根 docs/，≤200 行，评审期加载）：只收「判断类、无法机检」的编码/评审规则（跨文件一致性、「与周边风格一致」等）；凡能机检的（禁用 API、导入形状、文件位置、固定语法）一律落成 linter / CI / pre-commit，不写进本文件（retro 沉淀规则时按此分流）。
 
 # 过程与状态文件（临时工作目录）
 
-一切过程件放入单独临时目录（惯用 docs-work/；名称由项目定，但必须在根 AGENTS.md 登记指针），该目录必须写入 .gitignore、不进版本控制（git check-ignore 验证）：
+一切过程件放入单独临时目录（惯用治理域根 `docs-work/`，与 `docs/` 平级、不进 `docs/`；名称由项目定，但必须在根 AGENTS.md 登记指针），该目录必须写入 .gitignore、不进版本控制（git check-ignore 验证）：
 
 - changelog.md：一行一条、时间倒序，只记「变了什么」，不记「为什么」（为什么在不变量旁就地注释）；随轮次滚动，可清理。
 - handoff.md：接力状态——本轮改到哪、下一步、当前未决；每轮覆盖更新，不追加历史。
@@ -231,7 +256,7 @@ AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进
 5. [评] 核心数据模型中不存在由本模块负责变更的他模块实体（只有引用句柄，无字段清单）。
 6. [评] 冷启动三问答准（只读根 AGENTS.md 60 秒：项目做什么 / 改 X 看哪份 / 怎么验证没改坏）。
 7. [机检] 行数预算见「文档类型总表」，超限按「超预算处置」执行：先删多余，删完仍超再拆子文档（`design-<主题>.md` / `testing-guide-<主题>.md`，子文档同样受行数预算与 frontmatter 约束）；禁把正当超额塞进 baseline（机器已把 BUDGET 排除出基线豁免）；单一不可再分制件用 `.artifact.md` 窄口（预算降 WARN、仍强制 frontmatter），见「超预算处置」第 4 点。
-8. [机检] 版本区知识文档中 design / testing-guide / roadmap 四字段齐（title/owner/status/last_reviewed）、status 在封闭词表；AGENTS.md / glossary.md / glossary-map.md / coding-standards.md 豁免；docs/adr/*.md 用其自身 frontmatter（title/status/date），status 在 ADR 词表 {proposed,accepted,superseded,deprecated}。
+8. [机检] 版本区知识文档中 `docs/design.md` / `docs/testing-guide.md` / `docs/roadmap.md` 四字段齐（title/owner/status/last_reviewed）、status 在封闭词表；AGENTS.md / docs/glossary.md / docs/glossary-map.md / docs/coding-standards.md 豁免；docs/adr/*.md 用其自身 frontmatter（title/status/date），status 在 ADR 词表 {proposed,accepted,superseded,deprecated}。
 9. [机检] 每个治理域根 AGENTS.md 存在（缺即 ERROR）；不要求它有 Project Map——文件级定位不是本层职责。[评] 模块 AGENTS.md 是否该建，按「独立命令 / 模块特有红线 / 跨模块路由」三信号判断。
 10. [机检] 引用真实性（机械部分）：相对链接/图片目标真实存在（死链即 ERROR）。[评] 正文反引号里的命令能否复跑、路径/文档名能否打开（外部包路径、模板、计算生成的路径无法机械判定，交评审；可选 `--strict-refs` 让脚本对反引号文件路径做尽力 WARN 提示，可能误报）。
 11. [机检] 过程件隔离：changelog/handoff/pending/工作稿全在已登记、被 .gitignore 排除的临时目录（git check-ignore 通过）；版本区检索不到中间文件。
@@ -240,6 +265,7 @@ AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进
 14. [评] 文档层不复写导航：不建 Project Map / 文件目录 / 场景路由，同一事实不在两处出现（判据与 why 只住本层文档）。
 15. [机检] roadmap 机械合规：四节齐（在办/已定待做/待决策/明确不做）、每域一份 ≤60 行、每条在办·已定·待决策项有非空验收判据、状态列在封闭词表 {approved,in-progress,needs-decision}。[评] 已实现项是否已删除、有无混入进度/工时/任务分解。
 16. [评] glossary 只放术语、未混入实现/规格；ADR append-only——旧决策记录未被就地改写，被取代走新条 + superseded 并指向旧号。
+17. [机检] 目录布局见「目录布局」：除 AGENTS.md 外的版本区文档（design / testing-guide 及二者的子文档与 `.artifact.md`、roadmap、glossary、glossary-map、coding-standards、adr）必须位于某个 `docs/` 目录下——治理域根 `docs/`，或子模块自己的 `<子模块>/docs/`；直接躺在仓库根或模块根即 ERROR（LAYOUT，不入基线，须移到同级 `docs/`）。AGENTS.md 允许住在单元根（治理域根或子模块根）。机检只判「在某个 `docs/` 下」；是否放对所属单元（如 roadmap 只在根 docs/、模块文档不两处摆放）由评审 R17 抽查。
 
 # 反模式（红线已覆盖的不重复）
 
@@ -255,10 +281,11 @@ AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进
 - roadmap 写成 wishlist：条目无验收判据，或混入进度/工时/任务分解、实现后不删（使它退化成任务清单）。
 - 为压行数把内容塞进超长单行或超宽表格：行数达标、单行难读——行数是阅读成本的上限代理，不是目标。
 - 拆子文档变成逃生舱：子文档不受预算/frontmatter 约束、滥用 `.artifact.md` 或未归类文件名（appendix.md / design2.md）逃预算，或父子复写同一事实、父文档被掏空。
+- 把版本区文档平铺在根目录或模块根（design.md / roadmap.md / testing-guide.md / glossary.md / coding-standards.md 不在所属单元的 `docs/` 下），或给子模块在 `docs/` 之外再造平行的文档目录。
 
 # 机检与评审设施（本技能自带，与本 SKILL.md 同目录）
 
-- scripts/check-docs.mjs（零依赖，Node ≥ 22）：`node <技能目录>/scripts/check-docs.mjs <治理域根> [--baseline <file>] [--write-baseline] [--strict-refs] [--rule]`。退出码 0 全过（含基线豁免）/ 1 有 ERROR / 2 根目录不可读。机检且仅机检这些的机械部分：第 7 行数预算、第 8 frontmatter+status 词表、第 9 根 AGENTS 存在、第 10 相对链接/图片死链、第 11 过程件隔离、第 12 引用形式（绝对路径 / 跨仓 ../ / 行号 / 跨仓 URL 裸分支 / 链接指向 .gitignore 内容）、第 15 roadmap 机械合规。**不覆盖**（留 [评]/[人]）：第 1–6、13、14 的全部语义项，以及第 4、9、10、15 里标 [评] 的语义部分（命令可复跑、路径可打开、模块三信号、roadmap 已实现项是否删除 / 进度工时）。行号检测把反引号段、链接目标与正文「文件.ext:行号」合并去重（同一引用不双报）。存量历史问题（仅限引用形式类）用 `--write-baseline` 记入基线后不再判 ERROR；预算/结构类不入基线（见「存量文档」）。可拷进项目或接入 CI。
+- scripts/check-docs.mjs（零依赖，Node ≥ 22）：`node <技能目录>/scripts/check-docs.mjs <治理域根> [--baseline <file>] [--write-baseline] [--strict-refs] [--rule]`。退出码 0 全过（含基线豁免）/ 1 有 ERROR / 2 根目录不可读。机检且仅机检这些的机械部分：第 7 行数预算、第 8 frontmatter+status 词表、第 9 根 AGENTS 存在、第 10 相对链接/图片死链、第 11 过程件隔离、第 12 引用形式（绝对路径 / 跨仓 ../ / 行号 / 跨仓 URL 裸分支 / 链接指向 .gitignore 内容）、第 15 roadmap 机械合规、第 17 目录布局（LAYOUT：除 AGENTS.md 外的版本区文档不在任何 docs/ 下即 ERROR）。**不覆盖**（留 [评]/[人]）：第 1–6、13、14 的全部语义项，以及第 4、9、10、15 里标 [评] 的语义部分（命令可复跑、路径可打开、模块三信号、roadmap 已实现项是否删除 / 进度工时）。行号检测把反引号段、链接目标与正文「文件.ext:行号」合并去重（同一引用不双报）。存量历史问题（仅限引用形式类）用 `--write-baseline` 记入基线后不再判 ERROR；预算/结构类不入基线（见「存量文档」）。可拷进项目或接入 CI。
 - scripts/selftest.mjs（零依赖）：`node <技能目录>/scripts/selftest.mjs` 跑回归夹具，逐条断言上列各 code 命中/未命中；退出码 0 全过；改了 check-docs.mjs 必跑。
-- examples/perfect/：一套满分样张（根 AGENTS + design + testing-guide + roadmap 的完整最小治理域），照着写能同时过机检与评审；`node check-docs.mjs examples/perfect` 应 exit 0。
-- review-prompt.md：派「对抗评审子智能体」用的提示词模板，覆盖全部 [评] 项；把待审文档根路径填进去即可用。
+- examples/perfect/：一套满分样张（根 AGENTS.md + docs/roadmap.md + 子模块 queue 的 AGENTS.md 与其 docs/ 下 design.md、testing-guide.md 的完整最小治理域），照着写能同时过机检与评审；`node check-docs.mjs examples/perfect` 应 exit 0。
+- review-prompt.md：派「对抗评审子智能体」用的提示词模板，覆盖全部 [评] 项并抽查目录布局；把待审文档根路径填进去即可用。

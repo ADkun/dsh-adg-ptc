@@ -16,7 +16,7 @@ last_reviewed: 2025-01-01
 ## 依赖关系
 - 依赖：无（纯内存实现，无需经契约）
 - 被依赖：调度器（消费 queue.enqueue() 与 queue.run()）
-- 跨模块改动路由：动到任务语义时先读本文件与 queue/testing-guide.md
+- 跨模块改动路由：动到任务语义时先读本文件与同目录的 testing-guide.md
 
 ## 核心数据模型
 
@@ -41,7 +41,7 @@ enqueue(task)、run()、stats()；字段完整定义以源码导出为准，此�
 - [评] 出队不阻塞调用方 —— 来源：压测结论（同步实现会让生产者卡死）。
 
 ## For Agents
-动手前读 queue/testing-guide.md；绝不能直接改 tasks；state 只能经 _transition() 改；拿不准并发语义就停下升级人类。
+动手前读同目录的 testing-guide.md；绝不能直接改 tasks；state 只能经 _transition() 改；拿不准并发语义就停下升级人类。
 
 ## 测试与验证
 见 [testing-guide.md](testing-guide.md)。

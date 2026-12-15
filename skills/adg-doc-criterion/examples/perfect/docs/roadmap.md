@@ -11,19 +11,19 @@ last_reviewed: 2025-01-01
 
 | 目标 | 验收判据 | 状态 | 关联 |
 |---|---|---|---|
-| 支持优先级队列 | 高优先级任务先出队，且有对应用例 | in-progress | queue/design.md |
+| 支持优先级队列 | 高优先级任务先出队，且有对应用例 | in-progress | queue/docs/design.md |
 
 ## 已定待做
 
 | 目标 | 验收判据 | 状态 | 关联 |
 |---|---|---|---|
-| 并发可配置 | concurrency 可经构造参数设置，并有边界用例 | approved | queue/design.md |
+| 并发可配置 | concurrency 可经构造参数设置，并有边界用例 | approved | queue/docs/design.md |
 
 ## 待决策
 
 | 目标 | 验收判据 | 状态 | 关联 |
 |---|---|---|---|
-| 任务失败重试 | 先定清重试次数与退避策略，再给用例 | needs-decision | queue/design.md |
+| 任务失败重试 | 先定清重试次数与退避策略，再给用例 | needs-decision | queue/docs/design.md |
 
 ## 明确不做
 

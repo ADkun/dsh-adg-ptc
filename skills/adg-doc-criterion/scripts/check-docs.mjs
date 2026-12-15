@@ -16,7 +16,8 @@
  *   12 引用形式：无本机绝对路径 / 跨仓库无 ../ / 行号引用 / 跨仓 URL 缺 ref 或裸 main/HEAD / 链接指向被 .gitignore 排除的内容
  *   15 roadmap 机械合规：四节齐、每条有验收判据、状态词表、行数
  *   16 未归类 .md 提示：非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards 又非过程件的 .md → WARN(UNCLASSIFIED)；.artifact.md 单一制件行数预算降 WARN
- *   基线豁免仅收「引用形式」类（行号/绝对路径/跨仓/死链）；BUDGET/FRONTMATTER/STATUS/ROADMAP/ROOT/PROCESS 恒不入基线
+ *   17 目录布局：除 AGENTS.md 外的版本区文档必须位于某个 docs/ 目录下（治理域根 docs/ 或 <子模块>/docs/）；躺在仓库根或模块根即 ERROR(LAYOUT)，并提示应移到的路径。机检只判「在某个 docs/ 下」，归属正确性留 [评] R17
+ *   基线豁免仅收「引用形式」类（行号/绝对路径/跨仓/死链）；BUDGET/FRONTMATTER/STATUS/ROADMAP/ROOT/PROCESS/LAYOUT 恒不入基线
  *
  * 不覆盖（留 [评] / [人]）：语义判断（是否施工流程、理由是否充分、冷启动三问、
  *   模块 AGENTS 三信号、命令能否复跑、跨仓 URL 是否可达、roadmap 已实现项是否删除/进度工时）。
@@ -40,7 +41,7 @@ for (let i = 0; i < argv.length; i++) {
 const root = resolve(rootArg || process.cwd());
 if (!existsSync(root) || !statSync(root).isDirectory()) { console.error('[FATAL] 根目录不可读: ' + root); process.exit(2); }
 
-const COVERAGE = '机检覆盖：7 行数预算（.artifact.md 单一制件豁免为 WARN）/ 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规 / 未归类 .md 提示(UNCLASSIFIED)。基线仅豁免引用形式类（预算/结构类不入基线）。不覆盖：[评]/[人] 语义项。';
+const COVERAGE = '机检覆盖：7 行数预算（.artifact.md 单一制件豁免为 WARN）/ 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规 / 17 目录布局(LAYOUT：除AGENTS.md外的版本区文档必须在某个 docs/ 下) / 未归类 .md 提示(UNCLASSIFIED)。基线仅豁免引用形式类（预算/结构类不入基线）。不覆盖：[评]/[人] 语义项。';
 if (showRule) { console.log(COVERAGE); if (!rootArg) process.exit(0); }
 
 const SKIP_DIR = new Set(['node_modules', '.git', '.hg', '.svn', 'bundle', 'dist', 'build', '.next', 'coverage', 'docs-work']);
@@ -48,13 +49,25 @@ const TEMP_DIR = 'docs-work';
 const STATUS_WORDS = new Set(['draft', 'current', 'deprecated']);
 const isFrontmatterDoc = (n) => /^design(-.+)?\.md$/.test(n) || /^testing-guide(-.+)?\.md$/.test(n) || n === 'roadmap.md';
 const isArtifact = (n) => /^(design|testing-guide)-.+\.artifact\.md$/.test(n);
-const NON_BASELINEABLE = new Set(['BUDGET', 'FRONTMATTER', 'STATUS', 'ROADMAP', 'ROOT', 'PROCESS']);
+const NON_BASELINEABLE = new Set(['BUDGET', 'FRONTMATTER', 'STATUS', 'ROADMAP', 'ROOT', 'PROCESS', 'LAYOUT']);
 const UNCLASSIFIED_ALLOW = new Set(['README.md', 'README.zh.md', 'CONTRIBUTING.md', 'LICENSE.md', 'CHANGELOG.md', 'CODE_OF_CONDUCT.md']);
 const PROCESS_NAMES = new Set(['changelog.md', 'handoff.md', 'pending.md']);
 const ROADMAP_STATUS = new Set(['approved', 'in-progress', 'needs-decision']);
 const DOCREF_SKIP_PREFIX = ['node_modules/', 'bundle/', 'dist/', 'build/', '.next/', 'coverage/', 'docs-work/', '.git/'];
 const BARE_BRANCH = new Set(['main', 'master', 'HEAD', 'head']);
-const ADR_RE = /(^|\/)docs\/adr\/\d{4,}-[^/]+\.md$/;
+const ADR_RE = /(^|\/)docs\/(?:.+\/)?adr\/\d{4,}-[^/]+\.md$/;
+const ADR_LIKE_RE = /(^|\/)adr\/\d{4,}-[^/]+\.md$/;
+const ADR_OUTSIDE_RE = /^(?:(.*)\/)?adr\/(\d{4,}-[^/]+\.md)$/;
+const isUnderDocs = (rel) => /(^|\/)docs\//.test(rel);
+function docsTarget(rel) {
+  if (ADR_LIKE_RE.test(rel) && !isUnderDocs(rel)) {
+    const m = rel.match(ADR_OUTSIDE_RE);
+    if (m) return (m[1] ? m[1] + '/docs/' : 'docs/') + 'adr/' + m[2];
+  }
+  const slash = rel.lastIndexOf('/');
+  const dir = slash >= 0 ? rel.slice(0, slash) : '';
+  return (dir ? dir + '/docs/' : 'docs/') + rel.slice(slash + 1);
+}
 const isVersioned = (rel) => { const n = rel.split('/').pop(); return isFrontmatterDoc(n) || n === 'AGENTS.md' || n === 'glossary.md' || n === 'glossary-map.md' || n === 'coding-standards.md' || ADR_RE.test(rel); };
 
 function budgetFor(rel) {
@@ -128,13 +141,18 @@ for (const f of files) {
   const nLines = countLines(text);
   const name = basename(f);
 
+  // 目录布局（红线 17）：除 AGENTS.md 外的版本区文档必须住在某个 docs/ 下，根与模块根不得平铺
+  if (!isUnderDocs(rel) && name !== 'AGENTS.md' && (isVersioned(rel) || ADR_LIKE_RE.test(rel))) {
+    add('ERROR', 'LAYOUT', rel, null, '版本区文档必须位于所属单元的 docs/ 下（AGENTS.md 是唯一例外）：请移到 ' + docsTarget(rel));
+  }
+
   const budget = budgetFor(rel);
   if (budget != null && nLines > budget) {
     if (isArtifact(name)) add('WARN', 'BUDGET', rel, null, '单一制件豁免行数预算（' + nLines + ' 行 > ' + budget + '，请评审确认确为不可再分制件：' + name + '）');
     else add('ERROR', 'BUDGET', rel, null, '行数 ' + nLines + ' 超预算 ' + budget + '（' + name + '）');
   }
-  if (!isVersioned(rel) && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
-    add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards）：若属版本区文档，请改用对应规范名，或移入临时区');
+  if (!isVersioned(rel) && !ADR_LIKE_RE.test(rel) && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
+    add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards）：若属版本区文档，请改用对应规范名并放入所属单元的 docs/，或移入临时区');
   }
 
   if (isFrontmatterDoc(name)) {
