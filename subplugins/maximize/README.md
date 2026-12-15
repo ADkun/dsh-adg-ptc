@@ -50,6 +50,7 @@ dsh-maximize/
 ├── index.js         # 宿主半边：空实现（纯客户端插件）
 ├── cordis.patch.yml # Loader patch：注册 bundle id/name
 ├── package.json     # 包元数据，声明 dsh.client 平台 web
+├── test/            # 词条生命周期回归测试（不随插件部署）
 └── README.md
 ```
 
@@ -71,7 +72,7 @@ window.__ModuleLoader__.load({
 
 悬停/收纳纯用 CSS 实现（`.mz-dock:hover`、`:focus-within` 配合 `pointer-events` 与 `transform`），无需 JS 监听鼠标移动。
 
-文案通过 `ctx.locale.register('dsh-maximize', 'zh', {...})` / `bind('dsh-maximize')` 注册，遵循 DSH 本地化规范。
+中英文词条用一次 `ctx.locale.register('dsh-maximize', { zh: {...}, en: {...} })` 交给 `ctx.effect` 持有，再由 `ctx.locale.bind('dsh-maximize')` 取文案：条目热替换时旧作用域归还词条，新实例才能无冲突地重新注册。改完浏览器半边走 `node --test test`。
 
 ## License
 

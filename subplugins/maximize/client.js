@@ -14,6 +14,7 @@
  * 全屏态存模块级变量：同一页生命周期内切换会话（overlay 槽重挂载）保持全屏。
  *
  * 文案走 ctx.locale.register/bind('dsh-maximize')，zh: enter=全屏 / exit=退出全屏。
+ * 注册交给 ctx.effect 持有：条目热替换时归还词条，新实例才能再次注册。
  *
  * React 从 factory 的 require 拿（client.js 在 ModuleLoader 工厂垫片里执行，
  * 顶层 ESM import 解析不到裸说明符）。
@@ -140,8 +141,13 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
     return {
       inject: ['slots', 'layout', 'locale'],
       apply(ctx) {
-        ctx.locale.register('dsh-maximize', 'zh', { enter: '全屏', exit: '退出全屏' });
-        ctx.locale.register('dsh-maximize', 'en', { enter: 'Fullscreen', exit: 'Exit fullscreen' });
+        ctx.effect(
+          () => ctx.locale.register('dsh-maximize', {
+            zh: { enter: '全屏', exit: '退出全屏' },
+            en: { enter: 'Fullscreen', exit: 'Exit fullscreen' },
+          }),
+          'dsh-maximize: dictionaries',
+        );
         const t = ctx.locale.bind('dsh-maximize');
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register(
