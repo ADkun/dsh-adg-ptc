@@ -32,7 +32,8 @@ node tools/resolve-flavor.mjs --billion-context --save-token --compaction-weave 
 
 # 首装或重装（技能 + preset bundle + browser / desktop 工具链 + 子插件：install.sh 装 notify / delegate / settings / skill-inject 四枚，
 # install.ps1 另加 tool-parallel / turn-bookmarks / harness-identity / sandbox-notice / tool-timeout-mgm /
-# pinned-sessions / scroll-memory / super-power / effort-scrub，共十三枚 —— 九枚只在 ps1 里装）
+# pinned-sessions / scroll-memory / super-power / effort-scrub / windows-notifier / subagent-mgm / bigger-choice /
+# git-bash / maximize，共十八枚 —— 十四枚只在 ps1 里装）
 sh install.sh                                                     # macOS / Linux
 powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 # 只给某个 profile 用 bili 注入版：sh install.sh --billion-context=on web  /  ... -BillionContext on -Profiles web

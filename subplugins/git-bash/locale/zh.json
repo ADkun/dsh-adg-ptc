@@ -1,0 +1,4 @@
+{
+  "title": "Git Bash 工具",
+  "description": "注册一个 `bash` 工具，通过本机 Git Bash（bash.exe）执行命令；可在设置中配置 Git Bash 路径。"
+}

@@ -1,0 +1,12 @@
+# Inserted by the dsh-git-bash bundle: registers a `bash` tool backed by the
+# local Git Bash (bash.exe). If your Git is installed elsewhere, change
+# gitBashPath — either here or on the plugin's Settings page.
+- insert:
+    - id: dsh-git-bash
+      name: dsh-git-bash
+      config:
+        gitBashPath: 'D:\soft\Git\bin\bash.exe'
+        defaultWorkdir: ''
+        defaultTimeoutMs: 120000
+        loginShell: true
+        maxOutputBytes: 1048576

@@ -1,0 +1,4 @@
+{
+  "title": "Git Bash tool",
+  "description": "Registers a `bash` tool that runs commands through the local Git Bash (bash.exe). The Git Bash path is configurable in Settings."
+}

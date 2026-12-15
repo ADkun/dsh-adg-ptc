@@ -11,3 +11,6 @@ _tmp/**
 # dk:proposed
 subplugins/skill-inject/client.js
 skills/execution-framework/SKILL.md
+subplugins/bigger-choice/icon.svg
+subplugins/bigger-choice/docs-free-on.png
+subplugins/git-bash/icon.svg

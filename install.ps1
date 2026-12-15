@@ -962,6 +962,54 @@ if ($SkipPackages) {
     $esNote = "subplugins/effort-scrub/ 插件 -> $esDest（已是最新，无需拷贝）"
   }
 }
+# ── 2b-15..19. 并入本仓库维护的 5 枚上游插件 ────────────────────────────────────────────
+# windows-notifier / subagent-mgm / bigger-choice / git-bash / maximize 原先各自是独立仓库、
+# 以独立 `file:` 依赖装进 profile；现在并入本仓库维护，与上面 13 枚同形（普通插件包、用户根
+# 稳定副本、file: 依赖、重启 dsh 才注册）。与上面逐块写法等价，只是改用「一张表 + 两个通用
+# 循环」部署：每枚只声明源目录与拷贝清单两行，省掉 5 份近乎相同的复制 / 安装 / 读回样板。
+# 判据仍由 tools\check-subplugin-deploy.mjs 钉住 —— 它按下面 $<key>Src / $<key>Files 两个字面量解析。
+$wpnSrc = Join-Path $here 'subplugins\windows-notifier'
+$wpnFiles = @('src\plugin.js', 'src\client.js', 'src\config.js', 'src\lineage.js', 'src\messages.js', 'src\notify.js', 'src\settings.js', 'scripts\toast.ps1', 'scripts\send-test-toast.mjs', 'scripts\sync-to-profile.ps1', 'examples\cordis.patch.yml', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE')
+$samSrc = Join-Path $here 'subplugins\subagent-mgm'
+$samFiles = @('index.js', 'client.js', 'cordis.patch.yml', 'package.json', 'README.md')
+$bigSrc = Join-Path $here 'subplugins\bigger-choice'
+$bigFiles = @('index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'package.json', 'README.md')
+$gbsSrc = Join-Path $here 'subplugins\git-bash'
+$gbsFiles = @('index.js', 'lib\client.js', 'locale\en.json', 'locale\zh.json', 'cordis.patch.yml', 'icon.svg', 'package.json', 'README.md')
+$mzxSrc = Join-Path $here 'subplugins\maximize'
+$mzxFiles = @('index.js', 'client.js', 'cordis.patch.yml', 'package.json')
+
+# 每枚：包名 / 源 / 拷贝清单 / 稳定副本落点 / 备注。拷贝循环改写 Note 与 Skipped，profile 循环与末尾自检读它们。
+# 稳定副本目录名沿用包名（plugins\<包名>），与上游 file: 落点同名 —— 重装即原地换指，不产生第二份。
+$extraPlugins = @(
+  @{ Pkg = 'dsh-windows-notifier'; Src = $wpnSrc; Files = $wpnFiles; Dest = (Join-Path $root 'plugins\dsh-windows-notifier'); Note = ''; Skipped = $false },
+  @{ Pkg = 'dsh-subagent-mgm'; Src = $samSrc; Files = $samFiles; Dest = (Join-Path $root 'plugins\dsh-subagent-mgm'); Note = ''; Skipped = $false },
+  @{ Pkg = 'dsh-bigger-choice'; Src = $bigSrc; Files = $bigFiles; Dest = (Join-Path $root 'plugins\dsh-bigger-choice'); Note = ''; Skipped = $false },
+  @{ Pkg = 'dsh-git-bash'; Src = $gbsSrc; Files = $gbsFiles; Dest = (Join-Path $root 'plugins\dsh-git-bash'); Note = ''; Skipped = $false },
+  @{ Pkg = 'dsh-maximize'; Src = $mzxSrc; Files = $mzxFiles; Dest = (Join-Path $root 'plugins\dsh-maximize'); Note = ''; Skipped = $false }
+)
+foreach ($ep in $extraPlugins) {
+  if ($SkipPackages) { $ep.Note = '跳过（-SkipPackages）'; $ep.Skipped = $true; continue }
+  if (-not (Test-Path -LiteralPath (Join-Path $ep.Src 'package.json'))) {
+    $ep.Note = "未找到 $($ep.Src)，跳过 $($ep.Pkg) 插件部署"; $ep.Skipped = $true; continue
+  }
+  $epCopied = 0
+  $epMissing = @()
+  foreach ($rel in $ep.Files) {
+    $from = Join-Path $ep.Src $rel
+    if (-not (Test-Path -LiteralPath $from)) { $epMissing += $rel; continue }
+    $to = Join-Path $ep.Dest $rel
+    $toDir = Split-Path -Parent $to
+    if (-not (Test-Path -LiteralPath $toDir)) { New-Item -ItemType Directory -Force -Path $toDir | Out-Null }
+    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
+    if ($same) { continue }
+    Copy-Item -Force -LiteralPath $from -Destination $to
+    $epCopied += 1
+  }
+  if ($epMissing.Count -gt 0) { $ep.Note = "$($ep.Pkg) 部署不完整：源里缺 $($epMissing -join ', ')"; $ep.Skipped = $true }
+  elseif ($epCopied -gt 0) { $ep.Note = "$($ep.Pkg) -> $($ep.Dest)（本次更新 $epCopied 个文件）" }
+  else { $ep.Note = "$($ep.Pkg) -> $($ep.Dest)（已是最新，无需拷贝）" }
+}
 
 
 
@@ -1823,6 +1871,51 @@ foreach ($name in $Profiles) {
     $installNotes += "$name : 已停用旧的 adg-health（从 dsh.profile.bundles 摘掉；node_modules 里的残留不动，重启 dsh 后不再加载该插件）"
   }
 
+  # 4c-31. 并入的 5 枚上游插件：逐个 `dsh plugin add file:<稳定副本>` 并读回三格（判据同 4c-1 / 4c-3）。
+  # 它们原先装在各自的原始仓库路径上；这里把依赖指到本仓库的稳定副本 —— 只有当依赖已指向稳定副本时才跳过，
+  # 否则重跑一次 add 换指（装好后再跑就是空操作）。dsh 在跑时 pnpm 可能 os error 32，按既有口径如实报告、继续。
+  foreach ($ep in $extraPlugins) {
+    if ($ep.Skipped) { $installNotes += "$name : $($ep.Pkg) 未部署（$($ep.Note)）"; continue }
+    $epInProfile = Join-Path $profileDir ("node_modules\" + $ep.Pkg + "\package.json")
+    $epManifest = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $epHavePkg = Test-Path -LiteralPath $epInProfile
+    $epSpec = ''
+    if ($epManifest.dependencies -and $epManifest.dependencies.PSObject.Properties[$ep.Pkg]) { $epSpec = [string]$epManifest.dependencies.($ep.Pkg) }
+    $epWant = "file:$($ep.Dest)"
+    # 依赖串里 dsh/pnpm 写成正斜杠形式（file:C:/Users/...），而 $ep.Dest 来自 Join-Path 是反斜杠 —— 归一后再比，
+    # 免得每次重跑都把"已指向稳定副本"误判成没指向、反复 add（dsh 在跑时就会反复报 os error 32）。
+    $epSpecN = ($epSpec -replace '\\', '/').ToLower()
+    $epWantN = ($epWant -replace '\\', '/').ToLower()
+    $epLinkN = (('link:' + $ep.Dest) -replace '\\', '/').ToLower()
+    $epPointsHere = ($epSpecN -eq $epWantN) -or ($epSpecN -eq $epLinkN)
+    if ($epHavePkg -and $epPointsHere) {
+      $installNotes += "$name : $($ep.Pkg) 已经在 node_modules 里（依赖已指向稳定副本）"
+    } elseif (-not $dshInvoke) {
+      $installNotes += "$name : 未找到 dsh 命令，跳过 $($ep.Pkg) 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$($ep.Dest)`""
+    } else {
+      Push-Location $profileDir
+      try {
+        $epLog = Join-Path $profileDir ("pnpm-" + $ep.Pkg + ".log")
+        cmd /c "$dshInvoke plugin --profile $name add `"file:$($ep.Dest)`" > `"$epLog`" 2>&1"
+        $epExit = $LASTEXITCODE
+      } finally { Pop-Location }
+      if (Test-Path -LiteralPath $epInProfile) {
+        Remove-Item -LiteralPath $epLog -Force -ErrorAction SilentlyContinue
+        $installNotes += "$name : 已装 $($ep.Pkg)（dsh plugin add exit $epExit）"
+      } else {
+        $installNotes += "$name : $($ep.Pkg) 没装进 $profileDir（dsh plugin add exit $epExit）—— 关掉 dsh 后重跑本脚本（日志 $epLog）"
+        if (Test-Path -LiteralPath $epLog) { Write-Host (Get-Content -LiteralPath $epLog -Raw -Encoding UTF8) }
+      }
+    }
+    # 读回三格：node_modules 真目录 + dependencies + dsh.profile.bundles，缺一格就手工补上再重启。
+    $epReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $epDep = @($epReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq $ep.Pkg }).Count -gt 0
+    $epListed = @($epReread.dsh.profile.bundles) -contains $ep.Pkg
+    if (-not ($epDep -and $epListed)) {
+      $installNotes += "$name : $($ep.Pkg) 三格不全（dependencies=$epDep / dsh.profile.bundles=$epListed）—— 手工补上再重启"
+    }
+  }
+
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1845,7 +1938,7 @@ if (Test-Path -LiteralPath $installSrc) {
 # 模块（工具整条消失 / 设置页不出现），而且没有任何提示（2026-10-08 真发生过一次：
 # lib\user-settings.mjs 漏进了 notify 的拷贝清单）。这里统一**补齐并报出来**：直接从稳定副本逐文件复制到
 # 该 profile 副本，不走 dsh / pnpm（dsh plugin add 对 manifest 里已有的依赖是空操作，补不了缺文件）；dsh 在跑时改动要重启后才被加载。
-foreach ($spec in @(
+$stableSpecs = @(
     @{ Pkg = 'adg-notify'; Dest = $notifyDest; Files = $notifyFiles },
     @{ Pkg = 'adg-delegate'; Dest = $delegateDest; Files = $delegateFiles },
     @{ Pkg = 'adg-settings'; Dest = $settingsDest; Files = $settingsFiles },
@@ -1857,7 +1950,10 @@ foreach ($spec in @(
     @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest; Files = $ttmFiles },
     @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest; Files = $pinFiles },
     @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest; Files = $scrFiles },
-    @{ Pkg = 'adg-effort-scrub'; Dest = $esDest; Files = $esFiles })) {
+    @{ Pkg = 'adg-effort-scrub'; Dest = $esDest; Files = $esFiles })
+# 并入的 5 枚上游插件也纳进同一张自检表（稳定副本 ↔ profile 副本逐文件对齐）。
+foreach ($ep in $extraPlugins) { $stableSpecs += @{ Pkg = $ep.Pkg; Dest = $ep.Dest; Files = $ep.Files } }
+foreach ($spec in $stableSpecs) {
   if ($SkipPackages) { break }
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
   # 稳定副本自检：清单里每个文件都必须真的拷进来了（Copy-Item 不建中间目录，多层路径会静默失败），
@@ -1916,6 +2012,9 @@ Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在�
 Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但正在跑 / 子代理在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（打开后暂留到切走别的会话才离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
 Write-Host "  scroll-memory -> $scrNote（会话阅读位置记忆：按每个会话记住最后的阅读位置（最上面那张锚点行 + 行内偏移 + 原始 scrollTop），存浏览器 localStorage；重开该会话时 dsh 先把视图拉到底，本插件随即起有限帧循环把 scrollTop 对回锚点，用户一动就收手；贴底不记忆；不注册工具、不落盘、不新增路由）"
 Write-Host "  super-power -> $supNote（「超能」开关：按会话决定要不要注入两段 —— 预算（order 99，正文在 $root\adg-super-power.md，可手改）与思维框架（order 101，读 skills/thinking-framework/SKILL.md，不复制）；开着的会话在输入框四周画一圈绿色光晕，点光晕即关、关掉后换成同形同宽的灰色光晕（可点回）；状态只记「关」的会话（上限 500 条按时间淘汰），跨 dsh 重启保留，开着的会话其子代理实时跟着开；不注册工具）"
+foreach ($ep in $extraPlugins) {
+  Write-Host ("  " + $ep.Pkg + " -> " + $ep.Note + "（并入本仓库维护的上游插件；重启 dsh 后才注册，界面类随 web 客户端加载）")
+}
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
 
 Write-Host ""
