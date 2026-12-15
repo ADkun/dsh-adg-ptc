@@ -58,6 +58,10 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | 点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click | R14/I17：源码有 `notePendingJump` / `consumePendingJump` / `performJumpStep` / `probeScrollTops` / `jumpMatchesSession(view.sessionId, pendingJump)` / `PENDING_JUMP_MS = 10000` / `button.click()` / `scrollIntoView({ block: 'center' })`，确认 `openSession` 真发起后才登记（返回 false 立即 return），且无 `addEventListener('click'`；源码无 aria-label 语言过滤，`buttonTurn` 按 `aria-label` 第一个数字优先、读不到按 `data-index` + `railTurns` 回退；刻度只从 `railNav(document)` 认出的轨道 nav 里取，nav 外 `data-index` 按钮不碰；150ms 节流早退用 `wakePendingJump` 的 `setTimeout` 自唤醒，waiting/scrolled 都排下一次唤醒，唤醒延迟由 `nextWakeDelay` 纯函数给出，清理时 `cancelPendingWake()`；`waitingForRail(document)` 在轨道未渲染时拦住正文行回退，不许提前清空 pending |
 | 书签管理页：按稳定键分组、折叠/展开、一键不跨页 | R16：源码有 `workspaceKey` / `groupByWorkspace(records, infoOf)` / `setStateCollapsed` / `toggleGroup(key)` / `aria-controls` / `hidden: isCollapsed` / `allCollapsed`，折叠键带 `tab:` 前缀、toggleGroup 函数体内无 fetch、折叠偏好模块级回写；DICT `collapseAll:` / `expandAll:` / `sessions:` / `ungrouped:` zh+en 各≥2 |
 | 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
+| `addStyles`：两份副本共用一条 `<style>` | 两个 `addStyles()` 后 `document.querySelectorAll('style[data-adg-tb-style]').length === 1`（接管而不是各建一条） |
+| `addStyles`：还有人用时不删 | 一份 remove、另一份仍在挂载 → `<style>` 还在（引用计数没归零）；延一帧后仍不删 |
+| `addStyles`：`ensure` 把丢掉的补回来 | 手动把 `<style>` 从 DOM 摘掉 → 下一次 `ensure()` 补挂，且不新建第二条 |
+| `addStyles`：句柄住在模块作用域 | `paint()` 里调的是 `styles.ensure()`（不是每次新建），`ctx.effect` 返回的清理只 `remove()` 一次 |
 | 同源栅栏 | 跨站来源 403、回环同源放行 |
 | connection 服务在场时以它的判定为准 | R9：401 直接生效，绕过本地栅栏 |
 | 跨半边漂移 | `client.js` 里的 factory id / `ROUTE` / DICT 的 zh-en 键与宿主一致 |

@@ -394,190 +394,93 @@ else
   desktop_note="未找到 $desktop_src，跳过 desktop/ 工具链部署"
 fi
 
-# ── 2b. subplugins/notify/ 插件（notify_user 工具）────────────────────────────────────────
+# ── 2b. 18 枚子插件：稳定副本（表驱动；文件集只由 tools/deploy-plan.mjs 推导）───────────────
 # 与 preset bundle 的区别（别混成一条，两者是不同的加载路径）：
 #   preset bundle 靠 profile 里的 link: 依赖 + dsh.profile.bundles 装载；
-#   本插件是**普通插件包**，靠 profile 里的 file: 依赖 + dsh.profile.bundles 装载。
-#   本机的 anysearch-dsh 与 dsh-windows-notifier 都是 file: 形状（装成 profile node_modules
-#   下的真目录），本插件与它们同形。preset bundle 用 link:、普通插件包用 file:，
-#   两条装载路径都可用 —— 本插件用 file:（与两个在跑的插件一致）。
+#   子插件是**普通插件包**，靠 profile 里的 file: 依赖 + dsh.profile.bundles 装载。
+# 先把源码拷到用户根下的**稳定副本**，再让每个 profile 依赖它：file: 指向仓库工作区的话，
+# 仓库一移动 / 删除，那个 profile 就解析不到包了。代价是「改了源码要跑一次本脚本才生效」。
+# 稳定副本按内容比对：内容没变就不碰，免得 pnpm 在下次 add 时又要重装一遍。
 #
-# 先把源码拷到用户根下的**稳定副本**，再让每个 profile 依赖它：profile 里的 file: 指向仓库
-# 工作区的话，仓库一移动/删除那个 profile 就解析不到包了。代价是改源码后要跑一次本脚本。
-# 稳定副本按内容比对——内容没变就不碰，免得 pnpm 在下次 add 时又要重装（dsh 在跑时那步会失败）。
-notify_src="$here/subplugins/notify"
-notify_dest="$root/plugins/adg-notify"
-notify_note=""
-notify_skipped=0
-# 4c-1 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
-notify_in_profile=""
-if [ ! -f "$notify_src/package.json" ]; then
-  notify_note="未找到 $notify_src，跳过 subplugins/notify/ 插件部署"
-  notify_skipped=1
-else
-  # 这里的清单与 subplugins/notify/package.json 的 `files` 字段**故意不同**：本清单比它多 `cli.mjs`（仓库内自测 / 手工发通知用）与 `package.json`（稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。`files` 那 8 条是给 npm pack 用的，所以各 profile 里那份副本是 9 个文件、没有 `cli.mjs` 是预期。差异是刻意的，见 subplugins/notify/testing-guide.md 的漂移检测一节。
-  # 注意：稳定副本 ↔ profile 副本是**逐文件**硬链接，往这里加一个新文件（比如 lib/user-settings.mjs）
-  # **不会**自己传播到已经装好的 profile —— pnpm 只在 `add` 时拷文件。脚本尾部的核对会把这种情况报出来。
-  mkdir -p "$notify_dest/lib" "$notify_dest/scripts"
-  notify_copied=0
-  for notify_rel in index.mjs cli.mjs lib/toast.mjs lib/user-settings.mjs scripts/toast.ps1 cordis.patch.yml \
-    package.json AGENTS.md design.md testing-guide.md; do
-    if [ ! -f "$notify_src/$notify_rel" ]; then
-      notify_note="subplugins/notify/ 部署不完整：源里缺 $notify_rel"
-      notify_skipped=1
-      break
-    fi
-    if [ -f "$notify_dest/$notify_rel" ] && cmp -s "$notify_src/$notify_rel" "$notify_dest/$notify_rel"; then
-      continue
-    fi
-    cp "$notify_src/$notify_rel" "$notify_dest/$notify_rel"
-    notify_copied=$((notify_copied + 1))
-  done
-  if [ "$notify_skipped" -eq 0 ]; then
-    if [ "$notify_copied" -gt 0 ]; then
-      notify_note="subplugins/notify/ 插件 -> $notify_dest（本次更新 $notify_copied 个文件）"
+# **这里没有第二份文件清单。** 每枚装哪些文件只有 tools/deploy-plan.mjs 一个推导处（package.json 的
+# files + 入口声明 + 相对 import 闭包 + package.json 自身 + dsh.deploy.extra），本脚本只消费它的输出。
+# 此前这里是 4 张手写清单（notify / delegate / settings / skill-inject）—— 18 枚里另外 14 枚在 sh 这条
+# 路上根本没人装：Linux / macOS 上的 profile 装了 bundle 却没有 notify_user / delegate，调度者手上
+# 没有任何委派工具（不报错，静默失去能力）。现在两个安装脚本装的是同一张表、同一批文件。
+#
+# 两个方向都查：源里缺文件（missing）与拷完目标仍缺文件（absent）。只查源的话，一次失败的 cp 会落到
+# 「已是最新」那一支里假装成功。
+plan_rows=''
+plan_failed=0
+plan_report=''
+pair_args=''
+if ! plan_rows=$(node "$here/tools/deploy-plan.mjs" --list 2>&1); then
+  plan_failed=1
+  echo "部署计划算不出来（node 不在 PATH 上，或 tools/deploy-plan.mjs 报错）：$plan_rows" >&2
+  echo "  18 枚子插件一枚都不会被部署 —— 先修好 node 再重跑本脚本。" >&2
+  plan_rows=''
+fi
+pkg_list=$(printf '%s\n' "$plan_rows" | cut -f1)
+# 行内是制表符分隔的三列 —— 默认 IFS 会把制表符也当分隔符切碎整行，所以外层按「只认换行」遍历，
+# 进循环体第一件事就把 IFS 还回去（内层遍历文件清单要用默认 IFS）。for 的列表在进入循环前就已展开，
+# 循环体里改 IFS 不影响本次遍历。
+old_ifs=$IFS
+IFS='
+'
+for plan_row in $plan_rows; do
+  IFS=$old_ifs
+  pkg=$(printf '%s\n' "$plan_row" | cut -f1)
+  src_rel=$(printf '%s\n' "$plan_row" | cut -f2)
+  src="$here/$src_rel"
+  # 稳定副本目录名 = 包名（plugins/<包名>），与 file: 依赖的落点同名：重装即原地换指、不产生第二份。
+  dest="$root/plugins/$pkg"
+  pair_args="$pair_args $pkg=$dest"
+  note=''
+  if [ ! -f "$src/package.json" ]; then
+    note="未找到 $src，跳过 $pkg 插件部署"
+    plan_failed=1
+  else
+    files=$(node "$here/tools/deploy-plan.mjs" "$pkg")
+    copied=0
+    missing=''
+    for rel in $files; do
+      if [ ! -f "$src/$rel" ]; then missing="$missing $rel"; continue; fi
+      mkdir -p "$dest/$(dirname "$rel")"
+      if [ -f "$dest/$rel" ] && cmp -s "$src/$rel" "$dest/$rel"; then continue; fi
+      if cp "$src/$rel" "$dest/$rel"; then copied=$((copied + 1)); else missing="$missing $rel"; fi
+    done
+    absent=''
+    for rel in $files; do
+      if [ ! -f "$dest/$rel" ]; then absent="$absent $rel"; fi
+    done
+    if [ -n "$missing" ]; then
+      note="$pkg 部署不完整：源里缺$missing"
+      plan_failed=1
+    elif [ -n "$absent" ]; then
+      note="$pkg 部署失败：$dest 下缺$absent"
+      plan_failed=1
+    elif [ "$copied" -gt 0 ]; then
+      note="$pkg -> $dest（本次更新 $copied 个文件）"
     else
-      notify_note="subplugins/notify/ 插件 -> $notify_dest（已是最新，无需拷贝）"
+      note="$pkg -> $dest（已是最新，无需拷贝）"
     fi
+  fi
+  plan_report="$plan_report  $pkg -> $note
+"
+done
+IFS=$old_ifs
+
+# 唯一的特例：super-power 的出厂正文只种一次。它必须排在拷贝循环**之后** —— 种子读的是稳定副本里的
+# defaults/adg-super-power.txt，拷贝在这一轮刚把它更新。文件已在就一个字都不动（此后归用户改）。
+if [ -f "$root/plugins/adg-super-power/defaults/adg-super-power.txt" ]; then
+  if [ -f "$root/adg-super-power.md" ]; then
+    :
+  else
+    cp "$root/plugins/adg-super-power/defaults/adg-super-power.txt" "$root/adg-super-power.md"
+    echo "  已种 $root/adg-super-power.md（出厂正文；此后整个文件归你改，本脚本不再覆盖）"
   fi
 fi
 
-# ── 2b-2. subplugins/delegate/ 插件（`delegate` 工具）─────────────────────────────────────
-# 与 2b 同形（普通插件包、file: 依赖、用户根下的稳定副本）。它是**唯一的委派入口**：
-# preset 里那条委派行只是"子代理后端"（toolName `agent`），调度者真正用来开子代理、并给那一次
-# 指定目标 / 工具面 / persona 的是本插件的 `delegate`。漏装的后果比另两个更重 —— 调度者手上会
-# 没有任何委派工具（`agent` 在它自己的内置 deny 名单里，子代理永远拿不到它）。同样必须重启 dsh 才注册。
-delegate_src="$here/subplugins/delegate"
-delegate_dest="$root/plugins/adg-delegate"
-delegate_note=""
-delegate_skipped=0
-# 4c-5 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
-delegate_in_profile=""
-if [ ! -f "$delegate_src/package.json" ]; then
-  delegate_note="未找到 $delegate_src，跳过 subplugins/delegate/ 插件部署"
-  delegate_skipped=1
-else
-  # 本清单与 subplugins/delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
-  # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
-  mkdir -p "$delegate_dest/lib"
-  delegate_copied=0
-  for delegate_rel in index.mjs lib/delegate.mjs lib/context-tools.mjs cordis.patch.yml \
-    package.json AGENTS.md design.md testing-guide.md; do
-    if [ ! -f "$delegate_src/$delegate_rel" ]; then
-      delegate_note="subplugins/delegate/ 部署不完整：源里缺 $delegate_rel"
-      delegate_skipped=1
-      break
-    fi
-    if [ -f "$delegate_dest/$delegate_rel" ] && cmp -s "$delegate_src/$delegate_rel" "$delegate_dest/$delegate_rel"; then
-      continue
-    fi
-    cp "$delegate_src/$delegate_rel" "$delegate_dest/$delegate_rel"
-    delegate_copied=$((delegate_copied + 1))
-  done
-  if [ "$delegate_skipped" -eq 0 ]; then
-    if [ "$delegate_copied" -gt 0 ]; then
-      delegate_note="subplugins/delegate/ 插件 -> $delegate_dest（本次更新 $delegate_copied 个文件）"
-    else
-      delegate_note="subplugins/delegate/ 插件 -> $delegate_dest（已是最新，无需拷贝）"
-    fi
-  fi
-fi
-
-# ── 2b-3. subplugins/settings/ 插件（设置页「Adg 设置」）──────────────────────────────────
-# 与 2b / 2b-1 / 2b-2 同形（普通插件包、file: 依赖、用户根下的稳定副本）。这是唯一带前端的
-# 一枚：宿主半边 index.js 注册同源路由 /api/adg-settings，客户端半边 client.js 往
-# settings.section 挂一页（order 38），两半由同一份登记表 lib/schema.mjs 驱动。
-# 漏装的症状是"设置页里少一页"，而不是委派报错；它也**不影响 notify 的默认值**：adg-notify
-# 只按文件契约读 adg-settings.json，文件不在就回落到出厂默认。同样必须重启 dsh 才注册。
-settings_src="$here/subplugins/settings"
-settings_dest="$root/plugins/adg-settings"
-settings_note=""
-settings_skipped=0
-# 4c-7 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
-settings_in_profile=""
-if [ ! -f "$settings_src/package.json" ]; then
-  settings_note="未找到 $settings_src，跳过 subplugins/settings/ 插件部署"
-  settings_skipped=1
-else
-  # 本清单与 subplugins/settings/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
-  # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。
-  mkdir -p "$settings_dest/lib"
-  settings_copied=0
-  for settings_rel in index.js client.js lib/schema.mjs lib/skills.mjs lib/presets.mjs lib/sections.mjs cordis.patch.yml \
-    package.json AGENTS.md design.md testing-guide.md; do
-    if [ ! -f "$settings_src/$settings_rel" ]; then
-      settings_note="subplugins/settings/ 部署不完整：源里缺 $settings_rel"
-      settings_skipped=1
-      break
-    fi
-    if [ -f "$settings_dest/$settings_rel" ] && cmp -s "$settings_src/$settings_rel" "$settings_dest/$settings_rel"; then
-      continue
-    fi
-    cp "$settings_src/$settings_rel" "$settings_dest/$settings_rel"
-    settings_copied=$((settings_copied + 1))
-  done
-  if [ "$settings_skipped" -eq 0 ]; then
-    if [ "$settings_copied" -gt 0 ]; then
-      settings_note="subplugins/settings/ 插件 -> $settings_dest（本次更新 $settings_copied 个文件）"
-    else
-      settings_note="subplugins/settings/ 插件 -> $settings_dest（已是最新，无需拷贝）"
-    fi
-  fi
-fi
-
-# ── 2b-4. subplugins/skill-inject/ 插件（双通道技能注入）──────────────────────────────────
-# 与 2b / 2b-1 / 2b-2 / 2b-3 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
-# 它不注册任何工具：全局层监听 agent/created，按 preset 是否在白名单决定是否在 agent.ctx
-# 注册系统提示词 section（出厂白名单只见 adg-ptc，调度者与子代理都注册）。每次组装现读设置：
-# 总开关开时，调度者先取统一组 skillInjectSkillsShared（出厂为空），再接仅调度者组 skillInjectSkillsMainOnly
-# 同名统一组优先，只收一次，最后接非空自定义正文。子代理只取统一组（出厂为空，默认不收技能），
-# 自定义正文仅在
-# skillInjectTextSubagent 为 true 时追加。两组有序清单逐个读用户技能根 skills/<名>/SKILL.md，
-# 出厂仅调度者组依次为 agsi-elegance、agent-sediment，统一组为空（thinking-framework 文件保留但不在出厂清单）。
-# 旧键 skillInjectSkills / skillInjectSkillsSubagent 已退役硬切、不迁移。
-# 技能文件都是本脚本第 1 节拷的 —— 注入正文与技能文件来自同一次安装。漏装会缺注入段。
-inject_src="$here/subplugins/skill-inject"
-inject_dest="$root/plugins/adg-skill-inject"
-inject_note=""
-inject_skipped=0
-# 4c-9 的断言要用它；在这里初始化，免得 set -u 下某个分支没赋值就展开而整个脚本退出。
-inject_in_profile=""
-if [ ! -f "$inject_src/package.json" ]; then
-  inject_note="未找到 $inject_src，跳过 subplugins/skill-inject/ 插件部署"
-  inject_skipped=1
-else
-  # 本清单与 subplugins/skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
-  # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib/。
-  mkdir -p "$inject_dest/lib"
-  inject_copied=0
-  for inject_rel in index.mjs lib/section.mjs lib/user-settings.mjs cordis.patch.yml \
-    package.json AGENTS.md design.md testing-guide.md; do
-    if [ ! -f "$inject_src/$inject_rel" ]; then
-      inject_note="subplugins/skill-inject/ 部署不完整：源里缺 $inject_rel"
-      inject_skipped=1
-      break
-    fi
-    if [ -f "$inject_dest/$inject_rel" ] && cmp -s "$inject_src/$inject_rel" "$inject_dest/$inject_rel"; then
-      continue
-    fi
-    cp "$inject_src/$inject_rel" "$inject_dest/$inject_rel"
-    inject_copied=$((inject_copied + 1))
-  done
-  if [ "$inject_skipped" -eq 0 ]; then
-    if [ "$inject_copied" -gt 0 ]; then
-      inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（本次更新 $inject_copied 个文件）"
-    else
-      inject_note="subplugins/skill-inject/ 插件 -> $inject_dest（已是最新，无需拷贝）"
-    fi
-  fi
-fi
-
-
-# ── 2b-5.（已退场）subplugins/context-tools/ 插件 ───────────────────────────────────────
-# 2026-12-14 起不再有这一格：该插件只干一件事 —— 往系统提示词里塞「派子代理时要把这些上下文工具名
-# 一并写进 tools」。那句话改由 `delegate` 派发时自己承担（见 subplugins/delegate/lib/context-tools.mjs
-# 的目录表与 lib/delegate.mjs 的 planToolFilter）：自动补进那次委派的工具集合，系统提示词里不再有它。
-# 编号不重排（旧说明里的 2b-5 仍指这一格）；装过它的 profile 由 4c-10 的迁移摘除。
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # 源文件永远只有 preset/preset.yml + preset/agent.cordis.yml；bundle/adg-*/ 是构建产物
 # （在 .gitignore 里），每次安装都重新生成，所以没有人需要手改 patch。
@@ -696,176 +599,79 @@ for name in $profiles; do
     package_failed=1
   fi
 
-  # 4c. adg-notify 插件（notify_user）也装进这个 profile，并写进同一个 dsh.profile.bundles。
-  # **半硬依赖**：`notify_user` 刻意在 `delegate` 的内置 deny 名单之外（允许给子代理用），而委派时
-  # 点名的名字必须在那次会话里已注册 —— 哪个 profile 装了 bundle 却没装本插件，调度者一旦把
-  # notify_user 写进某次委派的 `tools`，那个名字就会被 `delegate` 剔掉并写进 `tools_note`。
-  # 用 `dsh plugin --profile <n> add file:<dir>` 而不是手抄 manifest：这条命令自己会
-  #   (1) 跑 pnpm add（包以真目录落进该 profile 的 node_modules）
-  #   (2) reconcile 一遍，把声明了 dsh.bundle 的依赖追加进 dsh.profile.bundles
-  # （2 是它内部做的，所以下面还要**读回来断言**，不拿它的返回码当证据。）
-  if [ "$notify_skipped" -eq 1 ]; then
-    echo "  profile -> $name : adg-notify 未部署（$notify_note）—— 委派里写 notify_user 会拿到「未生效」" >&2
+  # 4c. 18 枚子插件装进这个 profile：`dsh plugin --profile <n> add file:<稳定副本>`，然后读回来断言。
+  # **这是硬依赖，不是可选项**：notify_user / delegate / ask_user 这些名字都在全局层，调度者随时可能
+  # 把它们写进某次委派的 tools —— 哪个 profile 装了 bundle 却没装这些插件，那个名字就会被 delegate
+  # 剔掉并写进 tools_note（子代理当场没有它）；而 delegate 缺失时整套 PTC 模式静默退回单智能体。
+  # 用 dsh plugin add 而不是手抄 manifest：它自己会 (1) pnpm add（包以真目录落进该 profile 的 node_modules）
+  # (2) reconcile 一遍，把声明了 dsh.bundle 的依赖追加进 dsh.profile.bundles。(2) 是它内部做的，
+  # 所以下面**一律读回来断言**，不拿它的返回码当证据。
+  #
+  # 每枚的「已装」判据是两个条件：包在 node_modules 里 **且** 依赖串指向本脚本的稳定副本。只有前者不够 ——
+  # 并入本仓库维护的 5 枚原先指在各自的原始仓库上，包在位但指错了地方，改了源码重跑也不生效。
+  # 依赖串里 dsh / pnpm 写成正斜杠（file:/home/…），归一后再比，免得每次重跑都误判成没指向、反复 add。
+  if [ "$plan_failed" -eq 1 ] && [ -z "$pkg_list" ]; then
+    echo "  profile -> $name : 每枚子插件都未部署 —— 部署计划没算出来（node 缺失或 tools/deploy-plan.mjs 报错）" >&2
   else
-    notify_in_profile="$profile_dir/node_modules/adg-notify/package.json"
-    if [ -f "$notify_in_profile" ]; then
-      echo "  profile -> $name : adg-notify 已经在 node_modules 里"
-    elif ! command -v dsh >/dev/null 2>&1; then
-      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-notify 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$notify_dest" >&2
-    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$notify_dest"); then
-      echo "  profile -> $name : 已装 adg-notify"
-    else
-      # 宿主正在运行时 pnpm 换目录会被拒绝（os error 32 / EPERM）。这不是本插件的缺陷：
-      # 按预设的"已知限制"口径如实报告 + 继续，**不要**为此杀掉 dsh 进程。
-      echo "  profile -> $name : adg-notify 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
+    need_list=$(node -e '
+      const fs = require("fs"), path = require("path");
+      const [manifest, profileDir, root, ...pkgs] = process.argv.slice(1);
+      let deps = {};
+      try { deps = (JSON.parse(fs.readFileSync(manifest, "utf8")).dependencies) || {}; } catch (e) { deps = {}; }
+      const norm = (s) => String(s || "").toLowerCase().replace(/\\\\/g, "/");
+      for (const pkg of pkgs) {
+        const dest = path.join(root, "plugins", pkg);
+        const spec = norm(deps[pkg]);
+        // 依赖串的判据有两条：精确相等（本机把路径原样记下来了），或**尾巴**是 plugins/<包名>。
+        // 后者为的是同一张表在两种路径口味下都成立：git-bash 传进去的是 /d/…，dsh 记下来的可能是
+        // D:\…；两者的共同尾巴恰好就是稳定副本的落点约定。判据松在这一层不算放过坏配置 ——
+        // 旧的上游仓库路径（file:/c/Users/…/win-notifier）尾巴对不上，照样会被换指。
+        const points = spec === norm("file:" + dest) || spec === norm("link:" + dest) || spec.endsWith(norm("/plugins/" + pkg));
+        const here = fs.existsSync(path.join(profileDir, "node_modules", pkg, "package.json")) && points;
+        if (!here) console.log(pkg);
+      }' "$manifest" "$profile_dir" "$root" $pkg_list)
+    for pkg in $pkg_list; do
+      dest="$root/plugins/$pkg"
+      if ! printf '%s\n' "$need_list" | grep -qx "$pkg"; then
+        echo "  profile -> $name : $pkg 已经在 node_modules 里（依赖已指向稳定副本）"
+        continue
+      fi
+      if ! command -v dsh >/dev/null 2>&1; then
+        echo "  profile -> $name : 未找到 dsh 命令，跳过 $pkg 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$dest" >&2
+        continue
+      fi
+      if (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$dest"); then
+        echo "  profile -> $name : 已装 $pkg"
+      else
+        # 宿主正在运行时 pnpm 换目录会被拒绝（os error 32 / EPERM）。这不是插件的缺陷：
+        # 按「已知限制」口径如实报告 + 继续，**不要**为此杀掉 dsh 进程。
+        echo "  profile -> $name : $pkg 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
+      fi
+    done
+    # 读回来断言每枚的三格：node_modules 真目录（包名对得上）+ dependencies + dsh.profile.bundles。
+    # 只满足其中一部分是最坏的情况（bundle 装了、插件没装；或只写了列表而包装不上），所以判据读的是
+    # 刚落盘的文件，不信任任何上一步的返回值。
+    if [ -n "$pkg_list" ]; then
+      node -e '
+        const fs = require("fs"), path = require("path");
+        const [manifest, profileDir, ...pkgs] = process.argv.slice(1);
+        const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
+        const deps = j.dependencies || {};
+        const bundles = (j.dsh && j.dsh.profile && j.dsh.profile.bundles) || [];
+        for (const pkg of pkgs) {
+          let name = "";
+          try { name = JSON.parse(fs.readFileSync(path.join(profileDir, "node_modules", pkg, "package.json"), "utf8")).name; } catch (e) { name = ""; }
+          const dep = Boolean(deps[pkg]);
+          const listed = bundles.includes(pkg);
+          if (name === pkg && dep && listed) console.log(pkg + " 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
+          else if (name === pkg) console.log(pkg + " 包在位，但 manifest 缺一格（dependencies=" + dep + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
+          else console.log(pkg + " **没装进 node_modules**（dependencies=" + dep + " / dsh.profile.bundles=" + listed + "）");
+        }' "$manifest" "$profile_dir" $pkg_list \
+        | while IFS= read -r verdict_line; do
+            echo "  profile -> $name : $verdict_line"
+          done
     fi
   fi
-
-  # 4c-1. 写完之后**读回来断言** adg-notify 的三件事，缺一就不算装好：
-  #   ① 包真在 node_modules 里（解析得到）；② dependencies 里有它；③ dsh.profile.bundles 里有它。
-  # 只满足其中一部分是最坏的情况：bundle 装了、插件没装时委派里的 notify_user 会被剔成
-  # "未生效"；反过来只写列表而包装不上，这个 profile 启动就先报错。
-  # 断言读的是刚落盘的文件，不信任任何上一步的返回值。
-  if [ "$notify_skipped" -eq 0 ]; then
-    node -e '
-      const fs = require("fs");
-      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
-      let name = "";
-      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
-      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
-      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
-      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
-      if (name === pkgName && depLine && listed) {
-        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
-      } else if (name === pkgName) {
-        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
-      } else {
-        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
-      }' "$manifest" "$notify_in_profile" adg-notify \
-      | while IFS= read -r notify_verdict; do
-          echo "  profile -> $name : adg-notify $notify_verdict"
-        done
-  fi
-
-  # 4c-4. adg-delegate 插件（`delegate`）也装进这个 profile。
-  # 与 4c 同形（file: 依赖 + reconcile）。它是**唯一的委派入口**：没装它，调度者手上就没有
-  # 任何开子代理的工具（preset 那条委派行的 toolName `agent` 对子代理永远关着，而调度者要用的是
-  # `delegate`）。漏装不会让某次委派抛 names unknown global tool，而是"调度者想派活却没有工具"。
-  if [ "$delegate_skipped" -eq 1 ]; then
-    echo "  profile -> $name : adg-delegate 未部署（$delegate_note）—— 调度者手上没有任何委派工具" >&2
-  else
-    delegate_in_profile="$profile_dir/node_modules/adg-delegate/package.json"
-    if [ -f "$delegate_in_profile" ]; then
-      echo "  profile -> $name : adg-delegate 已经在 node_modules 里"
-    elif ! command -v dsh >/dev/null 2>&1; then
-      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-delegate 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$delegate_dest" >&2
-    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$delegate_dest"); then
-      echo "  profile -> $name : 已装 adg-delegate"
-    else
-      echo "  profile -> $name : adg-delegate 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
-    fi
-  fi
-
-  # 4c-5. 读回来断言 adg-delegate 的三格（同 4c-1 / 4c-3 的口径与理由）。
-  if [ "$delegate_skipped" -eq 0 ]; then
-    node -e '
-      const fs = require("fs");
-      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
-      let name = "";
-      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
-      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
-      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
-      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
-      if (name === pkgName && depLine && listed) {
-        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
-      } else if (name === pkgName) {
-        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
-      } else {
-        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
-      }' "$manifest" "$delegate_in_profile" adg-delegate \
-      | while IFS= read -r delegate_verdict; do
-          echo "  profile -> $name : adg-delegate $delegate_verdict"
-        done
-  fi
-
-  # 4c-6. adg-settings 插件（设置页框架）也装进这个 profile。同 4c / 4c-2 / 4c-4 形。
-  # 漏装的后果最轻：只是设置里少一页「Adg 设置」—— 通知三项读不到设置文件就回落内置默认。
-  if [ "$settings_skipped" -eq 1 ]; then
-    echo "  profile -> $name : adg-settings 未部署（$settings_note）—— 设置里不会出现「Adg 设置」那一页" >&2
-  else
-    settings_in_profile="$profile_dir/node_modules/adg-settings/package.json"
-    if [ -f "$settings_in_profile" ]; then
-      echo "  profile -> $name : adg-settings 已经在 node_modules 里"
-    elif ! command -v dsh >/dev/null 2>&1; then
-      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-settings 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$settings_dest" >&2
-    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$settings_dest"); then
-      echo "  profile -> $name : 已装 adg-settings"
-    else
-      echo "  profile -> $name : adg-settings 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
-    fi
-  fi
-
-  # 4c-7. 读回来断言 adg-settings 的三格（同 4c-1 / 4c-3 / 4c-5 的口径与理由）。
-  if [ "$settings_skipped" -eq 0 ]; then
-    node -e '
-      const fs = require("fs");
-      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
-      let name = "";
-      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
-      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
-      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
-      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
-      if (name === pkgName && depLine && listed) {
-        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
-      } else if (name === pkgName) {
-        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
-      } else {
-        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
-      }' "$manifest" "$settings_in_profile" adg-settings \
-      | while IFS= read -r settings_verdict; do
-          echo "  profile -> $name : adg-settings $settings_verdict"
-        done
-  fi
-
-  # 4c-8. adg-skill-inject 插件（双通道技能注入）也装进这个 profile。同 4c-6 形。
-  # 漏装的后果：白名单会话（调度者与子代理）的系统提示词里缺少技能注入段（静默退回"靠模型自觉"的旧状态），要如实报告。
-  if [ "$inject_skipped" -eq 1 ]; then
-    echo "  profile -> $name : adg-skill-inject 未部署（$inject_note）—— 白名单会话的系统提示词里不会有技能注入段" >&2
-  else
-    inject_in_profile="$profile_dir/node_modules/adg-skill-inject/package.json"
-    if [ -f "$inject_in_profile" ]; then
-      echo "  profile -> $name : adg-skill-inject 已经在 node_modules 里"
-    elif ! command -v dsh >/dev/null 2>&1; then
-      echo "  profile -> $name : 未找到 dsh 命令，跳过 adg-skill-inject 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add file:$inject_dest" >&2
-    elif (cd "$profile_dir" && dsh plugin --profile "$name" add "file:$inject_dest"); then
-      echo "  profile -> $name : 已装 adg-skill-inject"
-    else
-      echo "  profile -> $name : adg-skill-inject 没装进 $profile_dir（dsh plugin add 失败）—— 关掉 dsh 后重跑本脚本" >&2
-    fi
-  fi
-
-  # 4c-9. 读回来断言 adg-skill-inject 的三格（同 4c-1 / 4c-3 / 4c-5 / 4c-7 的口径与理由）。
-  if [ "$inject_skipped" -eq 0 ]; then
-    node -e '
-      const fs = require("fs");
-      const [manifest, pkgJson, pkgName] = process.argv.slice(1);
-      let name = "";
-      try { name = JSON.parse(fs.readFileSync(pkgJson, "utf8")).name; } catch { name = ""; }
-      const j = JSON.parse(fs.readFileSync(manifest, "utf8"));
-      const depLine = Boolean(j.dependencies && j.dependencies[pkgName]);
-      const listed = Boolean(j.dsh && j.dsh.profile && (j.dsh.profile.bundles || []).includes(pkgName));
-      if (name === pkgName && depLine && listed) {
-        console.log("三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）");
-      } else if (name === pkgName) {
-        console.log("包在位，但 manifest 缺一格（dependencies=" + depLine + " / dsh.profile.bundles=" + listed + "）—— 手工补上再重启");
-      } else {
-        console.log("包不在 node_modules 里（或 package.json 读不出名字）");
-      }' "$manifest" "$inject_in_profile" adg-skill-inject \
-      | while IFS= read -r inject_verdict; do
-          echo "  profile -> $name : adg-skill-inject $inject_verdict"
-        done
-  fi
-
 
   # 4c-30. adg-health 已退场 —— 把装过它的 profile 从 dsh.profile.bundles 里摘掉（同 4c-10 的迁移口径）。
   # 这个插件（DSH 升级后的子插件体检）已从本仓库删除；装过它的 profile 仍会留一份旧副本，需从 bundles 摘掉才不再加载。
@@ -961,7 +767,7 @@ for (const pair of pairs) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const r = rel ? rel + "/" + e.name : e.name;
       if (e.isDirectory()) { if (r !== "node_modules") walk(path.join(dir, e.name), r); }
-      else if (r !== "cli.mjs") expected.push(r);
+      else expected.push(r);
     }
   };
   walk(dest, "");
@@ -985,25 +791,18 @@ for (const pair of pairs) {
       console.log("  profile -> " + name + " : " + pkg + " 的 profile 副本 " + stale.length + " 个文件缺失或未同步 —— 已重建硬链接，重启 dsh 后生效");
     }
   }
-}' "$root" "adg-notify=$notify_dest" "adg-delegate=$delegate_dest" "adg-settings=$settings_dest" "adg-skill-inject=$inject_dest"
+}' "$root" $pair_args
 
 echo "  browser -> $browser_note"
 echo "  desktop -> $desktop_note"
-echo "  notify  -> $notify_note（notify_user 工具；每个 profile 的安装结果见上面 profile 行）"
-echo "  delegate -> $delegate_note（delegate 工具 —— 唯一的委派入口；只有调度智能体拿得到，子代理拿不到。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
-echo "  settings -> $settings_note（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
-echo "  skill-inject -> $inject_note（双通道技能注入：统一组出厂为空，仅调度者组出厂依次为 agsi-elegance、agent-sediment，所以出厂调度者依次收这两项、子代理不收技能；两组有序清单由设置页 skillInjectSkillsShared / skillInjectSkillsMainOnly 配置，跨组同名统一组优先只收一次；非空自定义正文永远排在所有技能之后，子代理是否也收自定义正文由 skillInjectTextSubagent 决定，默认关；总开关默认开，旧 skillInjectSkills / skillInjectSkillsSubagent 已退役）"
-
+printf '%s' "$plan_report"
 echo ""
 echo "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
 echo "（preset 走的是一条独立的 patch 层：dsh --profile <name> --dump-config 能确认它被读到，"
 echo "  但只有真的新建一个会话才算挂载成功 —— 静态文件与 --dump-config 都证明不了挂载。）"
 echo "（browser/ 与 desktop/ 工具链又是另一回事：用户根下的普通文件，重新跑本脚本即生效，不用重启 dsh。"
 echo "  desktop 是 Windows 专用，自检：node \"$desktop_dest/cli.mjs\" profile（要真正驱动普通用户窗口，得在完全权限的会话里调它）。）"
-echo "（adg-notify 插件：装了之后必须重启 dsh 才注册 —— loader 会按解析路径缓存 ES 模块。）"
-echo "（adg-delegate 插件：同样要重启 dsh 才注册；它是**唯一的委派入口** —— 没装它调度者手上就没有开子代理的工具。）"
-echo "（adg-settings 插件：同样要重启 dsh 才注册 —— 重启后设置里才会出现「Adg 设置」；没装它只是少一页设置，通知的出厂默认照旧。）"
-echo "（adg-skill-inject 插件：同样要重启 dsh 才注册 —— 重启后新建的 Adg 会话系统提示词里才有技能注入段（默认调度者依次收仅调度者组的 agsi-elegance 与 agent-sediment；统一组出厂为空，子代理默认没有注入正文）；运行中的旧会话不补挂。它随第 1 节的技能拷贝一起工作：技能正文更新后重跑本脚本 + 重启即换。）"
+echo "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关或 $root/adg-super-power.md 的正文也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
 if [ "$package_failed" -eq 1 ]; then
   echo ""
   echo "注意：至少有一步 pnpm 没成功，$bundle_name 可能还没装进 profile（上面的 profile 行里写明了）。" >&2

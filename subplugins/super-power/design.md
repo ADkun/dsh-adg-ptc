@@ -108,7 +108,7 @@ last_reviewed: 2026-12-13
 1. `skills/agsi-elegance/SKILL.md` 的 `## 预算` 整节**删掉**（不留指针）。正文搬进 `defaults/adg-super-power.txt`（出厂种子）→ 装到 `$DSH_HOME/adg-super-power.md`。这是用户定稿：预算从此归插件管，不再在技能里出现第二份。
 2. thinking-framework 归本插件在超能打开时注入，不放进 `adg-skill-inject` 的出厂清单。旧版曾把设置项 `skillInjectSkills` 收窄为 `["agsi-elegance"]`；该键现已退役硬切，这一角色现由仅调度者组 `skillInjectSkillsMainOnly` 的出厂默认 `["agsi-elegance", "agent-sediment"]` 承担（`agsi-elegance` 排第一；统一组 `skillInjectSkillsShared` 出厂为空，子代理默认不收技能；两组的注入均与本插件无关）。用户若把 `thinking-framework` 手动加回 skill-inject 任一清单，打开超能时同一份正文会出现两遍，关掉超能时 skill-inject 那份仍保留。
    - 代价：调度者默认所见的 `agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 的两段）。
-3. `install.ps1` 加第 2b-13 / 4c-26 / 4c-27 步；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
+3. 部署由 `install.*` 的 2b / 4c 段承担（文件集从 `package.json` 推导，加文件只需进 `files`）；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
 
 ## 已知边界
 
@@ -116,4 +116,4 @@ last_reviewed: 2026-12-13
 - **点关的那一轮仍背旧提示词**：组装发生在请求发起时；点了关，正在生成的那一轮不会变，下一轮才变。这是"provider 现求值"的必然边界，不是 bug。
 - **`ctx.get('agents')` 的可用性**：拿不到就退回"只看自己的记录"，界面此时对子代理会话可能显示成开（若父会话关着）。真机验收清单里有这一条（见 testing-guide 的未观测项）。
 - **路由只在有 `webServer` 的 composition 里注册**：没有 HTTP 载体的组合（纯 headless）只少一条路由，注入照旧；界面自然也看不到。
-- `install.sh` 不管本模块（与 `pinned-sessions` / `scroll-memory` 同一种现状），Linux 上要手动 `dsh plugin add file:`。
+- `install.sh` 同样覆盖本模块（18/18 同一批包），Linux 上不必手动 `dsh plugin add`；Windows 上仍以 `install.ps1` 为准。

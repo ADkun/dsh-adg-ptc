@@ -191,18 +191,52 @@ window.__ModuleLoader__.load({
       '.atb_mgr_clear[data-armed="1"]{color:#e5484d;border-color:#e5484d}',
     ].join('');
 
-    /** 插入样式表并返回卸载函数；tag 的 data-plugin 同时充当重复求值的守卫（热重载时不叠第二份）。 */
+    /** 样式标签的 data-plugin 值：既是重复求值的守卫，也是「这一条是谁的」的唯一记号。 */
+    const STYLE_TAG = 'adg-turn-bookmarks';
+
+    /**
+     * 插一次样式，按**引用计数**回收（与 pinned-sessions 的 addStyles 同一套写法）：tag 同时兼作
+     * 重复求值守卫（同一个页面里可能同时活着两个实例 —— HMR、插件重挂、探针与已装实例并存），
+     * 谁先卸载都不许把共享的那条 <style> 带走，否则幸存者会瞬间变成一堆无样式方块 ——
+     * 星标、轨道染色、正文粉线、管理页的卡片与浮窗全都靠这一条。
+     */
+    let styleOwners = 0;
     function addStyles() {
-      if (typeof document === 'undefined') return () => {};
-      if (document.querySelector('style[data-plugin="adg-turn-bookmarks"]') !== null) return () => {};
-      const tag = document.createElement('style');
-      tag.dataset.plugin = 'adg-turn-bookmarks';
-      tag.textContent = STYLE;
-      document.head.appendChild(tag);
-      return () => {
-        tag.remove();
+      if (typeof document === 'undefined') return { ensure: () => {}, remove: () => {} };
+      let style = document.querySelector('style[data-plugin="' + STYLE_TAG + '"]');
+      if (style === null) {
+        style = document.createElement('style');
+        style.dataset.plugin = STYLE_TAG;
+        style.textContent = STYLE;
+        document.head.appendChild(style);
+      }
+      styleOwners += 1;
+      /** 自己那条 <style> 被别人的卸载带走时补回来（paint 每轮都调，代价只是一次选择器）。 */
+      const ensure = () => {
+        const live = document.querySelector('style[data-plugin="' + STYLE_TAG + '"]');
+        if (live !== null && live !== style && live.parentNode !== null) { style = live; return; }
+        if (style.parentNode === null) document.head.appendChild(style);
       };
+      const remove = () => {
+        styleOwners -= 1;
+        if (styleOwners > 0) return;
+        styleOwners = 0;
+        // 还有别的模块副本活着时，它那份计数是 1、看不到这里归零 —— 所以再按 DOM 判一次：
+        // 树上还留着我们打上的任何标记（data-adg-tb 挂在轨道刻度与提问行上）就说明样式仍有人在用。
+        // 延一帧再判：同一轮卸载里，画家那边的清理（它扫掉自己画过的标记）可能排在这之后，
+        // 当场判会把「自己刚画过」误读成「还有人用」，于是留下一条再没人认领的死样式。
+        const sweep = () => {
+          if (document.querySelector('[data-adg-tb]') !== null) return;
+          style.remove();
+        };
+        if (typeof setTimeout === 'function') setTimeout(sweep, 0);
+        else sweep();
+      };
+      return { ensure, remove };
     }
+
+    /** 当前这条样式的句柄：`ensure` 每轮自愈（paint 里调），`remove` 按引用计数回收。 */
+    let styles = { ensure: () => {}, remove: () => {} };
 
     /**
      * DS Bot 皮肤下解禁 DSH 原生轮次导航后的布局重算：只触发一次 resize，
@@ -633,6 +667,8 @@ window.__ModuleLoader__.load({
 
     function paint() {
       if (typeof document === 'undefined') return;
+      // 每轮自愈：另一个模块副本卸载时可能把共享的那条 <style> 带走过。
+      styles.ensure();
       const slot = view.sessionId === null ? undefined : sessions.get(view.sessionId);
       const marked = slot === undefined ? new Set() : slot.turns;
       // 只在 DSH 轨道 nav 内取刻度：按 aria-label 里的数字认轮次（8 种 locale 文案不同，
@@ -1440,7 +1476,14 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
-      ctx.effect(() => addStyles(), 'adg-turn-bookmarks: styles');
+      ctx.effect(() => {
+        styles = addStyles();
+        return () => {
+          const handle = styles;
+          styles = { ensure: () => {}, remove: () => {} };
+          handle.remove();
+        };
+      }, 'adg-turn-bookmarks: styles');
       ctx.effect(() => startBotRail(), 'adg-turn-bookmarks: ds-bot rail');
       const t = ctx.locale.bind(NS);
       ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-turn-bookmarks: dictionaries');

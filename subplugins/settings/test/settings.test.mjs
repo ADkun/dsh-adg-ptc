@@ -82,12 +82,17 @@ import {
   MAX_SEGMENT_NAME_LENGTH as HI_MAX_SEGMENT_NAME_LENGTH,
 } from '../../harness-identity/lib/section.mjs';
 import {
+  LIMITS as HI_LIMITS,
+  PRESETS_KEY as HI_PRESETS_KEY,
   SECTION_EXEMPT_KEY,
   SECTION_LIMITS,
+  STORE_NAME as HI_STORE_NAME,
   WORD_SCRUB_KEY,
+  readPresetWhitelist as readHarnessPresets,
   readSectionExempt,
   readWordScrub,
 } from '../../harness-identity/lib/user-settings.mjs';
+import { checkVendored } from '../../../tools/vendored.mjs';
 
 /** 客户端 half 写死在 client.js 里的那两条常量（这里钉住契约）。 */
 const ROUTE_PREFIX = '/api/adg-settings';
@@ -1323,6 +1328,37 @@ test('漂移: 段豁免 sectionList 的键/默认/界与 adg-harness-identity �
   });
 });
 
+test('漂移: 设置页登记的 harnessIdentityPresets 与 adg-harness-identity 的键/默认值/界一致（三层语义）', async () => {
+  const field = fieldFor('harnessIdentityPresets');
+  assert.equal(field.consumer, 'adg-harness-identity');
+  assert.equal(field.kind, 'presetList');
+  assert.equal(HI_PRESETS_KEY, field.key, '白名单键名两边要一致');
+  assert.deepEqual(field.default, [...HI_LIMITS.default], '出厂白名单两边要一致');
+  assert.equal(field.maxLength, HI_LIMITS.maxLength, '单个 preset id 的长度上限两边要一致');
+  assert.equal(field.maxItems, HI_LIMITS.maxItems, '白名单条目上限两边要一致');
+  assert.equal(HI_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+  // 消费方读法：缺文件 / 缺键 / 非数组 → 出厂；数组全坏 → 空数组（＝谁都不覆盖）；合法数组如实采用。
+  await withTempDir((dir) => {
+    const file = path.join(dir, STORE_NAME);
+    assert.deepEqual(readHarnessPresets(file), [...HI_LIMITS.default], '缺文件回落出厂白名单');
+    fs.writeFileSync(file, '{}');
+    assert.deepEqual(readHarnessPresets(file), [...HI_LIMITS.default], '缺键回落出厂白名单');
+    fs.writeFileSync(file, 'not json');
+    assert.deepEqual(readHarnessPresets(file), [...HI_LIMITS.default], '坏 JSON 回落出厂白名单');
+    fs.writeFileSync(file, JSON.stringify({ [HI_PRESETS_KEY]: 'adg-ptc' }));
+    assert.deepEqual(readHarnessPresets(file), [...HI_LIMITS.default], '非数组回落出厂白名单');
+    fs.writeFileSync(file, JSON.stringify({ [HI_PRESETS_KEY]: ['-bad', 'a/b'] }));
+    assert.deepEqual(readHarnessPresets(file), [], '数组全坏 → 空数组（谁都不覆盖）');
+    fs.writeFileSync(file, JSON.stringify({ [HI_PRESETS_KEY]: ['standard', 'adg-ptc', 'standard'] }));
+    assert.deepEqual(readHarnessPresets(file), ['standard', 'adg-ptc'], '合法数组如实采用（去重保序）');
+  });
+});
+
+test('漂移: 六份 vendored settings-file 副本与作者版逐字相同（tools/vendored.mjs 的哈希门）', () => {
+  const report = checkVendored();
+  assert.deepEqual(report.problems, [], '副本与作者版不一致：改作者版后跑 node tools/vendored.mjs --write');
+  assert.equal(report.checked, 6, '六个消费方各一份副本');
+});
 test('漂移: 抹词开关 boolean 的键/默认与 adg-harness-identity 一致', () => {
   const field = fieldFor('harnessIdentityWordScrub');
   assert.equal(field.kind, 'boolean');

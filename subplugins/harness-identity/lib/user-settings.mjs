@@ -1,17 +1,19 @@
-// adg-harness-identity 侧的「用户设置」：只读 adg-settings 那一页写下的 preset 白名单。
+// adg-harness-identity 侧的「用户设置」：只读 adg-settings 那一页写下的三样 —— preset 白名单、
+// 段豁免名单、抹词开关。
 //
 // 为什么直接读文件、不 import adg-settings 那个包：两者是各自独立的插件包，profile 里可能
 // 只装了其中一个（import 一个解析不到的包会在挂载期把整个插件炸掉）。设置文件是模块之间
 // **唯一**的契约，所以「设置页保存后立即生效」是真的 —— 每次 agent/created 都重读一次文件，
 // 不是热重载、也不需要重启 dsh。
 //
+// 文件名 / 落点 / 宽容信封在 `lib/settings-file.mjs`（vendored 副本，作者版在
+// `tools/vendored/settings-file.mjs`；`node tools/vendored.mjs --check` 钉住六份逐字相同）。
+// 本文件只写**本模块特有**的那部分：读哪三个键、缺项回落什么。注意抹词开关那一条是刻意的
+// 分叉（见 readWordScrub 的注释）—— 它**不**用 vendored 的 validBoolean。
+//
 // 键名与界的真相在 dsh-adg-ptc/subplugins/settings/lib/schema.mjs（本文件只**读**、不定义）。
 // subplugins/settings/test/settings.test.mjs 里有一条跨模块的漂移检查：核对本文件读的键还在
 // 登记表里、默认值与界也一致。认不得的键、多出来的键一律忽略。
-
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
 import {
   DEFAULT_PRESETS,
@@ -22,9 +24,9 @@ import {
   sanitizePresets,
   sanitizeSegmentExempt,
 } from './section.mjs';
+import { STORE_NAME, readStore, settingsFile } from './settings-file.mjs';
 
-/** 与 adg-settings 的 STORE_NAME 同名（文件契约，两个模块各核一次）。 */
-export const STORE_NAME = 'adg-settings.json';
+export { STORE_NAME, settingsFile };
 
 /** 白名单字段的键名（与登记表上那条 presetList 的 key 一致）。 */
 export const PRESETS_KEY = 'harnessIdentityPresets';
@@ -40,15 +42,6 @@ function factoryDefaults() {
   return [...DEFAULT_PRESETS];
 }
 
-/** 设置文件的落点（与 adg-settings 的 settingsFile() 同一口径）。 */
-export function settingsFile() {
-  const base =
-    process.env.DSH_PROFILE_DIR ||
-    process.env.DSH_HOME ||
-    path.join(os.homedir(), '.dsh');
-  return path.join(base, STORE_NAME);
-}
-
 /**
  * 一份（可能被手改过的）设置文件里读得出来的白名单。
  *
@@ -62,13 +55,8 @@ export function settingsFile() {
  * @returns {string[]} 全新数组
  */
 export function readPresetWhitelist(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return factoryDefaults();
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return factoryDefaults();
+  const raw = readStore(file);
+  if (raw === null) return factoryDefaults();
   return sanitizePresets(raw[PRESETS_KEY]) ?? factoryDefaults();
 }
 
@@ -80,31 +68,26 @@ export function readPresetWhitelist(file = settingsFile()) {
  * @returns {string[]}
  */
 export function readSectionExempt(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return [];
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const raw = readStore(file);
+  if (raw === null) return [];
   return sanitizeSegmentExempt(raw[SECTION_EXEMPT_KEY]) ?? [];
 }
 
 /**
- * 一份设置文件里读得出的「抹词开关」。默认开：缺键 / 读不出 / 非布尔 => true（默认开）。
- * 只认真正的布尔值 —— 手改成字符串 "false" 之类按「读不出」处理、回落默认开（宁可多抹，不漏抹）。
+ * 一份设置文件里读得出的「抹词开关」。默认开：缺键 / 读不出 / 非布尔 => true。
+ *
+ * **刻意的分叉（不要换成 vendored 的 validBoolean）**：这里只认真正的布尔值 —— 手改成字符串
+ * `"false"` 之类按「读不出」处理、回落默认**开**。理由是本档能力的方向不对称：多抹一个词只是
+ * 把品牌词换成中性说法（无害），漏抹一个词等于没做到用户要的抹词。设置页写的永远是真布尔，
+ * 所以这条宽容只对手改文件起作用。
+ *
  * 与其它读取一样每次现读、不缓存：设置页保存后对下一次组装立即生效，不需要重启 dsh。
  * @param {string} [file]
  * @returns {boolean}
  */
 export function readWordScrub(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return true;
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return true;
+  const raw = readStore(file);
+  if (raw === null) return true;
   return typeof raw[WORD_SCRUB_KEY] === 'boolean' ? raw[WORD_SCRUB_KEY] : true;
 }
 
@@ -115,7 +98,7 @@ export const LIMITS = Object.freeze({
   default: DEFAULT_PRESETS,
 });
 
-/** 段豁免名单的界与出厂值（供设置页的漂移检查核对；本文件不定义它们，只是露出来）。 */
+/** 段豁免名单的界与出厂值（供设置页的漂移检查核对；本文件不定义它们，只是把它们露出来）。 */
 export const SECTION_LIMITS = Object.freeze({
   maxLength: MAX_SEGMENT_NAME_LENGTH,
   maxItems: MAX_SEGMENT_EXEMPT,

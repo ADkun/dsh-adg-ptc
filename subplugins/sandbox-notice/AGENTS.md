@@ -44,7 +44,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 |---|---|---|
 | 改剥除判据 / 回退行为 | [design.md](design.md) 的「核心数据模型」 | [testing-guide.md](testing-guide.md) 的「用例总表」 |
 | 改常量 / 末尾判定 | `lib/strip.mjs`（唯一事实源） | 本文件 R7 与 R1 |
-| 改装载形状 | `install.ps1` 的 2b-9 / 4c-18 / 4c-19 | [subplugins/notify/design.md](../notify/design.md) 的 I8–I11（同一种装法） |
+| 改装载形状 | `install.*` 的 2b / 4c 段 | [subplugins/notify/design.md](../notify/design.md) 的 I8–I11（同一种装法） |
 
 ## 文档（真相与判据）
 
@@ -60,6 +60,6 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-sandbox-notice` —— **装了 ≠ 被选中**。
 3. **运行期注册没注册**：只有重启 dsh 之后才能观测。
 
-部署由 `install.ps1` 的第 2b-9 步（把 `subplugins/sandbox-notice/` 拷到用户根的稳定副本）与第 4c-18 / 4c-19 步（逐 profile `dsh plugin add file:…` + 读回断言三格）完成。**仓库源与稳定副本在不同盘，不可能硬链接** ⇒ 改了本模块源码**必须重跑一次 `install.ps1`**；稳定副本与各 profile 的副本**是硬链接** ⇒ 刷新稳定副本就等于刷新所有 profile 副本。
+部署由 `install.*` 的 2b 段（把 `subplugins/sandbox-notice/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin add file:…` + 读回断言三格）完成；文件集由 `tools/deploy-plan.mjs` 从该模块的 `package.json` 推导，两份脚本都没有手写清单。**仓库源与稳定副本在不同盘，不可能硬链接** ⇒ 改了本模块源码**必须重跑一次 `install.ps1`**；稳定副本与各 profile 的副本**是硬链接** ⇒ 刷新稳定副本就等于刷新所有 profile 副本。
 
 **未观测**：重启 dsh 后 `run_code` 结果末尾那句是否真的消失、正文其它字符数量是否不变；量法见 [testing-guide.md](testing-guide.md) 的 M1 / M2。

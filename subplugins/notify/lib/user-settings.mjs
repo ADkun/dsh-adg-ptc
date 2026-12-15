@@ -5,18 +5,19 @@
 // 模块之间**唯一**的契约，所以「设置页保存后立即生效」是真的 —— 每次调用都重读一次文件，
 // 不是热重载、也不需要重启 dsh。
 //
+// 文件名 / 落点 / 宽容信封 / 两个 coercer 在 `lib/settings-file.mjs`：那是 **vendored 副本**，
+// 作者版是 `tools/vendored/settings-file.mjs`，六个包各存一份逐字相同的拷贝，靠
+// `node tools/vendored.mjs --check` 的哈希门钉住。**改副本没用**（下次 --write 覆盖它）；
+// 要改就读那份文件头的两条注释再改作者版。
+//
 // 键名与界的真相在 dsh-adg-ptc/subplugins/settings/lib/schema.mjs（本文件只**读**、不定义）。
 // subplugins/settings/test/settings.test.mjs 里有一条跨模块的漂移检查：核对本文件读的三个键都还在
 // 登记表里、默认值与长度上限也一致。认不得的键、多出来的键一律忽略。
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
 import { DEFAULT_TITLE } from './toast.mjs';
+import { STORE_NAME, readStore, settingsFile, validBoolean, validText } from './settings-file.mjs';
 
-/** 与 adg-settings 的 STORE_NAME 同名（文件契约，两个模块各核一次）。 */
-export const STORE_NAME = 'adg-settings.json';
+export { STORE_NAME, settingsFile };
 
 /** 「通知默认标题」的长度上限：与登记表上 `notifyTitle` 的 `maxLength` 一致。 */
 export const MAX_TITLE_LENGTH = 80;
@@ -37,23 +38,6 @@ export const USER_DEFAULTS = Object.freeze({
   notifyPersist: true,
 });
 
-/** 设置文件的落点（与 `subplugins/settings/index.js` 的 `settingsFile()` 同一口径）。 */
-export function settingsFile() {
-  const base =
-    process.env.DSH_PROFILE_DIR ||
-    process.env.DSH_HOME ||
-    path.join(os.homedir(), '.dsh');
-  return path.join(base, STORE_NAME);
-}
-
-/** `true` / `false` 与它们的字符串写法都算；别的都算「没写这一项」。 */
-function validBoolean(value) {
-  if (value === true || value === false) return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return undefined;
-}
-
 /**
  * 一份（可能被手改过的）设置文件里读得出来的三项；缺项 / 坏项一律回落到出厂默认。
  *
@@ -62,26 +46,16 @@ function validBoolean(value) {
  * 说了算（design.md 的 D4）。
  */
 export function readUserDefaults(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return { ...USER_DEFAULTS };
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ...USER_DEFAULTS };
-  const title =
-    typeof raw.notifyTitle === 'string' &&
-    raw.notifyTitle.trim() !== '' &&
-    raw.notifyTitle.length <= MAX_TITLE_LENGTH
-      ? raw.notifyTitle
-      : USER_DEFAULTS.notifyTitle;
+  const raw = readStore(file);
+  if (raw === null) return { ...USER_DEFAULTS };
   return {
-    notifyTitle: title,
+    // 空的 / 全空白的标题算「没写」：否则它会绕过设置页的那一句，落回 toast 层的出厂标题。
+    notifyTitle:
+      validText(raw.notifyTitle, MAX_TITLE_LENGTH, { nonBlank: true }) ?? USER_DEFAULTS.notifyTitle,
     notifySound: validBoolean(raw.notifySound) ?? USER_DEFAULTS.notifySound,
     notifyPersist: validBoolean(raw.notifyPersist) ?? USER_DEFAULTS.notifyPersist,
   };
 }
-
 /**
  * 一次 `notify_user` 调用的实际请求：**这一次调用的参数** > 设置页 / 出厂默认。
  *

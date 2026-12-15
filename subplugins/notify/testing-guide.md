@@ -63,8 +63,8 @@ node cli.mjs send --message '…' --show  # 真弹一条（与 notify_user 同�
 ### `install.ps1` / `install.sh` 消费的是**目录名与包名**
 
 - 源目录名固定 `notify\`（`$notifySrc` / `notify_src`），落点 `${DSH_HOME:-~/.dsh}/plugins/adg-notify/`（`$notifyDest` / `notify_dest`）；改仓库目录名要同时改两个脚本。
-- 包名 `adg-notify` 同时出现在：稳定副本的 `package.json`、profile 的 `dependencies`、profile 的 `dsh.profile.bundles`、安装脚本第 4c-1 步的断言里。改名要四处一起改。
-- **稳定副本与 profile 副本是硬链接（同一个文件）** ⇒ 刷新稳定副本（`Copy-Item` 就地覆盖，链接因此存活）就等于刷新所有 profile 副本，**不需要 `dsh plugin remove` + `add`**；而仓库源与稳定副本在不同盘、不可能硬链接 ⇒ 改了仓库里 `subplugins/notify/` 的源码**必须重跑一次安装脚本**（第 2b 步输出里说明已是最新，就是没改）。判据（当场读数、不作锚）：`fsutil hardlink list <稳定副本>\package.json` 与对 profile 副本的同一条命令返回同一组路径，`fsutil file queryFileID` 两处返回同一个 ID。
+- 包名 `adg-notify` 同时出现在：稳定副本的 `package.json`、profile 的 `dependencies`、profile 的 `dsh.profile.bundles`、安装脚本的 2b / 4c 段的断言里。改名要四处一起改。
+- **稳定副本与 profile 副本是硬链接（同一个文件）** ⇒ 刷新稳定副本（`Copy-Item` 就地覆盖，链接因此存活）就等于刷新所有 profile 副本，**不需要 `dsh plugin remove` + `add`**；而仓库源与稳定副本在不同盘、不可能硬链接 ⇒ 改了仓库里 `subplugins/notify/` 的源码**必须重跑一次安装脚本**（2b 段输出里说明已是最新，就是没改）。判据（当场读数、不作锚）：`fsutil hardlink list <稳定副本>\package.json` 与对 profile 副本的同一条命令返回同一组路径，`fsutil file queryFileID` 两处返回同一个 ID。
 
 漂移检测（人工 review）：核对两个脚本的拷贝清单与 `subplugins/notify/package.json` 的 `files` 字段。**两者故意不同**：脚本多拷 `subplugins/notify/cli.mjs` 与 `subplugins/notify/package.json` —— 前者是开发机上的自测入口，不需要被 pnpm 打进 profile 副本；后者是包清单，pnpm 总会拷。判据：profile 的 `node_modules/adg-notify/` 里**运行期四件套**（包内相对路径 `index.mjs` / `lib/toast.mjs` / `lib/user-settings.mjs` / `scripts/toast.ps1`）加 `cordis.patch.yml`、`package.json` 都在，且**没有** `cli.mjs`。`files` 里漏掉运行期文件才是缺陷 —— 漏一个就是"装载时 import 找不到模块"，整个 `notify_user` 会从工具面上消失（2026-10-08 真发生过一次：`lib/user-settings.mjs` 新加进 `index.mjs` 的 import 与 `files`，但安装脚本的拷贝清单漏了它，稳定副本与 profile 副本都没有这个文件）。
 
@@ -92,9 +92,9 @@ node cli.mjs send --message '…' --show  # 真弹一条（与 notify_user 同�
 
 1. `node --test test` 全绿 ⇒ 注册与失败路径的**代码**是对的（判据：exit 0、没有失败用例）。
 2. `node cli.mjs send --message …` exit 0 ⇒ **toast 通路**在这台机器上真的能用（与 `notify_user` 同一个 `sendToast`）。
-3. profile 的 `package.json` 里 `dependencies.adg-notify` 与 `dsh.profile.bundles` 都出现，且 `<profile>/node_modules/adg-notify/package.json` 存在 ⇒ **装了，且被选中**。安装脚本第 4c-1 步做的就是这三格断言。
+3. profile 的 `package.json` 里 `dependencies.adg-notify` 与 `dsh.profile.bundles` 都出现，且 `<profile>/node_modules/adg-notify/package.json` 存在 ⇒ **装了，且被选中**。安装脚本的 2b / 4c 段做的就是这三格断言。
 4. `<profile>/node_modules/adg-notify` 是**真目录**（`LinkType` 为空）、不是符号链接。
-5. **"插件与 preset 由同一个脚本同一次装上"可以当场证**（这是那些点它的 `tools` 成立的前提，I9）：一次 `install.*` 运行既做第 2b / 4c / 4c-1 步（插件）又按味道各生成一份 `bundle/adg-*` 并链接 profile 的 preset bundle；`<profile>/node_modules/dsh-adg-ptc` 是指向 `$DSH_HOME/bundles/dsh-adg-ptc-<味道>` 的 **Junction**（`LinkType: Junction`），四个稳定目录里的 `cordis.patch.yml` 与 `bundle/adg-*` 产物应当逐字节一致（判据：SHA256 比对）。
+5. **"插件与 preset 由同一个脚本同一次装上"可以当场证**（这是那些点它的 `tools` 成立的前提，I9）：一次 `install.*` 运行既做 2b / 4c 段（插件）又按味道各生成一份 `bundle/adg-*` 并链接 profile 的 preset bundle；`<profile>/node_modules/dsh-adg-ptc` 是指向 `$DSH_HOME/bundles/dsh-adg-ptc-<味道>` 的 **Junction**（`LinkType: Junction`），四个稳定目录里的 `cordis.patch.yml` 与 `bundle/adg-*` 产物应当逐字节一致（判据：SHA256 比对）。
 
 **证明不了的**（必须重启）：
 
@@ -117,7 +117,7 @@ node cli.mjs send --message '…' --show  # 真弹一条（与 notify_user 同�
   - 单变量隔离（临时实验脚本 `exp-toast.ps1`，只落系统临时目录、不进仓库）：①`reminder` 无按钮 → 6.0s 在 / 19.7s 无；②`reminder` + system dismiss 按钮 → 8.1s / 34.8s / 72.7s 都在；③**无 `scenario`** + 同一个按钮 → 7.0s 在 / 23.8s 无。⇒ 起作用的是「`scenario` **且** 至少一个按钮」，两者缺一不可。结论与官方两处原文一致，见 I5a。
   - 两个坑（都实测过）：①`cli.mjs send` **不读**设置文件（只吃 `--ms`），所以"设置页关掉常驻 → 8000"这一跳由 `subplugins/notify/lib/user-settings.mjs` 的用例钉住，真机上验的是同一个 8000 值；②**通知中心（`ToastNotificationManager::History`）里有记录证明不了屏幕上看得见** —— 被静默忽略的 reminder 一样留在 History 里（本机实测），所以判读只能靠截屏。
   - **装到本机之后的端到端（同机、装完未重启 dsh，2026-10-08 约 03:19）**：在宿主里直接调 `notify_user`（走的就是 profile 里那份 `adg-notify`）→ **[人]** 用户本人当场确认：**这条通知不自动关闭，并且有一枚 Dismiss 按钮，点了按钮通知就消失**，屏幕上不留残留。同一时段我自己连拍的三张截屏（`e2e-t05/t30/t70.png`，发送后 ≥6.94s / ≥33.58s / ≥75.22s）**一张都没抓到横幅** —— 因为用户看到后很快就点掉了（Dismiss 会把它同时从屏幕和通知中心拿走）；**这不等于「通知没弹出来」**，这次的常驻判读由 [人] 观测补位。顺带第三个坑：PowerShell 5.1 里 `History.GetHistory($appId)` 的返回值是 `__ComObject`，直接取 `.Count` / `.Size` 都是空值（本次实测）—— 别把它读成「没有通知」，要逐条看内容得换写法。⇒ 装后环境上常驻成立（含按钮可关）；本次只改了 `scripts/toast.ps1`（每次调用重读），`lib/*.mjs` 与 `index.mjs` 的哈希与改前一致 ⇒ **不重启 dsh 就吃到了新脚本**。
-- **未观测**：宿主正在运行时 `dsh plugin add` 的失败形态（`os error 32` 是**预期**，脚本会如实报告并不中断后续步骤）；量法：宿主在跑时执行 `install.ps1`，看第 4c 步是否如实报告且没有中断；要真正走到 `dsh plugin add`，先 `dsh plugin --profile <profile> remove adg-notify`（宿主在跑时有风险，何时做由人决定）。
+- **未观测**：宿主正在运行时 `dsh plugin add` 的失败形态（`os error 32` 是**预期**，脚本会如实报告并不中断后续步骤）；量法：宿主在跑时执行 `install.ps1`，看 4c 段是否如实报告且没有中断；要真正走到 `dsh plugin add`，先 `dsh plugin --profile <profile> remove adg-notify`（宿主在跑时有风险，何时做由人决定）。
 - **未观测**：非 Windows 平台的形状；量法：在非 Windows 机器上跑 `node --test test`，看非 win32 那条用例通过、其余按预期失败。本模块的定位就是 Windows 通知，**不打算**为其他平台实现降级。
 - **已观测（2026-10-08，**独立复核子代理**在本机测得，此处转记它的读数、不是我本人复现）**：**并发投递不会互相吞掉** —— 两次 `send` 间隔 ~1.1s（两条都 exit 0）→ 通知中心里两条，9.16s 后仍是两条，屏幕上同时两条横幅、各带一枚 `Dismiss` 按钮。⇒ 原先这条「未观测」就此转成已观测。
 - **已观测（同上，独立复核所得）**：`Dismiss` 是**真的系统 action**，不是装饰 —— UIA 树上读到 `Button | VerbButton | Dismiss`，对它 `InvokePattern.Invoke()` 之后通知中心计数从 1 → 0（通知被系统拿走）。
@@ -145,4 +145,4 @@ Get-Item "$dshHome\profiles\<profile>\node_modules\adg-notify" | Select-Object L
 
 （`<profile>` 换成你自己的 profile 名 —— 即 `~/.dsh/profiles/` 下的目录名；本文件其余 `<profile>` 同义。）
 
-（第 2b 步按 **SHA256 内容比对**决定要不要拷；稳定副本已是最新时它只说明已是最新、无需拷贝。）
+（2b 段按 **SHA256 内容比对**决定要不要拷；稳定副本已是最新时它只说明已是最新、无需拷贝。）

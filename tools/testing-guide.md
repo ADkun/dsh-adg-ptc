@@ -13,7 +13,7 @@ last_reviewed: 2026-10-05
 
 ## 用例总表
 
-用例 ID：`T-*` = `check-preset.mjs`，`G-*` = `gen-preset-bundle.mjs`，`F-*` = `check-bundle-flavor.mjs` 与各味道，`P-*` = 探测与味道映射（`has-bundle.mjs` / `resolve-flavor.mjs`），`R-*` = 人工 review 项。「对应不变量」列沿用 [`design.md`](design.md) 的 I1..I9 与两个状态机（`KnobRow →` / `ExitStatus →`）。
+用例 ID：`T-*` = `check-preset.mjs`，`G-*` = `gen-preset-bundle.mjs`，`F-*` = `check-bundle-flavor.mjs` 与各味道，`P-*` = 探测与味道映射（`has-bundle.mjs` / `resolve-flavor.mjs`），`D-*` = 部署计划与部署一致性（`deploy-plan.mjs` / `check-subplugin-deploy.mjs`），`S-*` = 段次序（`check-section-order.mjs`），`Z-*` = 覆盖层层号（`check-overlay-layers.mjs`），`V-*` = vendored 副本（`vendored.mjs`），`R-*` = 人工 review 项。「对应不变量」列沿用 [`design.md`](design.md) 的 I1..I9 与两个状态机（`KnobRow →` / `ExitStatus →`）。
 
 | 用例 | 对象 | 断言内容 | 对应不变量/迁移 | 载体 |
 |---|---|---|---|---|
@@ -69,12 +69,30 @@ last_reviewed: 2026-10-05
 | P-4 | 补丁文件名来源 | `node -p "require('<profile>/node_modules/<包名>/package.json').dsh.bundle.patch"` | — | 机检：应打印该包自己声明的补丁文件名（`dsh-plugin-save-token` 是 `./cordis.patch.yml`）；`flavors.mjs` 的 `probeBundle` 从包自己的 `package.json` 读，读不到才退回 `dsh.bundle.patch.yml`。写死历史名会把装了它的 profile 判成"没装"。位置按环境变量读（`$env:USERPROFILE` 或 `${DSH_HOME}`），账户名以本机为准 |
 | P-5 | 未知味道键不静默降级 | 读 `flavors.mjs` 的 `parseFlavorKey` | — | 人：未知键**抛错**，不返回 `plain`（静默降级会让安装脚本把错味道的产物选给 profile） |
 | P-6 | 味道清单自洽（安装脚本的生成表来源） | `node tools/resolve-flavor.mjs --list`；再 `node tools/resolve-flavor.mjs --list --billion-context` | — | 机检：行数 = 2^组数、每行三列 TSV；把每行第一列还原成组集合再单跑一次，输出与那一行逐字相同；`--list` 与别的参数混用时退出码 `2` |
-| D-1 | 干净树上跑 | `node tools/check-subplugin-deploy.mjs` | — | 机检：exit 0，末行 `… 与 package.json 声明 / 运行期 import 一致` |
-| D-2 | 清单漏一个被 import 的文件（复现原故障） | 从 `install.ps1` 的 `$tbFiles` 删掉 `lib\outline.mjs` | — | 机检：exit 1，三条 —— `package.json 的 files 里有 lib/outline.mjs，清单没写` / `main/exports/dsh 指向 lib/outline.mjs` / `index.mjs 运行期 import 了 lib/outline.mjs` |
-| D-3 | 两处同时漏（靠 exports 加载的 client.js） | 同时从 `$tbFiles` 与 `subplugins/turn-bookmarks/package.json` 的 `files` 删 `client.js` | — | 机检：exit 1，报 `main/exports/dsh 指向 client.js` —— 专抓"不经 import、靠 manifest 加载"的盲区 |
-| D-4 | 入口在 `cli.mjs` | 在 `subplugins/notify/cli.mjs` 里 import 一个清单外的新文件 | — | 机检：exit 1，报 `cli.mjs 运行期 import 了 …`（清单里每个 JS 文件都当入口，不写死 index/client） |
-| D-5 | 新增模块没配部署 | 造一个带 `package.json` 的 `subplugins/scaffold/` | — | 机检：exit 1，报 `subplugins/scaffold 有 package.json，但 install.ps1 里没有任何部署块把它当源目录` |
-| D-6 | 两份脚本清单漂移 | 只从 `install.sh` 的 `for delegate_rel in …` 删掉 `lib/context-tools.mjs` | — | 机检：exit 1，报 `install.sh 与 install.ps1 对 subplugins/delegate 的部署清单不一致：仅 ps 有 [lib/context-tools.mjs]` |
+| D-1 | 干净树上跑 | `node tools/deploy-plan.mjs --verify` 与 `node tools/check-subplugin-deploy.mjs` | — | 机检：两条都 exit 0（前者报计划完整，后者报 18 枚 / 文件总数） |
+| D-2 | 计划漏一个被 import 的文件（复现原故障） | 临时把 `subplugins/turn-bookmarks/lib/outline.mjs` 从「被 import 且已进 `files`」改成只在 `files` 外被 import（或直接删 `files` 那一项） | — | 机检：`--verify` exit 1，报「`index.mjs` 运行期 import 了 `lib/outline.mjs`，计划里没有」 |
+| D-3 | 靠 `exports` 加载的文件（`client.js`） | 从 `subplugins/turn-bookmarks/package.json` 的 `files` 删掉 `client.js` | — | 机检：`--verify` exit 1，报 `exports` 指向的 `client.js` 不在计划里 —— 专抓"不经 import、靠 manifest 加载"的盲区 |
+| D-4 | `cli.mjs` 这种不在 index 图上的入口 | 从 `subplugins/notify/package.json` 的 `dsh.deploy.extra` 删掉 `cli.mjs` | — | 机检：`--verify` exit 1，报 `cli.mjs` 不在计划里（它只被 `scripts.toast` 调用、刻意不进 `files`，`extra` 是它唯一的来路） |
+| D-5 | 新增模块自动被带上 | 造一个带 `package.json` 的 `subplugins/scaffold/` | — | 机检：`--list` 多出一行 scaffold；两份脚本一行不改就会拷它（新增模块不会静默漏配） |
+| D-6 | sh 回填手写清单 | 在 `install.sh` 里加一段 `for delegate_rel in …` | — | 机检：`check-subplugin-deploy` exit 1，报「`install.sh` 里还有第二份手写清单」 |
+| D-7 | ps1 回填手写清单 | 在 `install.ps1` 里加一段 `$tbFiles = @(` | — | 机检：`check-subplugin-deploy` exit 1，报「`install.ps1` 里还有第二份手写清单」 |
+| D-8 | 脚本不消费计划 | 删掉 `install.sh` 里调用 `tools/deploy-plan.mjs` 的那一段 | — | 机检：`check-subplugin-deploy` exit 1，报「`install.sh` 没有调用 tools/deploy-plan.mjs」 |
+| S-1 | 干净树上跑 | `node tools/check-section-order.mjs` | — | 机检：exit 0 |
+| S-2 | 夹心散了 | 把 `subplugins/skill-inject/index.mjs` 的 `SECTION_ORDER` 改成 101 | — | 机检：exit 1，契约值与「99 < 100 < 101」双报 |
+| S-3 | 新写者未登记 | 在任一模块 `index.mjs` 里加一处 `.section(` | — | 机检：exit 1，报未登记写者并打印写者计数 |
+| S-4 | delegate 次序写死 | 把 `getSectionOrder('DEPLOYMENT_PERSONA_PREFIX')` 换成字面数字 | — | 机检：exit 1 |
+| S-5 | shadow 镜像漂移 | 改 `subplugins/settings/lib/sections.mjs` 的 `SECTION_CATALOG` 某一项 | — | 机检：exit 1，报与 `harness-identity` 的 `SECTION_TARGETS` 不等 |
+| Z-1 | 干净树上跑 | `node tools/check-overlay-layers.mjs` | — | 机检：exit 0；另有 3 条 WARN（30 / 100 / 1 各被两处同占，都是有意的同层） |
+| Z-2 | 调号 | 把 `turn-bookmarks` 的 `.atb_mgr_tip` 改成 2147483001 | — | 机检：exit 1，报值不等于登记值 |
+| Z-3 | 同包同号 | 把 `pinned-sessions` 的 toast 从 102 改成 101 | — | 机检：exit 1，报同包两个选择器同号 |
+| Z-4 | 未登记 | 任一 `client.js` 里新写一条 `z-index: 500` | — | 机检：exit 1，报未登记的 `z-index` |
+| Z-5 | 选择器改名 | 把 `.adg-ps-tip` 改成别的名字 | — | 机检：exit 1，报登记项在源码里找不到 |
+| Z-6 | 局部层挤进带 | 把 `.smgm-head` 的 1 改成 30 | — | 机检：exit 1，报局部层落进了 `decor` 带 |
+| Z-7 | 包目录缺失 | 临时移走一个受检包目录 | — | 机检：exit 2 |
+| V-1 | 干净树上跑 | `node tools/vendored.mjs --check` | — | 机检：exit 0（6 份副本逐字节相同） |
+| V-2 | 改副本不改作者版 | 在 `subplugins/notify/lib/settings-file.mjs` 里改一个字 | — | 机检：exit 1 并报第一处不同的行；`node tools/vendored.mjs --write` 后复绿 |
+| V-3 | 副本缺失 | 删掉一份 `lib/settings-file.mjs` | — | 机检：exit 1，报副本缺失 |
+| V-4 | 未登记副本 | 在 `subplugins/delegate/lib/` 下再放一份 `settings-file.mjs` | — | 机检：exit 1，报未登记的副本 |
 
 ## 迁移矩阵
 
@@ -119,9 +137,9 @@ last_reviewed: 2026-10-05
 | 在 `install.ps1` / `install.sh` 中检索它们引用的仓库内路径，逐个 `Test-Path` | 每条被引用的仓库内路径都存在（当前五项：`preset/preset.yml`、`preset/agent.cordis.yml`、`preset/bundle.package.json`、`skills/`（遍历其下每个 `SKILL.md`）、`subplugins/delegate/`（`adg-delegate` 稳定副本的源））；任一条不存在即为**脱钩** | 人（改脚本后必做） |
 | 把一个包从目标 profile 的 `node_modules` 里挪走，重跑 `install.*` | 脚本必须**只报告、不写** `dsh.profile.bundles`（"写进列表"与"包装上了"必须同时成立）；对 profile 层遗留的旧 `- insert:` 挂载行同样**只报告、不代删**（脚本不猜用户手改过的文件） | 机检 |
 | **dsh 正在运行时**重跑 `install.*`（有变更需要重装依赖时） | `pnpm add link:` 失败（`os error 32` / `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`），脚本**如实报告并继续**；包已在位不算失败。判据：包不在位即被上一条挡住 | 机检 |
-| 两个安装脚本的部署清单与源码一致 | `node tools/check-subplugin-deploy.mjs` | 机检：exit 0。它对每张手写清单断言：清单项在源里存在、源 `package.json` 的 `files` ⊆ 清单、`main`/`exports`/`dsh.bundle.patch`/`dsh.client` 指向的文件 ⊆ 清单、清单里每个 JS 文件的相对 import 闭包 ⊆ 清单；并要求同一模块在 ps / sh 两份脚本里的清单逐项一致、每个带 `package.json` 的 `subplugins/<dir>` 至少被一个 ps 部署块覆盖 |
+| 两份安装脚本只消费部署计划 | `node tools/check-subplugin-deploy.mjs` | 机检：exit 0。三件 —— `deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）；`install.ps1` 与 `install.sh` 都调用 `tools/deploy-plan.mjs`；两份脚本里没有第二份手写清单（`$<键>Files = @(` / `for <键>_rel in` 都算） |
 
-**怎么发现脱钩**：脱钩的表现是"脚本复制成功、但目标侧少了一样东西"，而 `check-preset.mjs` 只看 composition 的文本，**天生看不见脱钩**。脱钩有两种形态，各有自己的机检载体。① **清单漏文件**（脚本没打算拷）——`node tools/check-subplugin-deploy.mjs` 把每张手写清单与源码的 `package.json` 声明、运行期 import 闭包对齐（`check-preset.mjs` 只看 composition 的文本，**天生看不见这一类**）；② **拷了却没到**（清单对、目标侧仍缺）——`install.ps1` 尾部的「稳定副本 ↔ profile 副本」逐文件核对会报出来，并且**直接从稳定副本补齐**（`dsh plugin add` 对 manifest 里已有的依赖是空操作，补不了缺文件）。
+**怎么发现脱钩**：脱钩的表现是"脚本复制成功、但目标侧少了一样东西"，而 `check-preset.mjs` 只看 composition 的文本，**天生看不见脱钩**。脱钩有两种形态，各有自己的机检载体。① **计划漏文件**（`deploy-plan` 算少了）——`node tools/deploy-plan.mjs --verify` 判文件在不在、相对 import 闭包有没有漏、包名是否唯一，`check-subplugin-deploy.mjs` 再判两份脚本确实消费了它（`check-preset.mjs` 只看 composition 的文本，**天生看不见这一类**）；② **拷了却没到**（计划对、目标侧仍缺）——`install.ps1` 尾部的「稳定副本 ↔ profile 副本」逐文件核对会报出来，并且**直接从稳定副本补齐**（`dsh plugin add` 对 manifest 里已有的依赖是空操作，补不了缺文件）。
 
 
 

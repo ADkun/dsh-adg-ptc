@@ -93,6 +93,11 @@ last_reviewed: 2026-10-05
 | `node tools/check-bundle-flavor.mjs` | `<cordis.patch.yml> <味道键>`（全部合法键见 `resolve-flavor.mjs --list`） | `0` 断言成立 / `1` 有 ERROR / `2` 参数、味道键或文件不对 |
 | `node tools/has-bundle.mjs` | `<profilesDir> <profile> [...] [--package=<包名>]`（缺省包名 `billion-context`） | `0` 正常输出 / `2` 缺参数或包名为空；**不因 profile 没挂那个包而失败** |
 | `node tools/resolve-flavor.mjs` | `[--billion-context] [--save-token] [--compaction-weave]`（含义是"这个 profile **装着**该组"，不是 gen 的旗标）；`--list` 枚举全部味道 | `0` 成功 / `2` 不认识的旗标、位置参数，或 `--list` 与别的参数混用 |
+| `node tools/check-subplugin-deploy.mjs` | 无参数（读仓库里的 `install.ps1` / `install.sh`） | `0` 通过 / `1` 有 ERROR / `2` 读不到安装脚本 |
+| `node tools/deploy-plan.mjs` | `--list` / `<包名或源目录>` / `--verify` | `0` 计划完整 / `1` 有 ERROR / `2` 用法错或读不到 `subplugins/` |
+| `node tools/check-section-order.mjs` | 无参数 | `0` 通过 / `1` 有 ERROR / `2` 读不到受检文件 |
+| `node tools/check-overlay-layers.mjs` | 无参数 | `0` 通过（跨包同号给 WARN）/ `1` 有 ERROR / `2` 读不到 `subplugins/` 或受检文件 |
+| `node tools/vendored.mjs` | `--list` / `--check` / `--write` | `0` 通过（`--list` 恒 `0`）/ `1` 有 ERROR / `2` 用法错或读不到作者版 |
 
 `check-preset.mjs` 的 stdout 里两行是生效值摘要：`体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`check-bundle-flavor.mjs` 的 stdout 固定两行：`context-tools[absent|LEAK N]` 与 `compaction-basic[auto=未写|false]`。正常通过时第一行恒是 `context-tools[absent]`；残留旧说明时变成 `context-tools[LEAK N]` 并配一条 ERROR。**它钉的是那一句说明本身**（`**本会话的上下文工具` 是唯一 marker）：那句会点名工具、还会让模型自己照抄进 `tools`，所以整段退场、出现即错。不做逐名扫描是刻意的 —— `fold` / `delay` / `budget` 是通用英文词，扫产物会把注释一起误伤（现成的证据：plain 产物里就有一句 `keys every fold by Session`，那是动词，来自 `preset/agent.cordis.yml` 关于 `tokenMeter` 的英文注释）；"名字有没有被写进源 `allow`"由 `check-preset.mjs` 那一侧拦。
 
@@ -122,21 +127,41 @@ last_reviewed: 2026-10-05
 
 **未观测**：全部味道的产物在真实挂载（重启 dsh + 新会话）里是否各自正确；量法：装一份 → 重启 dsh → 新会话里用一次 `delegate` 派一个子代理（只点名任务能力，上下文工具应当自动补进来），让它报自己的工具目录里看得见该味道该有的名字（`plain` 应看不见 `compress` / `context_compact`，`bili+save-token` 应看得见那 5 个，`bili+save-token+weave` 应看得见全部 9 个）。
 
-## 部署清单一致性（`check-subplugin-deploy.mjs`）
+## 部署计划与部署一致性（`deploy-plan.mjs` + `check-subplugin-deploy.mjs`）
 
-模块的运行期文件在**三处**各写一遍：模块自己的 `package.json` 的 `files`（给打包用）、`install.ps1` 的 `$<key>Files`、`install.sh` 的 `for <key>_rel in …`（给稳定副本用）。三处任一处漏一个被 import 的文件，那个模块装进 profile 后启动即 `ERR_MODULE_NOT_FOUND`，且**不报装配错误、只报插件不激活**（真实故障：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs`）。
+模块的运行期文件此前在**三处**各写一遍：模块自己的 `package.json` 的 `files`、`install.ps1` 的 `$<key>Files`、`install.sh` 的 `for <key>_rel in …`。三处任一处漏一个被 import 的文件，那个模块装进 profile 后启动即 `ERR_MODULE_NOT_FOUND`，且**不报装配错误、只报插件不激活**（真实故障：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs`）。**现在只剩一处**：`deploy-plan.mjs` 从模块自己的声明算出「装它要带哪些文件」，两份安装脚本都只消费它。
 
-这个脚本把三处对齐变成机检，**不手写"模块 → 目录"的映射表**：它从两份安装脚本自身解析 `$<key>Src` ↔ `$<key>Files`、`<key>_src` ↔ `for <key>_rel in` 的配对，所以加模块、改变量名都不需要动它。判据五条（每条一个 ERROR）：
+`deploy-plan.mjs` 的推导是四路并集（全部来自模块自己的声明，不来自任何脚本）：① `package.json` 的 `files`（目录项递归展开，`*` 只支持最后一段）；② 入口声明 `main` / `bin` / `exports` / `dsh.bundle.patch`（`exports` 与 `dsh.client` 可以是字符串、数组或对象，递归取值）；③ 上述文件里的**相对 import** 闭包（`from` / `import()` / 副作用 `import`；裸 import 一律不跟——那些由 dsh 自己的解析拦截层满足，跟进去只会把 `node_modules` 拖进来）；④ `package.json` 自身（稳定副本要能被 `dsh plugin add file:…` 当包解析）加 `dsh.deploy.extra`（刻意不进 npm `files`、但安装时要带走，例如 `notify` 的 `cli.mjs`）。CLI 三个入口：`--list`（每行 `<包名>\t<源目录>\t<文件…>`）、`<包名|源目录>`（一行一个文件）、`--verify`（文件都在、闭包没漏、包名唯一）。
 
-1. 清单项在源目录里真实存在（清单指向不存在的文件）；
-2. 源 `package.json` 的 `files` 每一项都在清单里；
-3. 源 `package.json` 的 `main` / `exports`（全部字符串目标）/ `dsh.bundle.patch` / `dsh.client` 指向的文件都在清单里 —— 这批**不经 import**、靠 manifest 加载（`client.js` 走 `exports`、`cordis.patch.yml` 走 `dsh.bundle.patch`），是第 4 条 import 图的盲区；
-4. 清单里**每个 JS 文件**都当入口，按**相对 import 递归**收集到的每个本地文件都在清单里（相对路径按引用者所在目录解析 —— `lib/user-settings.mjs` 里的 `'./toast.mjs'` 指 `lib/toast.mjs`；`cli.mjs` 这类不在 `index` import 图上的入口也算）；
-5. 同一模块同时出现在两份安装脚本里时，两份清单逐项一致；每个带 `package.json` 的 `subplugins/<dir>` 至少被一个 `install.ps1` 部署块覆盖（新增模块不会静默漏配）。
+`check-subplugin-deploy.mjs` 只判三件（每条一个 ERROR）：
 
-清单有重复项只判 WARN、不判失败。**不负责**：证明两处拷贝动作真的成功（权限、盘满；`install.ps1` 部署后自己会按清单复查稳定副本、并把清单外残留报出来，那是安装脚本的职责，不在本脚本）、证明装进 profile 后运行期效果（那是真实重启验收）。**边界**：只覆盖 ESM 静态 `import` / `from`，`require('./x.cjs')` 与 `fs.readFileSync(new URL(...))` 这类字符串路径加载不在闭包里（当前全仓库 ESM、无此写法，将来引 CJS 要补一条 `require(` 正则）；只比「存在性」不比内容（内容一致性由 `install.ps1` / `install.sh` 的尾部核对兜：缺失、非硬链接、内容不一致的副本都会被重建为硬链接；本检查器只判清单覆盖；内容比对依赖 `Get-FileHash`，该 cmdlet 不可用时降级为只判缺失/非硬链接——正常 Windows 环境在位）。
+1. 计划自身完整（函数入口是 `planAll()` + `verify()`，与 `--verify` 同一套判据）；
+2. `install.ps1` 与 `install.sh` 都调用 `tools/deploy-plan.mjs`；
+3. 两份脚本里**没有第二份手写清单** —— ps1 的 `$<键>Files = @(` 与 sh 的 `for <键>_rel in` 各是一条判据（写成其中任何一种即 ERROR）。
 
-**未观测**：`install.sh` 那半（本机 Windows，PowerShell 那份是实际在跑的那份）；量法：在 Linux/macOS 上跑一次 `install.sh`，看它是否把 `for <key>_rel` 清单里的文件都拷进稳定副本，再比对 `cmp -s` 全等。
+判据的重心是「谁说了算」，不是「清单写全了没」：手写清单这一侧已经不存在了，剩下要判的只有**有没有人把它偷偷写回来**。**不负责**：证明拷贝动作真的成功（权限、盘满；`install.ps1` / `install.sh` 装完自己会按计划复查稳定副本）、证明装进 profile 后运行期效果（那是真实重启验收）。**边界**：推导只跟 ESM 静态 `import` / `from` / `import()`，`require('./x.cjs')` 与 `fs.readFileSync(new URL(...))` 这类字符串路径加载不在闭包里（当前全仓库 ESM、无此写法）；`walk()` 跳过 `node_modules` 与 `test`。
+
+**未观测**：`install.sh` 在 Linux/macOS 上的行为（Windows 上实际在跑的是 `install.ps1`；`install.sh` 只在 git-bash 里端到端跑过）；量法：在 Linux 上跑一次 `install.sh`，看 2b 段拷出的文件是否恰好等于 `node tools/deploy-plan.mjs --list`，4c 段的读回断言三格是否齐。
+
+## 段次序契约（`check-section-order.mjs`）
+
+正文里的「谁插在哪」是**跨包**关系，此前只写在五处注释里：`super-power` 的 `ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101` 把 `skill-inject` 的 `SECTION_ORDER = 100` 夹在中间；`tool-parallel` 的 `order: 810` 落在平台工具段 800 之后；`harness-identity` 的三段 shadow 用平台的 `-1000` / `10000` / `10100`，并在 `settings/lib/sections.mjs` 的 `SECTION_CATALOG` 里镜像了一份。**改号不报错，只会让正文顺序悄悄变掉** —— 顺序错了不产生任何日志。
+
+脚本钉四件事：① 可见区间的号仍等于契约值，且 99 < 100 < 101、两两不重复、非负；② shadow 段号等于契约、落在可见区间之外，并与 settings 的镜像逐项相等；③ `subplugins` 下每处 `.section(` 都在 `WRITERS` 表里登记过（登记数变了也报），扫的时候跳过整行注释与 `ctx.effect` 标签字符串里的 `.section()`；④ `delegate` 的 persona 次序走 `getSectionOrder('DEPLOYMENT_PERSONA_PREFIX')`，不许写成字面数字 —— 写死就等于把平台次序复制一份。
+
+载体是**文本扫描**而不是 import：`tools/` 全树零第三方依赖，而各 `index.mjs` 会 import `@deepseek-ai/*`，那是装进 profile 之后才存在的东西。
+
+## 覆盖层层号契约（`check-overlay-layers.mjs`）
+
+十九个第一方子插件把各自的 `<style>` 注入**同一个** `document`，`z-index` 因此是跨包共用的命名空间。四带（语义定先后，不是区间凑出来的）：`30` 页内装饰（`super-power` 的 ring 30 / band 31 / hint 32，`maximize` 的 `.mz-dock` 30 与之**同占**，同层靠 DOM 顺序分先后）、`100` 浮层（`pinned-sessions` 的 tip 100 / menu 101 / toast 102 / modal 103，`subagent-mgm` 的 `.smgm-menu` 100）、`1199` / `1200` 控件弹层（`effort-scrub` 的 hint / popup）、`2147483000` 置顶（`turn-bookmarks` 的 `.atb_mgr_tip`）。另有一张 `LOCALS` 表登记容器内部的叠放（`-1` / `1` 之类），判据是**不许落进任何一带**。
+
+扫法是状态机只取**字符串字面量内容**（注释里的 `z-index:9` 因此天然跳过），段内再等长涂白 CSS 注释，用 `{ } ;` 三个边界回找选择器。检查项：值等于登记值、落在所属带、带号严格递增、同包不同选择器不许同号、登记项必须在源码里找得到、未登记的 `z-index` 即 ERROR；**跨包同号只给 WARN**（同层靠 DOM 顺序是有意的）。`COMPOSER_SEAT_Z = 9` 是平台 `.composerSeat` 的读数，作为 `decor.min > 9` 的下界。
+
+## vendored 副本（`vendored.mjs`）
+
+有些代码**必须**在多个插件包里各存一份：它们各自独立装进 profile，import 不到别的包。代价是改一处漏一处，而漂移不报错、只表现为两个插件对同一份文件理解不同。现在作者版只有一份（`tools/vendored/settings-file.mjs`：`STORE_NAME`、`settingsFile()`、`readStore(file)`、`validBoolean`、`validText`），`node tools/vendored.mjs --write` 逐字拷到六个消费方的 `lib/settings-file.mjs`；`--check` 逐字节比对并报第一处不同的行。登记表 `VENDORED` 同时定义「副本该叫什么叫在哪」，别处不再手抄路径。
+
+**刻意分叉不进作者版**：消费方自己的业务读取（读哪几个键、缺项回落什么）住各自的 `lib/user-settings.mjs` —— `harness-identity` 的抹词开关「读不出就开」（只认真布尔，`'false'` 字符串算读不出）、`tool-timeout-mgm` 的「trim 后接受」都在那里。分叉写在注释里，别让它变成静默的第三份。
 
 ## 非功能红线
 
@@ -147,7 +172,9 @@ last_reviewed: 2026-10-05
 - 改 tool 行必须同步 `KNOWN_TOOLS`（来源：`restrict()` 实测抛 `names unknown global tool`——漏同步会让合法名字被误报，或让拼错的名字漏报）。
 - **`KNOWN_TOOLS` 里有名字不来自 preset 包本身时，必须同时核实"每个目标 profile 都装了供给它的那个包"。** 现役三个名字：`notify_user` 由本仓库第一方插件包 `adg-notify`（`subplugins/notify/` 模块），`delegate` 与 `ask_user` 由 `adg-delegate`（`subplugins/delegate/` 模块）在**全局层**注册（`delegate` 只有调度者拿得到；`ask_user` 是给子代理的提问通道，owner 是派它的调度者）—— 都是 profile 级 `file:` 安装、顶层 `insert` 行落在全局层，所以 `restrict()` 认它们；`restrict()` 是**挂载期**判据——`allow` 写了名字、profile 却没装那个包，**每一次委派都抛 `names unknown global tool "notify_user"`**。当前前提成立：`install.ps1` / `install.sh` 在**同一次运行**里既部署并安装 `adg-notify` / `adg-delegate`、又生成并链接 preset bundle。**若将来把"装 bundle"与"装插件"拆成可分别跳过的两步，这条义务就变成真实缺陷**——那时要么回滚这些行，要么把插件安装变成硬前置。
 - 禁止在校验过程中写目标文件（来源：评审决定——校验器必须能在只读介质上跑）。
-- 禁止在安装脚本里让"部署清单"与 `package.json` 的 `files` 各自维护而无人对齐（来源：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs` 让 `adg-turn-bookmarks` 启动即 `ERR_MODULE_NOT_FOUND`；载体：`node tools/check-subplugin-deploy.mjs`）。
+- **禁止在任何地方再写一份「拷哪些文件」的清单**：文件集只由 `tools/deploy-plan.mjs` 从模块自己的 `package.json` 与 import 闭包算出，两份安装脚本只消费它（来源：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs` ⇒ `adg-turn-bookmarks` 启动即 `ERR_MODULE_NOT_FOUND`；尾部 `$stableSpecs` 漏 `adg-super-power` ⇒ 那一枚的稳定副本从此没人核，且不报错。载体：`node tools/check-subplugin-deploy.mjs` 的第三判据）。
+- **禁止改段次序号或覆盖层号而不登记**：两套都是跨包契约，改错不报错（来源：这两类数字此前只活在各自的注释里；载体：`check-section-order.mjs` 的 `WRITERS` 表、`check-overlay-layers.mjs` 的 `LAYERS` / `LOCALS` 表）。
+- **禁止直接改 `lib/settings-file.mjs` 副本**：改作者版再 `node tools/vendored.mjs --write`（来源：同一段读法曾在六个包里各一份、已文本分叉；载体：`node tools/vendored.mjs --check`）。
 
 ## For Agents
 

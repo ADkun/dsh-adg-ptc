@@ -12,9 +12,16 @@ Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派�
 # preset 静态自检（零依赖，逐行文本扫描）：exit 0 通过 / 1 有 ERROR / 2 读不到目标文件。
 # 它读的就是仓库里的 preset/agent.cordis.yml —— 那是唯一真相源，没有"已安装的第二份"可以传路径。
 node tools/check-preset.mjs
-# 部署清单一致性（改过任何 install.* 的清单、或给某个模块加删文件之后必跑）：exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本。
-# 清单漏一个被 import 的文件 = 那个子插件装进 profile 后启动即 ERR_MODULE_NOT_FOUND、整条插件不激活（只打一行 warning）。
+# 部署计划（子插件装哪些文件的唯一推导处）：给模块加删文件、改入口或 dsh.deploy.extra 之后跑 --verify。
+node tools/deploy-plan.mjs --verify
+node tools/deploy-plan.mjs --list
+# 部署一致性（改过任何 install.* 或文件集之后必跑）：exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本。
+# 判据三件：计划自身完整、两份脚本都调 deploy-plan.mjs、两份脚本里没有第二份手写清单。
 node tools/check-subplugin-deploy.mjs
+# 两套跨包契约（新增 section 写者 / 新增 z-index 之后必跑）+ vendored 副本的字节门：
+node tools/check-section-order.mjs
+node tools/check-overlay-layers.mjs
+node tools/vendored.mjs --check
 # 生成 preset bundle（产物不入库，落在被 .gitignore 排除的 bundle/adg-<味道>/；install.* 每次按探测结果重跑）
 # 不带旗标 = plain；不传位置参数时才落到缺省目录 bundle/adg-ptc/（install.* 每次都显式传位置参数）
 node tools/gen-preset-bundle.mjs
@@ -42,6 +49,26 @@ node tools/gen-preset-bundle.mjs
 9. **`browser/` 工具链的边界**：禁止引入第三方依赖（`playwright` / `puppeteer` / `ws`）；禁止把 profile 放进会话工作区、或写死任何本机绝对路径；禁止代填账号密码、读取 profile 的 cookie 库、验证码识别与指纹伪装。来源与不变量见 `browser/design.md` 与 `browser/AGENTS.md` 的「红线」一节。载体：`cd browser && node --test test` + 人工 review。
 10. **上下文工具名不进系统提示词、也不进生成物：`delegate` 在派发那一刻把它们自动补进那次委派的工具集合。** 名单唯一源是 `subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS`（billion-context 的 `compress` / `decompress` / `search_context` / `acp_status`（同属该插件的 `acp_cache` 故意不给子代理）、save-token 的 `save_token_expand`、compaction-weave 的 `context_compact` / `history_list` / `history_search` / `history_read`、dsh-adg-compact 的 `fold` / `unfold` / `recall` / `budget` / `delay`），新装相关插件只需加一条。**补什么由"这台机器真注册了什么"决定**（`tools.view(agent).restrictableNames` ＝ 平台 `restrict()` 用的同一张校验表）：没装的静默不出现，绝不把未注册的名字写进 `allow` —— 那会让整次委派抛 `names unknown global tool …`（红线 7 同源）。两头都是缺陷：**不给** —— 子代理收到"去调某个工具"的 nudge 却没有工具可调；**靠系统提示词求模型自己照抄** —— 那段话每轮重发、还赌模型自觉（2026-12-14 随 `adg-context-tools` 插件一起退场，不要加回来）。载体：`cd subplugins/delegate && node --test test` 的 C1–C6 + `tools/check-preset.mjs`（写进委派行的 `allow:` 即 ERROR）+ `tools/check-bundle-flavor.mjs`（生成物残留旧说明即 ERROR）。
 
+11. **段次序与覆盖层层号都是跨包契约。** 提示词里 `super-power` 的 99 / 101 夹着 `skill-inject` 的 100、`tool-parallel` 的 810 落在平台工具段 800 之后；`<style>` 的层号是十九个子插件共用的命名空间（四带 30 / 100 / 1199 / 2147483000）。两者改错都不报错、也没有日志，只有人读提示词或看界面才发现。
+    来源：这两类数字此前只活在各自的注释里、没有主人；载体：[机检] `node tools/check-section-order.mjs` + `node tools/check-overlay-layers.mjs`（新增 section 写者 / 新增 `z-index` 必须先在各自的表里登记）。
+12. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 六个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏 —— 改作者版再 `node tools/vendored.mjs --write`，`--check` 用字节判等。
+    来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在六个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
+
+## 子插件的装法（18 枚两个循环，没有手写清单）
+
+装一枚子插件是两件事，`install.ps1` 与 `install.sh` 各有一段、逻辑相同：
+
+- **2b 段 —— 拷稳定副本**：拷到 `$DSH_HOME/plugins/<包名>/`（目录名 = 包名）。拷哪些文件由 `node tools/deploy-plan.mjs` 现算（四路并集：`package.json` 的 `files`、入口声明 `main` / `bin` / `exports` / `dsh.*`、这些 js 的相对 import 闭包、`package.json` 自身 + `dsh.deploy.extra`），两份脚本只消费这张表。按 SHA256 比对，内容没变就不碰。
+- **4c 段 —— 逐 profile 装**：`dsh plugin --profile <p> add "file:<稳定副本>"`，然后读回来断言三格（`node_modules/<包名>` 是真目录 + `package.json` 的 `dependencies` 有它 + `dsh.profile.bundles` 有它）。**包装上了不等于被选中**：只写列表不装包会让那个 profile 启动报错。这一段还留两个迁移格，把已退场的 `adg-context-tools` / `adg-health` 从 `dsh.profile.bundles` 里摘掉。
+
+三件必须记住的：
+
+1. **特例只有两处**：`super-power` 的首装种子 `$DSH_HOME/adg-super-power.md` 只种一次（排在拷贝循环**之后**，所以第二遍复核拷的就是拷完的副本）；`notify` 的 `cli.mjs` 不在 `files` 里（只被 `scripts.toast` 调），写在 `subplugins/notify/package.json` 的 `dsh.deploy.extra`。
+2. **加文件不改脚本**：给任何模块加文件，让它进 `package.json` 的 `files`（或让它被 import）即可；脚本里禁止再出现第二份清单 —— `node tools/check-subplugin-deploy.mjs` 两个方向都拦。
+3. **装完重启 + 新会话验收**：`dsh plugin add` 只在下次启动时被 bundle 装载遍历到，运行中的 agent 不会补挂 section、也不会补挂 `tools/execute` 监听。例外两处：`effort-scrub` 的界面半边改完即生效（不用重启、不用刷新），`super-power` 只改开关或正文也不用重启（两个 section 的 text 每次组装现求值）。
+
+`install.sh` 覆盖同一批 18 枚；Windows 上仍以 `install.ps1` 为准 —— git-bash 下 `pnpm add link:` 会把 `/d/…` 当相对路径、生成坏链接（既有毛病，与本次无关）。
+
 ## 生效方式（口径不同，别承诺错）
 
 | 改了什么 | 生效口径 | 复核指针 |
@@ -49,18 +76,18 @@ node tools/gen-preset-bundle.mjs
 | `preset/` 任何文件（含改委派能力 / 工具面映射） | 重新生成 + 重装 bundle + **重启 dsh** + 在**新对话**里选「Adg PTC 模式」（前三步 `install.*` 会自动做） | `README.md` 的「真实挂载验证」一节做一次**真实挂载** —— 静态自检证明不了挂载 |
 | 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + **重启 dsh** + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言） |
 | `subplugins/notify/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（稳定副本 + `dsh plugin --profile <p> add` 的步骤号见 `subplugins/notify/AGENTS.md` 的「生效方式」） | `cd subplugins/notify && node --test test`；再在新会话里把 `notify_user` 写进那次委派的 `tools`、让它真调一次 |
-| `subplugins/skill-inject/` 任何文件 | 重装子插件 + **重启 dsh** + **新 Adg 会话**（步骤号见 `install.ps1` / `install.sh` 的 2b-4 / 4c-8 / 4c-9；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册） | `cd subplugins/skill-inject && node --test test`；再在新 Adg 会话里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M13 核：出厂统一组为空；调度者默认只收仅调度者组的 `agsi-elegance`、`agent-sediment` 两份正文（依次），子代理默认没有技能；仅调度者组的技能永不出现在任何子代理结果中（写入统一组的才共享），自定义正文仅开 `skillInjectTextSubagent` 才收；两组顺序、跨组统一优先去重、总开关与旧设置硬切均按该表。内容设置保存后下一次组装生效，改预设白名单只影响新会话 |
-| `subplugins/tool-parallel/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-6 / 4c-12 / 4c-13；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；**每个** agent 都挂，呈现模式只决定正文变体） | `cd subplugins/tool-parallel && node --test test`；再在**新会话**里核对系统提示词出现「## 并行执行（一次输出里多做）」段 —— **标准模式（native）与 Adg 模式都应有**；PTC 会话里另多一句 `run_code` 特例（标准模式**不应**出现 `run_code`）；派出的子代理系统提示词里**也有**这一段（判据见 `subplugins/tool-parallel/testing-guide.md` 的 M 系列） |
-| `subplugins/turn-bookmarks/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-7 / 4c-14 / 4c-15；`install.sh` 不管本模块） | `cd subplugins/turn-bookmarks && node --test test`；再在重启后的新会话里聊过 3 轮、收藏一轮，核对右侧轨道条变粉、左键点它跳到该轮、右键点它切换收藏、正文提问行左侧出现粉线（判据见 `subplugins/turn-bookmarks/testing-guide.md` 的「未观测项」） |
-| `subplugins/harness-identity/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-8 / 4c-16 / 4c-17；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；`install.sh` 不管本模块） | `cd subplugins/harness-identity && node --test test`；再在新 Adg 会话里读系统提示词，确认那三段（开头 `You are an AI agent…` 一行、checkout 段、Web GUI 段）都不再出现（子代理也无，判据见 `subplugins/harness-identity/testing-guide.md` 的 M1 / M2）；抹词默认开时另确认保留文本里的品牌词已中性化、两条值行消失（判据 M4） |
-| `subplugins/sandbox-notice/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-9 / 4c-18 / 4c-19；运行中的旧会话不补挂 —— `tools/post-execute` 监听在插件加载时挂上；`install.sh` 不管本模块） | `cd subplugins/sandbox-notice && node --test test`；再在重启后的新 Adg 会话里跑一次 `run_code`，确认结果末尾不再有 `File sandbox enforcement is partial on this host.` 一行（判据见 `subplugins/sandbox-notice/testing-guide.md` 的 M1 / M2） |
-| `subplugins/tool-timeout-mgm/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-10 / 4c-20 / 4c-21；运行中的旧会话不补挂 —— `tools/execute` 监听在插件加载时挂上；`install.sh` 不管本模块） | `cd subplugins/tool-timeout-mgm && node --test test`；再在重启后的新 Adg 会话里把设置页的「run_code 超时」改成某秒数、跑一次不写 `timeoutMs` 的 `run_code` 观察其执行预算（判据见 `subplugins/tool-timeout-mgm/testing-guide.md` 的「未观测」） |
-| `subplugins/pinned-sessions/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-11 / 4c-22 / 4c-23；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 不管本模块） | `cd subplugins/pinned-sessions && node --test test`；再在重启后的新会话里看侧边栏会话树最上方是否出现「关注」目录（置顶集合 ∪ 此刻有状态的会话）、行点一下是否打开会话且打开后仍暂留到切走别的会话才离场、行首是否按状态显示转环 / 黄点 / 绿点 / 留空、悬停行右侧是否露出图钉且点它能置顶 / 取消置顶（判据见 `subplugins/pinned-sessions/testing-guide.md` 的「未观测项」） |
-| `subplugins/scroll-memory/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-12 / 4c-24 / 4c-25；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 不管本模块） | `cd subplugins/scroll-memory && node --test test`；再在重启后的新会话里读一段长会话往中间滚、切走再回来（或重启后重开该会话），看视图是否回到上次阅读位置而不是落到底部，且用户一动就立即接管（判据见 `subplugins/scroll-memory/testing-guide.md` 的「未观测项」） |
-| `subplugins/super-power/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（步骤号见 `install.ps1` 的 2b-13 / 4c-26 / 4c-27；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 不管本模块）。**只改开关或 `$DSH_HOME/adg-super-power.md` 的正文不用重启** —— 两个 section 的 text 都是每次组装现求值 | `cd subplugins/super-power && node --test test`；再在重启后的新会话里看输入框四周那圈绿光晕、点它变成同形的灰色光晕、再点回来，重启后仍是关的，开/关各派一个子代理核对提示词（判据见 `subplugins/super-power/testing-guide.md` 的「真机闭环」） |
-| `subplugins/effort-scrub/` 任何文件 | 重装子插件即生效（步骤号见 `install.ps1` 的 2b-14 / 4c-28 / 4c-29；`install.sh` 不管本模块）—— **界面半边不需要重启 dsh、也不需要刷新页面**（2026-12-14 用户验收确认）；宿主半边是空壳，故整个插件改完即生效 | `cd subplugins/effort-scrub && node --test test`；再在真实会话里按住模型位左右拖一次（档位变、松手才生效、不拖就开菜单；改界面后不用重启不用刷新，改完直接拖即可；判据见 `subplugins/effort-scrub/testing-guide.md` 的「真机闭环」M1–M6） |
-| `subplugins/windows-notifier/`、`subplugins/subagent-mgm/`、`subplugins/bigger-choice/`、`subplugins/git-bash/`、`subplugins/maximize/` 任何文件（并入本仓库维护的上游插件） | 重装子插件 + **重启 dsh** + 新会话（步骤号见 `install.ps1` 的 2b-15..19 / 4c-31；`install.sh` 不管本批） | 有测试的各自跑：`cd subplugins/windows-notifier && node --test test`（上游既有 1 例失败，见 Quality Gates）、`node subplugins/subagent-mgm/verify.mjs`（378 checks）、`cd subplugins/maximize && node --test test`（词条随作用域清理）；再在重启后的会话里核对应界面 / 工具（`bash` 工具、模型选择框、右侧栏子智能体面板、全屏按钮、桌面通知） |
-| `subplugins/delegate/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（装进 profile 的步骤号见 `install.ps1` / `install.sh` 的 2b-2 / 4c-4 / 4c-5 步） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给 `description` / `prompt` 与要拿的工具名），核对返回的 `tools` / `tools_note` 与子代理实际拿到的工具面（给了 `tools` 时它会自动补入本机注册过的上下文工具，`tools_note` 里那句「另自动补入上下文工具 N 个」要与子代理自报的工具面对得上） |
+| `subplugins/skill-inject/` 任何文件 | 重装子插件 + **重启 dsh** + **新 Adg 会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册） | `cd subplugins/skill-inject && node --test test`；再在新 Adg 会话里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M13 核：出厂统一组为空；调度者默认只收仅调度者组的 `agsi-elegance`、`agent-sediment` 两份正文（依次），子代理默认没有技能；仅调度者组的技能永不出现在任何子代理结果中（写入统一组的才共享），自定义正文仅开 `skillInjectTextSubagent` 才收；两组顺序、跨组统一优先去重、总开关与旧设置硬切均按该表。内容设置保存后下一次组装生效，改预设白名单只影响新会话 |
+| `subplugins/tool-parallel/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；**每个** agent 都挂，呈现模式只决定正文变体） | `cd subplugins/tool-parallel && node --test test`；再在**新会话**里核对系统提示词出现「## 并行执行（一次输出里多做）」段 —— **标准模式（native）与 Adg 模式都应有**；PTC 会话里另多一句 `run_code` 特例（标准模式**不应**出现 `run_code`）；派出的子代理系统提示词里**也有**这一段（判据见 `subplugins/tool-parallel/testing-guide.md` 的 M 系列） |
+| `subplugins/turn-bookmarks/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包） | `cd subplugins/turn-bookmarks && node --test test`；再在重启后的新会话里聊过 3 轮、收藏一轮，核对右侧轨道条变粉、左键点它跳到该轮、右键点它切换收藏、正文提问行左侧出现粉线（判据见 `subplugins/turn-bookmarks/testing-guide.md` 的「未观测项」） |
+| `subplugins/harness-identity/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；`install.sh` 覆盖同一批包） | `cd subplugins/harness-identity && node --test test`；再在新 Adg 会话里读系统提示词，确认那三段（开头 `You are an AI agent…` 一行、checkout 段、Web GUI 段）都不再出现（子代理也无，判据见 `subplugins/harness-identity/testing-guide.md` 的 M1 / M2）；抹词默认开时另确认保留文本里的品牌词已中性化、两条值行消失（判据 M4） |
+| `subplugins/sandbox-notice/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧会话不补挂 —— `tools/post-execute` 监听在插件加载时挂上；`install.sh` 覆盖同一批包） | `cd subplugins/sandbox-notice && node --test test`；再在重启后的新 Adg 会话里跑一次 `run_code`，确认结果末尾不再有 `File sandbox enforcement is partial on this host.` 一行（判据见 `subplugins/sandbox-notice/testing-guide.md` 的 M1 / M2） |
+| `subplugins/tool-timeout-mgm/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧会话不补挂 —— `tools/execute` 监听在插件加载时挂上；`install.sh` 覆盖同一批包） | `cd subplugins/tool-timeout-mgm && node --test test`；再在重启后的新 Adg 会话里把设置页的「run_code 超时」改成某秒数、跑一次不写 `timeoutMs` 的 `run_code` 观察其执行预算（判据见 `subplugins/tool-timeout-mgm/testing-guide.md` 的「未观测」） |
+| `subplugins/pinned-sessions/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 覆盖同一批包） | `cd subplugins/pinned-sessions && node --test test`；再在重启后的新会话里看侧边栏会话树最上方是否出现「关注」目录（置顶集合 ∪ 此刻有状态的会话）、行点一下是否打开会话且打开后仍暂留到切走别的会话才离场、行首是否按状态显示转环 / 黄点 / 绿点 / 留空、悬停行右侧是否露出图钉且点它能置顶 / 取消置顶（判据见 `subplugins/pinned-sessions/testing-guide.md` 的「未观测项」） |
+| `subplugins/scroll-memory/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 覆盖同一批包） | `cd subplugins/scroll-memory && node --test test`；再在重启后的新会话里读一段长会话往中间滚、切走再回来（或重启后重开该会话），看视图是否回到上次阅读位置而不是落到底部，且用户一动就立即接管（判据见 `subplugins/scroll-memory/testing-guide.md` 的「未观测项」） |
+| `subplugins/super-power/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；`client.js` 那半随 web 客户端加载，同样要重启；`install.sh` 覆盖同一批包）。**只改开关或 `$DSH_HOME/adg-super-power.md` 的正文不用重启** —— 两个 section 的 text 都是每次组装现求值 | `cd subplugins/super-power && node --test test`；再在重启后的新会话里看输入框四周那圈绿光晕、点它变成同形的灰色光晕、再点回来，重启后仍是关的，开/关各派一个子代理核对提示词（判据见 `subplugins/super-power/testing-guide.md` 的「真机闭环」） |
+| `subplugins/effort-scrub/` 任何文件 | 重装子插件即生效（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包）—— **界面半边不需要重启 dsh、也不需要刷新页面**（2026-12-14 用户验收确认）；宿主半边是空壳，故整个插件改完即生效 | `cd subplugins/effort-scrub && node --test test`；再在真实会话里按住模型位左右拖一次（档位变、松手才生效、不拖就开菜单；改界面后不用重启不用刷新，改完直接拖即可；判据见 `subplugins/effort-scrub/testing-guide.md` 的「真机闭环」M1–M6） |
+| `subplugins/windows-notifier/`、`subplugins/subagent-mgm/`、`subplugins/bigger-choice/`、`subplugins/git-bash/`、`subplugins/maximize/` 任何文件（并入本仓库维护的上游插件） | 重装子插件 + **重启 dsh** + 新会话（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包） | 有测试的各自跑：`cd subplugins/windows-notifier && node --test test`（上游既有 1 例失败，见 Quality Gates）、`node subplugins/subagent-mgm/verify.mjs`（378 checks）、`cd subplugins/maximize && node --test test`（词条随作用域清理）；再在重启后的会话里核对应界面 / 工具（`bash` 工具、模型选择框、右侧栏子智能体面板、全屏按钮、桌面通知） |
+| `subplugins/delegate/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（装法见「子插件的装法」一节） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给 `description` / `prompt` 与要拿的工具名），核对返回的 `tools` / `tools_note` 与子代理实际拿到的工具面（给了 `tools` 时它会自动补入本机注册过的上下文工具，`tools_note` 里那句「另自动补入上下文工具 N 个」要与子代理自报的工具面对得上） |
 | composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级**改名**，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 | `browser/` 任何文件 | **重新跑一次 `install.*` 即生效，不用重启** —— 它是用户根下的普通文件，不是 preset 也不是插件 | `node "${DSH_HOME:-~/.dsh}/browser/cli.mjs" profile` |
 | `desktop/` 任何文件 | 同 `browser/` 口径：**重跑一次 `install.*` 即生效，不用重启**（用户根下的普通文件）；但真正驱动普通用户窗口的那一次会话必须跑在完全权限（`danger-full-access`）下 —— 受限会话的 Low 完整性级别会被 UIPI 拦下且**静默丢事件**（细节见 `desktop/AGENTS.md` 的「生效方式」节） | `node "${DSH_HOME:-~/.dsh}/desktop/cli.mjs" profile`；注入类命令只认 `CHANGED=true` 与 `CURSOR_LANDED=true` |
@@ -85,7 +112,11 @@ node tools/gen-preset-bundle.mjs
 | 检查项 | 载体 | 期望结果 |
 |---|---|---|
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
-| 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。它把 `install.ps1` / `install.sh` 的每张手写清单与该模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 指向的文件、以及运行期真实 import 闭包对齐，并核两份脚本清单逐项一致、每个 `subplugins/<dir>` 都被部署块覆盖；ERROR = 那个模块装进 profile 必然少文件（启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何清单、或给模块加删文件之后必跑** |
+| 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。三件：`deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）、`install.ps1` 与 `install.sh` 都调用它、两份脚本里没有第二份手写清单。ERROR = 那份计划或脚本漏了文件（装进 profile 必然启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何 install.* 或给模块加删文件之后必跑** |
+| 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
+| 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。99 < 100 < 101 夹心在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字 |
+| 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |
+| vendored 副本没漂移 | 机检：`node tools/vendored.mjs --check` | exit 0。六份 `lib/settings-file.mjs` 与 `tools/vendored/settings-file.mjs` 逐字节相同 |
 | 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |
@@ -104,7 +135,7 @@ node tools/gen-preset-bundle.mjs
 | 并入的上游子插件（windows-notifier / subagent-mgm / bigger-choice / git-bash / maximize） | 机检：`node tools/check-subplugin-deploy.mjs`（部署清单一致）；`node subplugins/subagent-mgm/verify.mjs`（378/378 通过）；`cd subplugins/windows-notifier && node --test test`（81 通过 / 1 失败 —— 该 1 例为上游既有、原仓库同跑同样失败，与本仓库无关）；`cd subplugins/maximize && node --test test` | 部署清单一致；subagent-mgm 全绿；windows-notifier 除上游既有 1 例外全绿；maximize 全绿 |
 | 设置页框架 | 机检：`cd subplugins/settings && node --test test`（沙箱里加 `--test-isolation=none`）与 `cd subplugins/notify && node --test test`（消费方契约在两边各钉一份，改任一侧都要两边都绿）；再在**重启后的 dsh** 里分别点左侧边栏「扩展」区与「更多 → 设置」的「Adg 设置」入口看同一页 | 两边单元测试全绿；页面能读当前生效值（含来源）/ 改一项保存 / 恢复默认，刷新后仍然生效 |
 | 桌面工具链 | 机检：`cd desktop && node --test test`（沙箱里加 `--test-isolation=none`）；改了注入路径再按 `desktop/testing-guide.md` 的「交付前的最小闭环」在**完全权限**会话里跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `CHANGED=` / `CURSOR_LANDED=` 与期望一致（只用 `--dry-run` 证明不了注入） |
-| 文档合规 | 机检/评：`node skills/adg-doc-criterion/scripts/check-docs.mjs .`；索引新鲜度用 `dk_check`；再按 `adg-doc-criterion` 技能的质量红线清单逐条自检 | `check-docs.mjs` exit 0，且 `dk_check` 报「一致」；行数在技能给的预算内；判据与 why 齐全，不与 `.dk/map.txt` 的卡片重复 |
+| 文档合规 | 机检/评：`node skills/adg-doc-criterion/scripts/check-docs.mjs .`；索引新鲜度用 `dk_check`；再按 `adg-doc-criterion` 技能的质量红线清单逐条自检 | `dk_check` 报「一致」；`check-docs.mjs` 的判据是**不新增 ERROR**（存量 35 条 LAYOUT 是「版本区文档放模块根」与技能 LAYOUT 规则的历史偏差，别当成自己弄坏的）；行数在技能给的预算内；判据与 why 齐全，不与 `.dk/map.txt` 的卡片重复 |
 | 文档里的引用真实存在 | 机检：先取出文档里全部反引号路径引用与链接目标，再逐条判存在（不要抽查几条） | 全存在。命令逐条敲一遍；被 `.gitignore` 排除的临时工作目录只许以反引号路径提及，不许做链接（落点与口径见 `adg-doc-criterion` 技能的「过程与状态文件」一节：`docs-work/`） |
 
 **能力的边界（不许越界宣称）**：`tools/check-preset.mjs` 是**逐行文本扫描器，不是 YAML 解析器** —— 它证明不了文件能被 YAML 解析，也证明不了 preset 真的挂载。**未观测的结论不许写成实测，也不许写成"不可观测"**：每条未观测项必须就地写成一行 `**未观测**：<问题>；量法：<怎么测>`（不设集中台账，要判"量过没有"就搜 `**未观测**：`），引用别人记载的实测必须写明来源、不得写成自己验证过 —— 不然下一个读者会把没量过的东西当前提用。

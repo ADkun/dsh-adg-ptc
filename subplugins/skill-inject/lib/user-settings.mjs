@@ -6,14 +6,14 @@
 // 重读一次文件，注册层每个 agent 创建时重读一次白名单；都不是热重载、也都不需要重启 dsh
 // （但白名单只影响之后新建的会话，见 AGENTS.md 的「生效方式」）。
 //
+// 文件名 / 落点 / 宽容信封 / 两个 coercer 在 `lib/settings-file.mjs`（vendored 副本，作者版
+// `tools/vendored/settings-file.mjs`；`node tools/vendored.mjs --check` 钉住六份逐字相同）。
+// 本文件只写**本模块特有**的那部分：读哪几个键、缺项回落什么。
+//
 // 键名与界的真相在 subplugins/settings/lib/schema.mjs（本文件只**读**、不定义）。
 // subplugins/settings/test/settings.test.mjs 里有跨模块的漂移检查：核对本文件读的五个内容键 +
 // 白名单键 skillInjectPresets 都还在登记表里、默认值与界的上限也一致。退役的
 // skillInjectSkills / skillInjectSkillsSubagent 不读、不迁移；缺新键就回落到新出厂默认。
-
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
 import {
   DEFAULT_MAIN_ONLY_SKILLS,
@@ -26,11 +26,9 @@ import {
   sanitizePresets,
   sanitizeSkills,
 } from './section.mjs';
+import { STORE_NAME, readStore, settingsFile, validBoolean, validText } from './settings-file.mjs';
 
-export { MAX_SKILL_LENGTH, MAX_SKILLS };
-
-/** 与 adg-settings 的 STORE_NAME 同名（文件契约，两个模块各核一次）。 */
-export const STORE_NAME = 'adg-settings.json';
+export { MAX_SKILL_LENGTH, MAX_SKILLS, STORE_NAME, settingsFile };
 
 /**
  * 注入目标白名单的键名（与登记表上那条 presetList 的 key 一致）。
@@ -56,23 +54,6 @@ export const USER_DEFAULTS = Object.freeze({
   skillInjectText: '',
   skillInjectTextSubagent: false,
 });
-
-/** 设置文件的落点（与 `subplugins/settings/index.js` 的 `settingsFile()` 同一口径）。 */
-export function settingsFile() {
-  const base =
-    process.env.DSH_PROFILE_DIR ||
-    process.env.DSH_HOME ||
-    path.join(os.homedir(), '.dsh');
-  return path.join(base, STORE_NAME);
-}
-
-/** `true` / `false` 与它们的字符串写法都算；别的都算「没写这一项」。 */
-function validBoolean(value) {
-  if (value === true || value === false) return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return undefined;
-}
 
 /** 读侧技能清单：非数组 → undefined（调用方回落新出厂默认）；数组按组内规则卫生化并返回全新数组。 */
 function validSkillList(value) {
@@ -102,22 +83,13 @@ export function factoryDefaults() {
  */
 export function readUserDefaults(file = settingsFile()) {
   const defaults = factoryDefaults();
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return defaults;
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
-  const text =
-    typeof raw.skillInjectText === 'string' && raw.skillInjectText.length <= MAX_TEXT_LENGTH
-      ? raw.skillInjectText
-      : defaults.skillInjectText;
+  const raw = readStore(file);
+  if (raw === null) return defaults;
   return {
     skillInjectEnabled: validBoolean(raw.skillInjectEnabled) ?? defaults.skillInjectEnabled,
     skillInjectSkillsShared: validSkillList(raw.skillInjectSkillsShared) ?? defaults.skillInjectSkillsShared,
     skillInjectSkillsMainOnly: validSkillList(raw.skillInjectSkillsMainOnly) ?? defaults.skillInjectSkillsMainOnly,
-    skillInjectText: text,
+    skillInjectText: validText(raw.skillInjectText, MAX_TEXT_LENGTH) ?? defaults.skillInjectText,
     skillInjectTextSubagent: validBoolean(raw.skillInjectTextSubagent) ?? defaults.skillInjectTextSubagent,
   };
 }
@@ -136,13 +108,8 @@ export function readUserDefaults(file = settingsFile()) {
  * @returns {string[]} 全新数组
  */
 export function readPresetWhitelist(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return [...DEFAULT_PRESETS];
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return [...DEFAULT_PRESETS];
+  const raw = readStore(file);
+  if (raw === null) return [...DEFAULT_PRESETS];
   return sanitizePresets(raw[PRESETS_KEY]) ?? [...DEFAULT_PRESETS];
 }
 

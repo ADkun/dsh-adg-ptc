@@ -8,6 +8,9 @@ bundle/**
 # 过程件临时目录（建卡中间产物），不进索引。
 _tmp/**
 
+# 架构勘察的工作记录（认知 / 发现），不是仓库源码，不进索引。
+.agents/**
+
 # dk:proposed
 subplugins/skill-inject/client.js
 skills/execution-framework/SKILL.md

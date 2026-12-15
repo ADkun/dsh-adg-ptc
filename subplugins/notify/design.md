@@ -24,9 +24,9 @@ last_reviewed: 2026-10-08
 - 依赖：Node 内建的 `node:child_process` / `node:fs` / `node:path` / `node:url`，以及系统上的 **Windows PowerShell 5.1**（`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`）。零第三方包。
 - 依赖（可选 peer）：`@deepseek-ai/dsh-tools`（`peerDependenciesMeta.optional`），只用来取 `defineTool`。运行期它由 dsh 自己的解析拦截层供给：profile 的 `node_modules` 里**没有**这个目录，本机原生解析（`createRequire(...).resolve.paths`）从 profile 的插件目录出发也找不到它，而同类插件（真目录、无自己的 `node_modules`、却 import 了 profile 里不存在的 `@deepseek-ai/*` 包）在生产里正常工作 ⇒ **这不是漏配依赖**（I12）。仓库根的 `node_modules/@deepseek-ai` Junction 只为让 `subplugins/notify/test` 能在开发机上跑起来（见 [testing-guide.md](testing-guide.md) 的自测前提）。
 - 被依赖：
-  - `install.ps1` / `install.sh` 的第 2b 步（把 `subplugins/notify/` 拷到 `${DSH_HOME:-~/.dsh}/plugins/adg-notify/` 稳定副本）与第 4c / 4c-1 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回来断言三格）。
+  - `install.*` 的 2b 段（把 `subplugins/notify/` 拷到 `${DSH_HOME:-~/.dsh}/plugins/adg-notify/` 稳定副本）与 4c 段（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回来断言三格）。
   - 调度 persona 与每次委派的 `tools`（`notify_user` 由调度者按需给）与 `tools/check-preset.mjs` 的 `KNOWN_TOOLS`（已收这个名字）。
-- 跨模块改动路由：改工具名 / 参数 / 描述 → 先读 `tools/check-preset.mjs` 的 `KNOWN_TOOLS` 与 `delegate` 侧的名字口径；改部署形状（落点、装法、写进哪个列表）→ 先读 `install.ps1` / `install.sh` 的第 2b / 4c 步与 I8 / I9；改 toast 行为 → 先读 I4 / I5。
+- 跨模块改动路由：改工具名 / 参数 / 描述 → 先读 `tools/check-preset.mjs` 的 `KNOWN_TOOLS` 与 `delegate` 侧的名字口径；改部署形状（落点、装法、写进哪个列表）→ 先读 `install.*` 的 2b / 4c 段与 I8 / I9；改 toast 行为 → 先读 I4 / I5。
 
 ## 核心数据模型
 
@@ -62,10 +62,10 @@ last_reviewed: 2026-10-08
 ### 装载与可见性（本模块 ↔ profile / preset）
 
 - **I7** 本插件的 patch 行落在**全局层**（profile 级 bundle 的 `insert` 没有 scope），而 `dsh-tools` 的可见性判据是"global 层 + 链上祖先层" ⇒ **`notify_user` 这个全局名字对 Adg 的所有 agent 可见**，调度者在 `delegate` 的 `tools` 里写它就能用（它不在 `BUILTIN_DENY` 里）；反过来，**同一层重名注册会直接失败**（那会拖垮整个 profile 的插件加载），所以 preset 里禁止再注册一个 `notify_user`。载体：D1 用例；在仓库根跑 `node tools/check-preset.mjs`。
-- **I8** **"装了包"与"被选中"是两件事，必须同时成立**：bundle 装载只遍历该 profile 的 `dsh.profile.bundles`，而只写列表、包装不上会让这个 profile 启动报错。所以 `install.*` 第 4c 步做安装、第 4c-1 步**读回来断言三格**（`node_modules` 里是真目录 + `dependencies` 有它 + `dsh.profile.bundles` 有它）。载体：`install.*` 第 4c-1 步的输出。
-- **I9** **"每个 profile 都装了 adg-notify"是那些点它的 `tools` 成立的前提，而它由"同一次安装"兜住。** `restrict()` 是挂载期判据 —— 一个 profile 只要挂了 Adg bundle 而没装本插件，**每一次委派**都会抛 `names unknown global tool notify_user`，整个 preset 变成不可用。当前为何安全：`install.ps1` / `install.sh` 在**同一次运行**里先做第 2b 步、再逐 profile 做第 4c 步，同一个脚本也负责生成并链接 preset bundle，**没有"只装 bundle 不装插件"的开关**。**这条前提是脆的**：第 4c 步失败只如实报告、不中断（宿主在跑时 pnpm 可能删不掉目录），所以"bundle 装上了、插件没装上"是**可能出现的中间态** —— 此时脚本会打印 `adg-notify 没装进 …` 与手工命令，用户必须看到它。将来若把两步拆成可分别跳过的开关，要么从委派的 `tools` 里撤掉这个名字，要么把插件安装改成硬前置。
-- **I10** 稳定副本按**内容**（SHA256）比对后再拷；内容没变就不碰它。理由：免得 pnpm 在下次 `dsh plugin add` 时又要重装一遍（宿主在跑时那一步会 `os error 32`）。载体：`install.*` 第 2b 步；判据＝源码没变时它不重拷（输出里说明已是最新）。
-- **I11** **稳定副本与各 profile 的副本是硬链接（同一个文件），"刷新稳定副本"就等于"刷新所有 profile 副本"。** profile 的 `node_modules/adg-notify/` 不是拷贝，而是 pnpm 对 `file:` 依赖做的**硬链接目录**；第 2b 步用 `Copy-Item` 就地覆盖（文件 ID 前后不变，是就地重写而不是替换文件）⇒ 链接存活、profile 副本当场就是新内容，**不必 `dsh plugin remove` + `add`**。反过来：仓库源与稳定副本在**不同盘**，不可能硬链接 ⇒ 改了仓库里 `subplugins/notify/` 的源码**不会**自动同步到稳定副本，必须重跑一次 `install.*`。量法：`fsutil hardlink list <稳定副本>\package.json` 与对 profile 副本的同一条命令应返回同一组路径，`fsutil file queryFileID` 两处应返回同一个 ID（读数是当场读数、不作锚）。载体：[评] 这两条命令。
+- **I8** **"装了包"与"被选中"是两件事，必须同时成立**：bundle 装载只遍历该 profile 的 `dsh.profile.bundles`，而只写列表、包装不上会让这个 profile 启动报错。所以 `install.*` 的 4c 段做安装并**读回来断言三格**（`node_modules` 里是真目录 + `dependencies` 有它 + `dsh.profile.bundles` 有它）。载体：`install.*` 的 2b / 4c 段的输出。
+- **I9** **"每个 profile 都装了 adg-notify"是那些点它的 `tools` 成立的前提，而它由"同一次安装"兜住。** `restrict()` 是挂载期判据 —— 一个 profile 只要挂了 Adg bundle 而没装本插件，**每一次委派**都会抛 `names unknown global tool notify_user`，整个 preset 变成不可用。当前为何安全：`install.ps1` / `install.sh` 在**同一次运行**里先做 2b 段、再逐 profile 做 4c 段，同一个脚本也负责生成并链接 preset bundle，**没有"只装 bundle 不装插件"的开关**。**这条前提是脆的**：4c 段失败只如实报告、不中断（宿主在跑时 pnpm 可能删不掉目录），所以"bundle 装上了、插件没装上"是**可能出现的中间态** —— 此时脚本会打印 `adg-notify 没装进 …` 与手工命令，用户必须看到它。将来若把两步拆成可分别跳过的开关，要么从委派的 `tools` 里撤掉这个名字，要么把插件安装改成硬前置。
+- **I10** 稳定副本按**内容**（SHA256）比对后再拷；内容没变就不碰它。理由：免得 pnpm 在下次 `dsh plugin add` 时又要重装一遍（宿主在跑时那一步会 `os error 32`）。载体：`install.*` 的 2b 段；判据＝源码没变时它不重拷（输出里说明已是最新）。
+- **I11** **稳定副本与各 profile 的副本是硬链接（同一个文件），"刷新稳定副本"就等于"刷新所有 profile 副本"。** profile 的 `node_modules/adg-notify/` 不是拷贝，而是 pnpm 对 `file:` 依赖做的**硬链接目录**；2b 段用 `Copy-Item` 就地覆盖（文件 ID 前后不变，是就地重写而不是替换文件）⇒ 链接存活、profile 副本当场就是新内容，**不必 `dsh plugin remove` + `add`**。反过来：仓库源与稳定副本在**不同盘**，不可能硬链接 ⇒ 改了仓库里 `subplugins/notify/` 的源码**不会**自动同步到稳定副本，必须重跑一次 `install.*`。量法：`fsutil hardlink list <稳定副本>\package.json` 与对 profile 副本的同一条命令应返回同一组路径，`fsutil file queryFileID` 两处应返回同一个 ID（读数是当场读数、不作锚）。载体：[评] 这两条命令。
 - **I12** 运行期不依赖 profile 的 `node_modules` 里有 `@deepseek-ai/dsh-tools`：本机原生解析从 profile 的插件目录出发找不到它，而同类插件在生产里正常工作 ⇒ 这个裸 import 由 **dsh 自己的解析拦截层**供给（见「依赖关系」）。载体：[评] 读 `subplugins/notify/index.mjs` 的 import 与 `subplugins/notify/package.json` 的 `peerDependenciesMeta`。
 
 ### 工具定义（作者侧契约，不可变值对象）

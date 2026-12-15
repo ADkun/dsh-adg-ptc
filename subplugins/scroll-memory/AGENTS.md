@@ -51,7 +51,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改还原算法 / 时机 / 收手条件 | `client.js` 的 `mount` 内 `beginRestore` / `tick` / `stopRestore` / `onIntent` | [design.md](design.md) 的「为什么能盖住 dsh 的自动到底」+ [testing-guide.md](testing-guide.md) |
 | 改保存触发 / 贴底判定 | `client.js` 的 `capture` / `onScroll` / `flushSave` / `nearBottom` | [design.md](design.md) 的「数据模型」+ 状态机 |
 | 改会话识别 / 观察器 / 自愈 | `client.js` 的 `findScroller` / `sessionOf` / `refresh` / `scheduleRefresh` | [design.md](design.md) 的「会话识别与自愈」 |
-| 改装载方式 | `install.ps1` 的 2b-12 / 4c-24 / 4c-25 步 | （同 pinned-sessions / turn-bookmarks 的装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
+| 改装载方式 | `install.*` 的 2b / 4c 段 | （同 pinned-sessions / turn-bookmarks 的装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
 
@@ -65,6 +65,6 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-scroll-memory` —— **装了 ≠ 被选中**。
 3. **运行期生效没生效**：重启 dsh 之后，在一个会话里往上滚一段再切走，回来（或重开会话）时视图应回到上次那段，而不是落到底部 —— 只有这一步能证明它真的挂上了。
 
-部署由 `install.ps1` 的第 2b-12 步（把 `subplugins/scroll-memory/` 拷到用户根的稳定副本）与第 4c-24 / 4c-25 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言三格）完成。**`install.sh` 不管本模块**（与 turn-bookmarks / pinned-sessions 等一致）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.*` 的 2b 段（把 `subplugins/scroll-memory/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言三格）完成；文件集由 `tools/deploy-plan.mjs` 从该模块的 `package.json` 推导，两份脚本都没有手写清单。**`install.sh` 覆盖同一批包**（与 turn-bookmarks / pinned-sessions 等一致）—— Windows 上装本模块走 `install.ps1`。
 
 **未观测**：装载后，真机上「切走再回来 / 重启 dsh 重开会话」是否真的回到上次阅读位置；会话打开后 dsh 先到底、本插件再对回的过程用户是否可见闪烁；滚动保存与还原在长会话、图片较多时是否稳定。量法与逐条判据见 [testing-guide.md](testing-guide.md) 的「未观测项」。

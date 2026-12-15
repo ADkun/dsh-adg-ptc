@@ -30,7 +30,7 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 | R7 | section 的 `name` / `order`、出厂清单 `DEFAULT_SHARED_SKILLS`（空）/ `DEFAULT_MAIN_ONLY_SKILLS`（`agsi-elegance`、`agent-sediment` 依序）、省略技能名时的低层兜底 `DEFAULT_SKILL`（仅调度者组首项，不参与注入选择）、组上限 `MAX_SKILL_LENGTH`（100）/ `MAX_SKILLS`（50）与 preset 常量 / 界只在 `lib/section.mjs` 写一次。 | 接线、设置读取、测试都从那里取；另抄一份就是漂移源。 | `test/section.test.mjs` 契约常量用例；settings 漂移用例 |
 | R8 | `export const name = 'adg-skill-inject'` 必须等于 `cordis.patch.yml` 的 insert 行 `id`。 | 不匹配＝加载失败或落错行。 | `cordis.patch.yml`；`index.mjs` |
 | R9 | 禁止写死本机绝对路径或用户根；路径按 `${DSH_HOME:-~/.dsh}/skills` 拼装（`skillsRoot` / `skillPathFor` / `listSkills`），`DEFAULT_SKILL_PATH` 只是兜底技能的便捷别名。 | 由环境解析，安装与测试可替换根。 | [评] 读 `lib/section.mjs` 与测试的临时目录 |
-| R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时文件可能被占用，安装脚本应如实报告。 | `install.ps1` / `install.sh` 第 2b-4 / 4c-8 / 4c-9 步 |
+| R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时文件可能被占用，安装脚本应如实报告。 | `install.ps1` / `install.sh` 的 2b / 4c 段 |
 | R11 | **禁止另存开关状态**：真相只在设置文件；本插件只读，写入口只有设置页 POST。每次组装系统提示词必须现读设置，index 接线只转交纯函数，不另判开关 / 分组 / 顺序 / 去重。 | 第二份状态会让界面与宿主各说各话；判据留在内核才可直测。 | [评] `sectionTextNow()` 只有 `resolveConfiguredSection(readUserDefaults(), options).text` |
 
 ## 跨模块路由
@@ -41,7 +41,9 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 | 改 section 名 / order / 出厂清单 / 上限 / 白名单常量 | `lib/section.mjs`（唯一书写点） | 本文件 R7 与 `dk` 定位 |
 | 改六键的键名、默认、界或文案 | `subplugins/settings/lib/schema.mjs` 的 `FIELDS` + 本模块 `lib/user-settings.mjs` 的读法；设置文案在 `subplugins/settings/client.js` | `subplugins/settings/design.md`；两边测试都跑 |
 | 改技能正文 | 对应 `skills/<名字>/SKILL.md`（插件每次组装现读文件；旧 `skills/thinking-framework/SKILL.md` 仍在，只是不属于出厂清单） | 根 `README.md` 的 skills 说明 |
-| 改装载形状 | `install.ps1` / `install.sh` 第 2b-4 / 4c-8 / 4c-9 步 | `subplugins/notify/design.md` 的同形装载 |
+| 改装载形状 | `install.ps1` / `install.sh` 的 2b / 4c 段 | `subplugins/notify/design.md` 的同形装载 |
+
+**`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取（六项注入的键、两组清单的回落）在 `lib/user-settings.mjs`。
 
 ## 文档（真相与判据）
 

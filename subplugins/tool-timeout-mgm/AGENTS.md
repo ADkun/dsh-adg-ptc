@@ -31,6 +31,8 @@
 - **R4 绝不因同步失败阻断工具执行**：读文件 / 改 config 的异常一律吞掉，next() 照常调用。理由：超时调节是附加行为，一项读不到的设置不该让 run_code 本身报错。载体：[机检] apply.test.mjs 的「执行器异常被吞掉，next() 仍被调用」用例。
 - **R5 不写死本机绝对路径、不弹通知、不碰 profile 真文件。** 理由：仓库红线；设置文件落点由 settingsFile() 从 DSH_PROFILE_DIR / DSH_HOME / homedir() 推出。载体：[评] 读 lib/user-settings.mjs 的 settingsFile()。
 
+**`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取在 `lib/user-settings.mjs`，其中一处**刻意分叉**：`clampSeconds` 接受 trim 后的数字串（settings 的 `integer` 判据不 trim —— 页面写进来的一定是纯数字，trim 只是为了容忍手改）。
+
 ## 文档（真相与判据）
 
 本模块三份文档：subplugins/tool-timeout-mgm/AGENTS.md（本文件，路由）→ [design.md](design.md)（机制、不变量、取舍）→ [testing-guide.md](testing-guide.md)（用例与未观测项）。三份都进 git、改了就原地更新。文件在哪、各文件讲什么由 dk 代码索引覆盖。
@@ -43,4 +45,4 @@
 2. **被选没被选**：该 profile 的 dependencies 与 dsh.profile.bundles 里都有 adg-tool-timeout-mgm —— 装了 ≠ 被选中。
 3. **运行期生效没生效**：只有重启 dsh 之后才能观测 —— 见 testing-guide.md 的「未观测」。
 
-部署由 install.ps1 的第 2b-10 步（把 subplugins/tool-timeout-mgm/ 拷到用户根稳定副本）与第 4c-20 / 4c-21 步（逐 profile dsh plugin add file:<稳定副本> + 读回断言三格）完成。改了仓库里 subplugins/tool-timeout-mgm/ 的源码必须重跑一次 install.ps1。install.sh 不管本模块（与 sandbox-notice 等一致）。
+部署由 `install.*` 的 2b 段（把 `subplugins/tool-timeout-mgm/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin add file:<稳定副本>` + 读回断言三格）完成；两份脚本都没有手写清单，文件集由 `tools/deploy-plan.mjs` 从本模块 `package.json` 推导，`install.sh` 同样覆盖。改了仓库里 `subplugins/tool-timeout-mgm/` 的源码**必须重跑一次 `install.*`**。

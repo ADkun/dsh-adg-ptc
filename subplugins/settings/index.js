@@ -4,14 +4,15 @@
 // 形状（与 dsh-subagent-mgm / dsh-insert-context 同一套「三件套」，本仓库不另立一套）：
 //   - 页面是客户端 half（client.js）注册的侧边栏入口 + 同名 main 面板（sidebar.panellist + main）；
 //   - 它读写的就是本文件的 `/api/adg-settings/settings`；
-//   - 值落在 `${DSH_PROFILE_DIR|DSH_HOME|~/.dsh}/adg-settings.json`（0600、原子替换）。
+//   - 值落在 `${DSH_PROFILE_DIR|DSH_HOME|~/.dsh}/adg-settings.json`（0600、原子替换）。文件名与
+//     落点的读法在 `lib/settings-file.mjs`：那是一份 vendored 副本，作者版是
+//     `tools/vendored/settings-file.mjs`，五个消费方各存一份逐字相同的（`node tools/vendored.mjs --check` 钉住）。
 //
 // 消费方**不 import 本包**，只按文件契约读自己那几项（adg-notify 读通知三项、adg-skill-inject 读注入六键、adg-harness-identity 读预设白名单一项）——
 // 所以「保存后立即生效、不需要重启」来自「消费方每次调用都重读一次文件」，不是热重载。
 // 键名与界的真相仍在 lib/schema.mjs；本文件不写死任何一个键。
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import {
@@ -26,6 +27,7 @@ import {
 import { listSkillNames } from './lib/skills.mjs';
 import { listPresetOptions } from './lib/presets.mjs';
 import { collectSectionOptions } from './lib/sections.mjs';
+import { STORE_NAME, readStore, settingsFile } from './lib/settings-file.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-settings';
@@ -33,31 +35,16 @@ export const name = 'adg-settings';
 /** 同源路由前缀；客户端 half 的 ROUTE 是它 + `/settings`。 */
 const ROUTE_PATH = '/api/adg-settings';
 
-/**
- * 设置文件名（用户根下）。这个名字是**文件契约**的一部分：
- * 读它的模块（subplugins/notify/lib/user-settings.mjs）自己拼同一份，两边各有一次核对。
- */
-export const STORE_NAME = 'adg-settings.json';
+// 设置文件名与落点回导出：它们是**文件契约**的一部分（读它的五个模块各存一份同名常量，
+// 靠 subplugins/settings/test 的漂移用例钉住同名同口径）。真相在 lib/settings-file.mjs。
+export { STORE_NAME, settingsFile };
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-/** 用户根的解析口径（与 subplugins/notify/lib/user-settings.mjs 的 settingsFile() 必须一致）。 */
-export function settingsFile() {
-  const base =
-    process.env.DSH_PROFILE_DIR ||
-    process.env.DSH_HOME ||
-    path.join(os.homedir(), '.dsh');
-  return path.join(base, STORE_NAME);
-}
-
 /** 读回设置文件：只留认得的键与合法的值，坏值丢掉并在日志里说清是哪一格。 */
 function readStored(file, logger) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return { settings: {}, unknown: [], dropped: [] };
-  }
+  const raw = readStore(file);
+  if (raw === null) return { settings: {}, unknown: [], dropped: [] };
   return normalizeSettings(raw, logger, `the settings file (${file})`);
 }
 

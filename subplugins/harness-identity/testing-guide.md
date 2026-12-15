@@ -73,14 +73,14 @@ last_reviewed: 2026-12-15
 - **常量单点**（I3 / C5）：三段 name/order 与目标 preset 只在 `lib/section.mjs` 定义；`index.mjs` 只引用不重抄。
 - **覆盖 section 必须是空文本**（S1 / S4）：若有人把 `SHADOW_TEXT` 改成非空，S4 立刻红 —— 那意味着本插件从"删除"变成了"替换"。
 - **段豁免与 complete 保护**（P8 / P9 / S5 / S6 / U1 / W10）：豁免名单只能**减少**被遮蔽的段（fail-open）；`COMPLETE_PROTECTED` 当前为空、是未来防御名单 —— 一旦平台/内置插件新增 `complete:true` 的段，必须先把它登记进 `lib/section.mjs` 的 `COMPLETE_PROTECTED` 再上线。遮蔽 complete 段会让 scoped 同名整条替换把那条 section 连同 complete 标志一并丢掉，系统提示词回落成其余所有非空段（**不是**空串；空串只在 complete 段自身 `text` 本为空时出现），故仍须静态登记、绝不遮蔽。
-- **（未观测）稳定副本↔profile 对齐**：`install.ps1` 在部署后逐文件比对稳定副本与 `node_modules` 副本；单测管不到这一步，改文件清单（`$harnessFiles`）时要同步本模块的 `package.json` 的 `files`。
+- **（未观测）稳定副本↔profile 对齐**：`install.ps1` 在部署后逐文件比对稳定副本与 `node_modules` 副本；单测管不到这一步；改文件清单只要改本模块 `package.json` 的 `files`（或让新文件被 import），`tools/deploy-plan.mjs` 会把它算进去。
 
 ## 覆盖边界（不许越界宣称）
 
 - **单测证明不了运行期接线**：G/S/W/C 全部在**假 ctx** 上跑，只能证明"判定对、常量对、apply 会按预期调 section、文件契约一致"；它证明不了真实 dsh 里 `agent/created` 的时序、也证明不了渲染结果 —— 那些是 M1/M2 的事。
 - **M1/M2 是抽样，不是回归**：手工在真会话里看一眼，覆盖"调度者 + 子代理"两侧各一次；不代表其它 preset / 其它 profile 也验证过（本插件只对 `adg-ptc` 生效，别的本就不该动）。
 - **runtime-context 值行与抹词**：`dsh-harness-dev-context` 的 `Current … checkout` / `Current … Web GUI URL` 两行是 `systemPrompt.context()`；抹词**关**时本插件不覆盖它们，抹词**开**时整条删掉（[design.md](design.md) 3.4 / 3.6）。M1 只判 system prompt 里那三段不在；值行的去留由 M4 观测。抹词只替换**品牌词**，不改 `sandbox:policy` 里的工作目录根路径（那是功能信息）。
-- **安装三格只证明"包在位 + 被选中"**：`install.ps1` 第 4c-17 步的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）不证明运行期真的注册了覆盖 section —— 那要重启后由 M1 观测。
+- **安装三格只证明"包在位 + 被选中"**：`install.*` 的 4c 段的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）不证明运行期真的注册了覆盖 section —— 那要重启后由 M1 观测。
 - **系统提示词不是机制闸门**：删掉这几段只是"少几句平台默认话术"，它们**不是**权限 / 沙箱 / 工具能力的边界。不要把"没有这些话"当成任何安全或行为保证。
 - **complete 无法运行时判定**：平台 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，本模块与设置页都判不出某段是否 complete，只能靠静态名单 + 页面警告；拿不准的段请保持过滤或先查平台源码。
 - **豁免只对新会话生效**：`agent/created` 只触发一次，改设置不会改动已在跑的会话（M3 的第二半就是量这个）。

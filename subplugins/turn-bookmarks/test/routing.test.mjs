@@ -753,3 +753,98 @@ test('hover 预览定位（行为级）：贴右缘左移、上方不够翻到�
   assert.ok(narrow.width >= 160 && narrow.width <= 320, '宽度夹在 160..320');
   assert.ok(narrow.left >= 8 && narrow.left + narrow.width <= 200, '极窄视口也不越右缘');
 });
+/**
+ * 抽出 client.js 里那段样式生命周期（STYLE_TAG / styleOwners / addStyles）原样跑：
+ * 它只依赖 document 与 STYLE 两个外来物，用一张假 document 就能把「两份副本互不误杀 + 每轮自愈」
+ * 这两条行为钉住（同形于 pinned-sessions 的 runtime 用例，那边有整套假 DOM，这边只需要这一小段）。
+ */
+function loadStyleLifecycle() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf("const STYLE_TAG = 'adg-turn-bookmarks';");
+  const end = source.indexOf('let styles = { ensure', begin);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带样式生命周期那一段（STYLE_TAG / styleOwners / addStyles）');
+  const body = source.slice(begin, end);
+  const epilogue = String.fromCharCode(10) + 'return { addStyles, owners: () => styleOwners };';
+  const factory = new Function('document', 'STYLE', '"use strict";' + body + epilogue);
+  return { source, factory };
+}
+
+/** 只够这一段用的假 document：head 能挂 <style>，querySelector 认两件事 —— 我们的 style 标签与 data-adg-tb 标记。 */
+function fakeDoc() {
+  const mounted = [];
+  const doc = {
+    markers: 0,
+    mounted,
+    createElement: () => ({
+      dataset: {},
+      textContent: '',
+      parentNode: null,
+      remove() {
+        this.parentNode = null;
+        const index = mounted.indexOf(this);
+        if (index >= 0) mounted.splice(index, 1);
+      },
+    }),
+    head: {
+      appendChild(node) {
+        node.parentNode = this;
+        if (!mounted.includes(node)) mounted.push(node);
+        return node;
+      },
+    },
+    querySelector(selector) {
+      if (selector.indexOf('data-adg-tb') >= 0) return doc.markers > 0 ? { marker: true } : null;
+      return mounted.find(node => node.dataset.plugin === 'adg-turn-bookmarks') || null;
+    },
+  };
+  return doc;
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('样式生命周期：两份副本共用一条 <style>，谁先卸载都不许把它带走', async () => {
+  const { factory } = loadStyleLifecycle();
+  const doc = fakeDoc();
+  const { addStyles, owners } = factory(doc, '.x{}');
+  const first = addStyles();
+  const second = addStyles();
+  assert.equal(doc.mounted.length, 1, '两份句柄只插一条 <style>（tag 兼作重复求值的守卫）');
+  assert.equal(owners(), 2, '引用计数记两份持有者');
+  first.remove();
+  await settle();
+  assert.equal(doc.mounted.length, 1, '先卸载的那份不许把幸存者还在用的样式带走');
+  second.remove();
+  await settle();
+  assert.equal(doc.mounted.length, 0, '最后一份卸载、且树上没有任何标记时才真删');
+});
+
+test('样式生命周期：树上还留着 data-adg-tb 标记时，卸载不删样式', async () => {
+  const { factory } = loadStyleLifecycle();
+  const doc = fakeDoc();
+  const { addStyles } = factory(doc, '.x{}');
+  const handle = addStyles();
+  doc.markers = 1; // 另一个模块副本已经画过轨道刻度 / 提问行
+  handle.remove();
+  await settle();
+  assert.equal(doc.mounted.length, 1, '自己这份计数归零但别人仍在用，就按 DOM 判据留下样式');
+});
+
+test('样式生命周期：自己那条被别人的卸载带走后，ensure() 下一轮补回来', () => {
+  const { factory } = loadStyleLifecycle();
+  const doc = fakeDoc();
+  const { addStyles } = factory(doc, '.x{}');
+  const handle = addStyles();
+  assert.equal(doc.mounted.length, 1);
+  doc.mounted[0].remove(); // 模拟另一份副本的卸载把它带走了
+  assert.equal(doc.mounted.length, 0);
+  handle.ensure();
+  assert.equal(doc.mounted.length, 1, '每轮自愈：句柄还在就把 <style> 补回 head');
+});
+
+test('样式生命周期：句柄住在模块作用域，paint 每轮自愈、effect 卸载时才回收', () => {
+  const { source } = loadStyleLifecycle();
+  assert.equal(source.includes('let styles = { ensure: () => {}, remove: () => {} };'), true, '句柄要有空实现兜底（effect 可能晚于第一次 paint）');
+  assert.equal(source.includes('      styles.ensure();'), true, 'paint 每轮调 ensure 自愈');
+  assert.equal(source.includes('        styles = addStyles();'), true, '样式由 effect 创建');
+  assert.equal(source.includes('          handle.remove();'), true, 'effect 卸载时按引用计数回收');
+});

@@ -56,6 +56,16 @@ last_reviewed: 2026-12-10
 - **染色手段**：给按钮加 `data-adg-tb="1"`，用 CSS 覆盖它 `:before` 伪元素的 `background` / `opacity` / `transform`（`!important`，因为要压过内联/状态类）；给提问行加同一属性，用 `box-shadow: inset 3px 0 0 0` 画左侧竖线。**不改 dsh 的任何结构与跳转逻辑**。交互分工同一句：星标单击 / 轨道右键 = 收藏开关；轨道左键 = dsh 原生跳转，本插件不监听、不拦截。
 - **星标与原生操作栏同行（且不挤占交付卡）**：`conversation.chat.turnTail` 是共享槽，dsh 核心的交付卡（`dsh-client-ui-deliverables`）、计划卡、定时卡都把整块卡片塞进 `[data-turn-tail]` 根节点（默认 `flex-direction:column; align-items:stretch; gap:16px`）。所以**不能**把根节点改成 `row`——那会把「已编辑 N 个文件」交付卡和星标、操作栏挤成一行（曾犯此错）。本插件只做加性 CSS：根节点**显式重申** dsh 的默认 `column / stretch / gap:16`（用 `!important` 压过后续覆盖）并补 `position:relative` 当定位参照；**仅当原生操作栏存在**时（选择器 `[data-actions-reveal]`：核心只在 `closing !== null` 支路给根节点设该属性，`closing === null` 支路不设；见 `dsh-client-ui-chat/lib/client.js` 的 `[data-actions-reveal]`）才把星标绝对定位到根节点行内起点、贴底（`inset-inline-start:0; bottom:0`，尺寸 `calc(28px + var(--dsh-content-font-delta,0px))` 跟随 dsh 字号缩放），并用 `[data-turn-tail][data-actions-reveal]:has(.atb_star)>*:last-child{margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))}` 把末子项（原生操作栏）右移——间距恒为 8px：`(28+δ) + 8 = 36+δ`。**没有操作栏的轮次**（`closing === null`：被中断 / 报错 / 只调工具没收尾正文的完成轮，核心 `dsh-client-ui-chat/lib/client.js` 的 `closing === null` 支路只渲染 tail、不渲染操作栏）星标留在正常流里、不绝对定位，既不浮到正文上、也不右移任何卡片。真机读数见 testing-guide.md §7。`data-turn-tail` 是 dsh `TurnTailNodeView` 根节点属性。
 
+## 4c. 样式生命周期（`addStyles`）
+
+`<style>` 只有一条，被两个支付点共用（主半边的轨道条 / 粉线，与书签管理页）。写法与 `pinned-sessions` 同一套：
+
+- **引用计数**：每次 `addStyles()` 加一，句柄 `remove()` 减一；归零后**延一帧**（`setTimeout(sweep, 0)`）再判要不要删 —— 同一轮卸载里画家的标记清扫先跑完，才不会把「自己刚画过」误读成「还有人用」。
+- **DOM 探针**：`ensure()` 发现 live 副本（`style[data-adg-tb-style]` 且 `parentNode` 在）就接管，自己那条掉了就补挂。
+- **每轮自愈**：`paint()` 第一句就是 `styles.ensure()`，所以宿主换皮肤把整棵 DOM 重建掉，下一轮自己补回来。
+
+判据是 `test/routing.test.mjs` 的四条行为用例：两份副本共用同一条 `<style>`、带标记时卸载不删、`ensure` 补回、句柄住在模块作用域。**`STYLE` 里的字符串一个字都不许动** —— 大量用例是对源码字符串的断言，改写样式文本会连带改掉判据。
+
 ## 4b. 书签管理页（侧边栏与设置页双入口）
 
 按用户要求，书签管理在**左侧边栏「扩展」区**与**「更多 → 设置」**各有一个入口，共用同一个页面：`sidebar.panellist` 与 `settings.section` 都复用 `SECTION_ID`，另注册同名 `main` 面板承载页面；图标复用同一组件，不重注册 DSH 的 `sidebar.panel.icon` 工厂；**不新增任何配置项、不改 `subplugins/settings`**。两个入口只差一件事：从设置页点会话跳转时，DSH 给的 `close` 会在登记 pending 后被调用，避免会话在弹层后面打开。

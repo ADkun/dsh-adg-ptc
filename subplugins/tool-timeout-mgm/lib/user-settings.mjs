@@ -9,12 +9,13 @@
 //   · 键名 / 默认值 / 界的唯一真相在 subplugins/settings/lib/schema.mjs 的 FIELDS；这里这份
 //     USER_DEFAULTS 只是"读文件时的兜底"，两边靠 subplugins/settings/test 的漂移用例钉住相等。
 //   · 任何异常都不向上抛：读设置失败只意味着"用默认值"，绝不能让 run_code 本身出问题。
+//
+// 文件名 / 落点 / 宽容信封在 `lib/settings-file.mjs`（vendored 副本，作者版在
+// `tools/vendored/settings-file.mjs`；`node tools/vendored.mjs --check` 钉住六份逐字相同）。
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { STORE_NAME, readStore, settingsFile } from './settings-file.mjs';
 
-export const STORE_NAME = 'adg-settings.json';
+export { STORE_NAME, settingsFile };
 
 /** run_code 默认超时秒数（无配置时的取值），与 subplugins/settings/lib/schema.mjs 的 default 一致。 */
 export const DEFAULT_TIMEOUT_SECONDS = 300;
@@ -26,20 +27,20 @@ export const USER_DEFAULTS = Object.freeze({
   runCodeTimeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
 });
 
-/** 设置文件落点 = DSH_PROFILE_DIR（缺省退到 DSH_HOME，再退到用户根 .dsh）目录下的 adg-settings.json；宿主进程里 DSH_PROFILE_DIR 就是当前 profile 目录。 */
-export function settingsFile() {
-  const base =
-    process.env.DSH_PROFILE_DIR ||
-    process.env.DSH_HOME ||
-    path.join(os.homedir(), '.dsh');
-  return path.join(base, STORE_NAME);
-}
-
+/**
+ * 一个合法的秒数，或 undefined。
+ *
+ * **刻意的分叉（与宿主 schema.mjs 的 integerValue 不同，别"统一"掉）**：这里先 `trim()` 再认
+ * 纯十进制数字串，所以手改出来的 `" 8000 "` 也算 8000；schema 那边**不 trim**、直接按原串判
+ * `^-?\d+$`，`" 8000 "` 会被拒。方向是故意选的：设置页写进文件的永远是真数字（那条路走 strict），
+ * 而手改文件多打两个空格不该把一次运行拖回出厂默认。布尔 / null / 对象 / 非纯数字串仍然一律
+ * 非法。
+ */
 function clampSeconds(value) {
   let n;
   if (typeof value === 'number') n = value;
   else if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) n = Number(value.trim());
-  else return undefined; // boolean / null / 对象 / 非纯数字串 一律非法（与 schema 的 integerValue 口径一致）
+  else return undefined;
   if (!Number.isInteger(n)) return undefined;
   if (n < MIN_TIMEOUT_SECONDS || n > MAX_TIMEOUT_SECONDS) return undefined;
   return n;
@@ -50,15 +51,8 @@ function clampSeconds(value) {
  * 永远返回一个满足契约的对象，绝不抛错。
  */
 export function readUserSettings(file = settingsFile()) {
-  let raw;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return { ...USER_DEFAULTS };
-  }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...USER_DEFAULTS };
-  }
+  const raw = readStore(file);
+  if (raw === null) return { ...USER_DEFAULTS };
   const seconds = clampSeconds(raw.runCodeTimeoutSeconds);
   return {
     runCodeTimeoutSeconds:

@@ -67,7 +67,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 改悬停浮窗的内容 / 摆位 / 时机（延迟与原生同为 800ms） | `client.js` 的 `showTip` / `placeTip` / `realignTip` / `armTip` / `TIP_DELAY_MS` / `STYLE` 的 `.adg-ps-tip` | [design.md](design.md) 的「浮窗：这一行属于哪个工作区」+ [testing-guide.md](testing-guide.md) 的浮窗读数 |
 | 改右键菜单 / 未读标记 / 重命名 / 复制 / 定位（六项、文案、dsm 联动） | `client.js` 的 `openContextMenu` / `menuItem` / `showToast` / `openRename`，`apply` 的 `readUnreadIds` / `setUnread` / `clearDsmUnread` / `renameSession` / `copySessionId` / `locateSession` / `revealGroupPath` | [design.md](design.md) 的「行首那颗蓝点：手动标记未读」与「行右键菜单：标记已读 / 上移 / 下移 / 定位 / 重命名 / 复制 Session ID」+ [testing-guide.md](testing-guide.md) 的未读 / 右键读数 |
 | 改拖动排序 / 上移下移 / 顺序持久化 | `client.js` 的 `applyOrder` / `readOrder` / `writeOrder` / `reorderVisible` 与行上的 `dragstart` / `dragend`、`rowsBox` 的 `dragover` | [design.md](design.md) 的「拖动排序与上移 / 下移」+ [testing-guide.md](testing-guide.md) 的拖动 / 上移用例 |
-| 改装载方式 | `install.ps1` 的 2b-11 / 4c-22 / 4c-23 步 | `subplugins/turn-bookmarks/AGENTS.md` 的「生效方式」（同一种装法） |
+| 改装载方式 | `install.*` 的 2b / 4c 段 | `subplugins/turn-bookmarks/AGENTS.md` 的「生效方式」（同一种装法） |
 
 ## 文档（真相与判据）
 
@@ -81,6 +81,6 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-pinned-sessions` —— **装了 ≠ 被选中**。
 3. **运行期生效没生效**：重启 dsh 之后，侧边栏会话树的最上方出现「关注」目录、里面是当前所有工作区里被置顶的会话加上此刻有状态的会话（没有置顶也没有活口时它不出现）—— 只有这一步能证明它真的挂上了。
 
-部署由 `install.ps1` 的第 2b-11 步（把 `subplugins/pinned-sessions/` 拷到用户根的稳定副本）与第 4c-22 / 4c-23 步（逐 profile `dsh plugin --profile <n> add "file:<稳定副本>"` + 读回断言三格）完成。**`install.sh` 不管本模块**（与 turn-bookmarks 等一致）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.*` 的 2b 段（把 `subplugins/pinned-sessions/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin --profile <n> add "file:<稳定副本>"` + 读回断言三格）完成；文件集由 `tools/deploy-plan.mjs` 从该模块的 `package.json` 推导，两份脚本都没有手写清单。**`install.sh` 覆盖同一批包**（与 turn-bookmarks 等一致）—— Windows 上装本模块走 `install.ps1`。
 
 **观测到哪一步**：三层在真机 3080 页面上验过 —— **浮窗那一层**（内容 / 摆位 / 800ms 延迟（早期读数在 160ms 那版） / 滚动跟随 / 点行不弹卡 / 键盘弹卡 / 重建接回 / 窄容器收窄 / 卸载回收，在页面内嵌的隔离 iframe 里驱动同一份源码量）、**`mount` 层**（结构 / 几何 / 折叠 / hover / 点击回调 / dispose，假数据驱动；行首状态四态；含悬停才露出的图钉两个方向：点它只回调 `pin` 不回调 `openSession`、焦点在按钮上重建后仍落在同一颗按钮、那一行被拿走时落到原位置那一行）与 **`apply` 层**（真 `apply` + 假服务：五个订阅、置顶集合变化即时增删、状态变化即时增删、归档剔除、面板打开时选中态消失、折叠与 `localStorage` 往返、图钉按方向问权限、卸载零残留），读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」各表。另有一层不必上真机：`test/runtime.test.mjs` 用 `node:vm` 真跑一遍 `apply()`（极简 DOM 替身 + 假服务），钉住跨作用域（`markFailed` 必须在 `apply` 够得着的地方）、写失败的可见回应、只回收自己那一份、空组不出现，以及 dsm 未读镜像 → 蓝点、右键标记已读清 dsm 存储、右键标记未读写自己那份三条入口。**仍未观测的是「真装配」那一层**：真实的 `workspaces` / `sessions` / `uiSession` / `layout` 服务（通知时机与次数）、真实的 `openSession` / `pinSession` / `unpinSession` 往返、rail 与搜索态下的整组消失与复原、语言切换、整页刷新后的折叠恢复、删会话。逐条量法见同文件「未观测项」。

@@ -40,11 +40,11 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 - **R4 禁止依赖 dsh 的类名（构建期哈希）或读别的插件的 DOM 来估位置；只准用公开 `data-*` 属性契约。** 理由：类名每版都会变，`data-chat-turn` / `data-chat-flow-kind` / `data-index` 这些属性才是稳定契约（且本插件只是给既有元素加/去属性，不估布局）。载体：[评] 读 `client.js` 的 `STYLE` 与 `paint()`，不得出现 `eGxaPq` 之类哈希类名。
 - **R5 轨道刻度的 `data-index` 不等于轮次号；轮次号优先读刻度自己的 `aria-label` 里第一个数字（各 locale 措辞不同但都含数字），读不到才用 `turnOutline` 的升序轮次列表按下标对齐；刻度只从 `railNav` 认出的轨道 nav 里取，nav 外 `data-index` 按钮不认。** 理由：刻度是 `merge(navigation.items(), turnOutline)` 之后的**合并下标**，两者数量与顺序都可能不同；拿 index 当轮次会标错，而 `aria-label` 直接就是那一格自己的轮次号，不依赖对齐。载体：[评] 读 `client.js` 的 `turnFromLabel` / `computeRailTurns` / `paint`。
 - **R6 禁止在本插件里注册任何工具，也禁止把本插件行写进 `preset/agent.cordis.yml`。** 理由：它只是界面增强，不是能力面；写进 preset 会在子代理 scope 重复挂载、同层重名直接拖垮整个 profile 的插件加载。载体：[机检] `node tools/check-preset.mjs`（preset 里没有它就是对的）+ 读 `index.mjs` 的 `inject`（只有 `webServer`）。
-- **R7 禁止只装包、不写 `dsh.profile.bundles`（或反过来）。** 理由：bundle 装载只遍历该列表；只写列表而包装不上会让该 profile 启动报错。载体：[机检] `install.ps1` 第 4c-15 步的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）；**清单本身漏文件**（`lib\outline.mjs` 那次：装完启动即 `ERR_MODULE_NOT_FOUND`、插件不激活）由 `node tools/check-subplugin-deploy.mjs` 抓。
+- **R7 禁止只装包、不写 `dsh.profile.bundles`（或反过来）。** 理由：bundle 装载只遍历该列表；只写列表而包装不上会让该 profile 启动报错。载体：[机检] `install.*` 的 4c 段的读回断言三格（`node_modules` 真目录 + `dependencies` + `dsh.profile.bundles`）；**清单本身漏文件**（`lib\outline.mjs` 那次：装完启动即 `ERR_MODULE_NOT_FOUND`、插件不激活）由 `node tools/check-subplugin-deploy.mjs` 抓。
 - **R8 禁止写死本机绝对路径。** 理由：落点由安装脚本按环境变量解析，源码出现盘符路径就换了机器跑不了。载体：[机检] 在 `subplugins/turn-bookmarks/` 下搜盘符路径（`Select-String -Path index.mjs,client.js,lib/bookmarks.mjs -Pattern '[A-Za-z]:[^ ]'`）期望无输出。
 - **R9 路由必须保留同源栅栏，且 `connection` 服务在场时以它的判定为准。** 理由：这条路由能让任意网页改写本地文件，栅栏是唯一防线；平台若有统一的连接判定（401），要以它为准而不是自己再判一遍。载体：[机检] 「同源栅栏：跨站来源 403，回环同源放行」「connection 服务在场时以它的判定为准」。
 - **R10 上限 `MAX_TURNS=1000`：超限是 400，禁止静默截断。** 理由：静默截断会让用户点了收藏却什么都没存，且没有任何提示。载体：[机检] 「PUT：超过上限是 400，不静默截断」（并断言没写盘）。
-- **R11 卸载必须回收自己打上的 DOM 标记（断开观察器/监听器 + 移除全部 `data-adg-tb`）。** 理由：不回收会在宿主 DOM 上留孤儿属性，插件卸了粉色还留着。载体：[评] 读 `client.js` 的 `startPainter` 返回的清理函数。
+- **R11 卸载必须回收自己打上的 DOM 标记（断开观察器/监听器 + 移除全部 `data-adg-tb`）。** 理由：不回收会在宿主 DOM 上留孤儿属性，插件卸了粉色还留着。`<style>` 按同一口径回收（引用计数 + DOM 探针 + 每轮自愈，见 design.md 的「样式生命周期」）。载体：[评] 读 `client.js` 的 `startPainter` 返回的清理函数与 `addStyles` 的 `ensure` / `remove`；[机检] `node tools/check-overlay-layers.mjs` 钉住 `.atb_mgr_tip` 的置顶号。
 - **R12 收藏只有一个写入口 `toggle(turn)`，触发点只有星标单击与轨道刻度右键；轨道上的 `click` 一律不监听、不 `preventDefault`。** 理由：左键是 dsh 原生跳转的唯一入口，接管它要么丢掉跳转、要么为分辨单击/双击把跳转拖慢半拍；右键不跟它抢，且不需要动 dsh 任何代码。载体：[机检] `test/routing.test.mjs` 的「轨道右键是收藏入口，且绝不接管左键跳转」（必须有 `contextmenu` 监听 + `preventDefault`，且源码不得出现 `addEventListener('click'`）。
 - **R13 书签管理页只准经 `main` + `sidebar.panellist` + `settings.section` 注册两个入口（三处 id/key 同为 `SECTION_ID`；两处导航图标复用同一组件，禁止重注册 DSH 的 `sidebar.panel.icon` 工厂），数据只走既有路由（`GET /` 聚合 + 会话 `PUT`/`DELETE`）；禁止新增配置项、禁止改 `subplugins/settings` 的 `lib/schema.mjs`、禁止 import 其它插件。** 理由：用户要侧边栏与「更多 → 设置」都能找到；同一 id 与同一个 `BookmarkManagerPage` 才不会两处漂移；设置页只放用户拍板项（settings 的 R1/R2/R3），跨插件耦合会让键名漂移。载体：[机检] `test/routing.test.mjs` 的「书签管理页：侧边栏与设置页双入口共用同一页面实现，不劫持图标工厂」+ 读 `client.js` 的 `apply`。
 - **R14 书签管理页的标题取客户端会话目录（`ctx.sessions.list` 的 `SessionSummary.displayTitle`）、工作区取 `ctx.workspaces`（分组键用 id/路径、显示名用 `WorkspaceView.title`）但只作分组头（卡片不得重复显示工作区、反查不到统一归「未分组工作区」）；点标题（或轮次 chip）只在 `status==='active'` 且有 summary 时经 `ctx.uiWorkspace.openSession(sessionId)` 打开会话，只有 `openSession` 真发起后才登记 pending jump（10 秒过期、带探测位置），画家在目标会话按 DSH 轨道的 10px/轮契约探测 `scrollTop`、等刻度进虚拟窗口后对 dsh 原生轨道按钮补一次 `.click()`（轨道未渲染时先等它出现，不拿正文行回退提前消费；轨道已出现但候选耗尽才退而 `scrollIntoView` 到用户提问行；`aria-label` 读不到数字时按 `data-index` + `railTurns` 回退轮次；waiting 也按 150ms 节流，唤醒延迟由 `nextWakeDelay` 纯函数给出，早退由 `wakePendingJump` 的 `setTimeout` 自唤醒、清理时取消）；main 面板没有 `close`，设置页入口拿到 DSH 给的 `close` 时在登记 pending 后调用，避免会话在设置弹层后面打开；删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮。** 理由：标题是 dsh 会话日志投影出来的、工作区是会话所属目录的唯一可信来源，自造会与真实值漂移；跳转与定位都借 dsh 自己的机制（不改 dsh 代码、不新增 `click` 监听）；全局单编辑是为了防误触并省下每卡按钮的占位。载体：[机检] `test/routing.test.mjs` 的「点标题定位到书签」「点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click」+ 读 `client.js` 的 `jumpTo` / `consumePendingJump` / `@adg-jump-helpers` 纯函数 / `BookmarkManagerPage`。
@@ -62,7 +62,7 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 | 加/改侧边栏与设置页的书签管理入口 | `client.js` 的 `BookmarkManagerPage` / `SECTION_ID` / `jumpTo` / `consumePendingJump` | [design.md](design.md) 的「书签管理页」 |
 | 改书签管理页的状态分类 / 维护 / 分页 | `index.mjs` 的 `listBookmarkedSessions` / `archivedIdSet` / `dirHasSessionLog` | [design.md](design.md) §3 的「聚合列表」与 §4b |
 | 改轮次问答预览（hover 气泡 / 折叠口径） | `lib/outline.mjs`（唯一折叠源）+ `index.mjs` 的 `sessionTurnPreviews` | [design.md](design.md) §3 的「轮次问答预览」与 §4b |
-| 改装载形状 | `install.ps1` 的 2b-7 / 4c-14 / 4c-15 步 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
+| 改装载形状 | `install.*` 的 2b / 4c 段 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
 
@@ -78,6 +78,6 @@ node --test --test-isolation=none test  # dsh 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-turn-bookmarks` —— **装了 ≠ 被选中**。
 3. **运行期生效没生效**：重启 dsh 之后，左侧边栏「扩展」区与「更多 → 设置」两处都出现「书签管理」入口、都能列出书签；只有这一步能证明槽注册成功。
 
-部署由 `install.ps1` 的第 2b-7 步（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与第 4c-14 / 4c-15 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `tool-parallel` 也没管）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.*` 的 2b 段（把 `subplugins/turn-bookmarks/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成；文件集由 `tools/deploy-plan.mjs` 从该模块的 `package.json` 推导，两份脚本都没有手写清单。**注意 `install.sh` 覆盖同一批包**—— Windows 上装本模块走 `install.ps1`。
 
 **未观测**：重启 dsh 后，收藏一轮是否真的让右侧轨道条变粉、点它是否跳到该轮、正文提问行左侧是否出现粉线；以及左侧边栏「扩展」区与「更多 → 设置」是否都出现「书签管理」入口并能列出书签、按**工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、卡上只留会话标题、按**活跃/已归档**分页、用**一个编辑按钮**统一删除、「维护」清掉已删除会话的书签、点标题/轮次打开会话并**自动定位到该书签轮次**、**悬停轮次 chip 是否弹出与会话页轨道同字的问答预览**。其中**「选择器 + 染色 CSS + 右键 preventDefault 在真机上成立」已用无头浏览器在真实 3080 页面上验证**（读数见 [testing-guide.md](testing-guide.md) 的「已在真机 DOM 上验证」），仍待装插件后验的是槽注册、书签读写、状态分类与随滚动的重染。量法见同文件「未观测项」。

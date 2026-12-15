@@ -41,7 +41,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 - **R4 禁止在本插件里注册任何工具。** 理由：它只是提示词的一部分，不是能力面的一部分 —— 不进 `KNOWN_TOOLS`、不进任何 `allow`、不进 `delegate` 的 `tools` 名单。来源：design.md 的 I4。载体：[评] 读 `index.mjs` 的 `inject` 与 `apply`（只有 `systemPrompt` 与一个 `agent/created` 监听器）。
 - **R5 禁止把本插件行写进 `preset/agent.cordis.yml`。** 理由（2026-12-03 重写）：本段是**每个 agent 都要有**的通用操作指引，落全局层一行已足够；preset composition 里的 scoped section 还会经 composeFrom 一并落到子代理（agent-preset-registry 的 join 把子代理 scope 直接绑到 generation scope），在 preset 里再注册一次等于**重复注册**，且对子代理到底挂在哪一层说不清。来源：design.md 第 2 节。载体：`subplugins/tool-parallel/cordis.patch.yml` 顶注；`node tools/check-preset.mjs`（preset 里没有它就是对的）。
 - **R6 禁止在 preset 里再注册一次同名插件行。** 理由：本插件的 patch 行落**全局层**（无 scope），同层重名注册会直接失败 —— 那会拖垮**整个 profile 的插件加载**，不是"多一个监听器"。来源：design.md 第 2 节。载体：[机检] C1（`cordis.patch.yml` 的 `- id:` 与 `index.mjs` 的 `export const name` 逐字一致）。
-- **R7 禁止只装包、不写 `dsh.profile.bundles`（或反过来）。** 理由：bundle 装载只遍历该列表；只写列表而包装不上会让这个 profile 启动报错。来源：与 `subplugins/notify/AGENTS.md` 的 R7 同源。载体：[机检] `install.ps1` 第 4c-13 步的读回断言三格（`node_modules` 里是真目录 + `dependencies` + `dsh.profile.bundles`）。
+- **R7 禁止只装包、不写 `dsh.profile.bundles`（或反过来）。** 理由：bundle 装载只遍历该列表；只写列表而包装不上会让这个 profile 启动报错。来源：与 `subplugins/notify/AGENTS.md` 的 R7 同源。载体：[机检] `install.*` 的 4c 段的读回断言三格（`node_modules` 里是真目录 + `dependencies` + `dsh.profile.bundles`）。
 - **R8 禁止写死本机绝对路径。** 理由：本模块落点由安装脚本按环境变量解析，源码里出现盘符路径就换了机器跑不了。来源：根 `AGENTS.md` 的同类红线。载体：[评] 读 `index.mjs` 与 `lib/guide.mjs`。
 - **R9 禁止在正文里写 token 预算 / 次数上限。** 理由：与根 `AGENTS.md` 红线 4 同源 —— 那是把注意力从"做对"挪到"少写"。来源：根 `AGENTS.md`。载体：[评] 读 `lib/guide.mjs` 的 `GUIDE_TEXT` / `PTC_NOTE`。
 - **R10 禁止为了装/换插件去杀或重启正在跑的 dsh。** 理由：宿主进程就是用户正在用的会话；宿主占着 `node_modules` 时 `pnpm` 报 `os error 32` 是**预期**。载体：[评] 按「已知限制」口径如实报告并继续（`install.*` 也是这么做的）。
@@ -52,7 +52,7 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 |---|---|---|
 | 改判定口径 / section 名 / order / 正文变体选择 | [design.md](design.md) 的「核心数据模型」 | [testing-guide.md](testing-guide.md) 的「用例总表」 |
 | 改正文（通用主体 / PTC 特例 / 过渡句） | `lib/guide.mjs` 的 `GUIDE_TEXT` / `PTC_NOTE` / `CLASSIFICATION_NOTE`（唯一事实源） | 本文件 R3、R3b |
-| 改装载形状 | `install.ps1` 的第 2b-6 / 4c-12 / 4c-13 步 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
+| 改装载形状 | `install.*` 的 2b / 4c 段 | （同一种装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 | 想在别的 preset 里也有这一段 | 什么都不用做 —— 它已经是全 agent 的 | 本文件 R1（判定不是门槛） |
 
 ## 文档（真相与判据）
@@ -69,8 +69,8 @@ node --test --test-isolation=none test  # DSH 沙箱（workspace-write）里必�
 2. **被选没被选**：该 profile 的 `dependencies` 与 `dsh.profile.bundles` 里都有 `adg-tool-parallel` —— **装了 ≠ 被选中**。
 3. **运行期注册没注册**：只有重启 dsh 之后才能观测。
 
-部署由 `install.ps1` 的第 2b-6 步（把 `subplugins/tool-parallel/` 拷到用户根的稳定副本）与第 4c-12 / 4c-13 步（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成。**注意 `install.sh` 不管本模块**（它连 `turn-bookmarks` / `harness-identity` 也没管）—— Windows 上装本模块走 `install.ps1`。
+部署由 `install.*` 的 2b 段（把 `subplugins/tool-parallel/` 拷到用户根的稳定副本）与 4c 段（逐 profile `dsh plugin --profile <n> add file:<稳定副本>` + 读回断言）完成；文件集由 `tools/deploy-plan.mjs` 从该模块的 `package.json` 推导，两份脚本都没有手写清单。**注意 `install.sh` 覆盖同一批包**—— Windows 上装本模块走 `install.ps1`。
 
-**改名后的迁移顺序**（旧包 `adg-ptc-parallel` 必须卸掉，否则同一进程里两个插件都注册 section、两个都往系统提示词里塞同类段落）：先 `dsh plugin --profile web remove adg-ptc-parallel` 再按上面的第 2b-6 / 4c-12 / 4c-13 步装新包 → 重启 dsh → 新会话验收。`node_modules` 被宿主占着时报 `os error 32` 属预期，关掉 dsh 的宿主进程之后再删，不要杀进程硬删。
+**改名后的迁移顺序**（旧包 `adg-ptc-parallel` 必须卸掉，否则同一进程里两个插件都注册 section、两个都往系统提示词里塞同类段落）：先 `dsh plugin --profile web remove adg-ptc-parallel` 再按上面的 2b 段（拷稳定副本）与 4c 段（装进 profile）装新包 → 重启 dsh → 新会话验收。`node_modules` 被宿主占着时报 `os error 32` 属预期，关掉 dsh 的宿主进程之后再删，不要杀进程硬删。
 
 **未观测**：① 重启 dsh 后，**标准呈现（native）会话**的系统提示词里是否真的出现「## 并行执行（一次输出里多做）」段，且正文**不含** `run_code`；量法：重启 → 新建 standard 模式会话 → 让模型读一次自己的系统提示词。② PTC 会话里同一段**多出**那句 `run_code` 特例；量法：同一次重启后新建 Adg 会话读系统提示词。③ 子代理那侧也有这一段（编排器派一个子代理看它的系统提示词）。④ 模型读完之后是否更常一次发多个调用（两种模式各数一次输出里的调用个数；见 [testing-guide.md](testing-guide.md) 的 M5 / M6）。

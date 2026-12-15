@@ -11,23 +11,20 @@
 //      核对读的键都还在这张表里、默认值与界也一致。
 //   I2 每个字段的 `default` 都必须能通过自己的 `validValue` —— 页面「恢复默认」与宿主的
 //      最后一层回退都指它，一个不合法或不合界的 default 会让设置页一开就是红的。
-//   I3 kind 只有这七种（`boolean` / `string` / `integer` / `enum` / `skill` / `skillList` / `presetList`）。新增一种要同时改宿主的
-//      `validValue` / `refuseMessage` 与客户端的控件选择，属于「改框架」，不属于「加一项」。
-//      `skill` 是「从当前 DSH 技能列表里选一个」的专用 kind：宿主按技能名语法校验，客户端画下拉，
-//      选项由宿主 GET 时实时枚举技能根（`lib/skills.mjs`）算好塞进该字段的 `options`。
-//      `skillList` 是「从技能列表里选多个（有序、可空）」的专用 kind：值是技能名数组，每项按技能名
-//      语法校验、不许重复；`maxItems` 是条目上限，`maxLength` 是每个技能名的长度上限；下拉候选项同样
-//      由宿主 GET 时实时枚举、塞进 `options`，客户端画成「可增删、可上下移」的列表编辑器。
-//      `presetList` 是「从当前已装的 agent preset 里选多个（有序、可空）」的专用 kind：值是 preset 的
-//      config.id 数组，每项按 preset id 语法校验、不许重复；界与校验分支同 `skillList`，但候选项不是
-//      技能根，而是宿主 GET 时向 agentPresets 服务问出来的全部 preset（`lib/presets.mjs` 的
-//      `listPresetOptions()`）—— 新装一个 preset 就自动出现在候选里，不用改本仓库。
+//   I3 kind 的种类与行为只在下面那张 `KIND_ENTRIES` 表里写一次：每种 kind 一条，一条说清
+//      拒绝文案 / 写侧严格校验 / 读侧宽容校验 / 候选集来源 / 是不是有序列表。现有一共九种：
+//      `boolean` / `string` / `integer` / `enum` / `skill` / `skillList` / `presetList` /
+//      `sectionList` / `keybinding`。新增一种 kind = 在这张表里加一条 + 在客户端那两张表
+//      （`client.js` 的 `KIND_FACETS` 与 `VIEWS`）各加一条；那是「改框架」，不属于「加一项」。
+//      五种带候选集的专用 kind：`skill`（从技能根选一个）与 `skillList`（有序多选、可空）的候选由
+//      宿主 GET 时实时枚举技能根（`lib/skills.mjs`）；`presetList`（有序多选、可空）的候选是宿主
+//      向 agentPresets 服务现问出来的全部 preset（`lib/presets.mjs`）；`sectionList`（有序多选、
+//      可空）的候选是当前 global 段的段名（`lib/sections.mjs`）；`keybinding` 收一条快捷键规范串。
 //
 // 为什么登记表住宿主侧：页面能写哪些键、什么值算合法，必须由宿主说了算（客户端只是画
 // 控件）。一个手改过的设置文件、或一个越界的 POST，都不会把值带进系统。
 
-/** 支持的控件 / 校验类别。 */
-export const KINDS = Object.freeze(['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
+import { validBoolean } from './settings-file.mjs';
 
 /** 技能目录名的合法语法（与 subplugins/skill-inject/lib/section.mjs 的 SKILL_NAME 同一条正则；防路径穿越）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -91,6 +88,141 @@ export function normalizeKeybinding(raw) {
   return parts.join('+');
 }
 
+/**
+ * 有序列表类三种 kind 的项规则（差别只有「项长什么样」）。
+ * `noun` 进拒绝文案，所以三种 kind 的 400 正文各说各的。
+ */
+const LIST_ITEM = Object.freeze({
+  skillList: Object.freeze({ pattern: SKILL_NAME, noun: 'skill names (lowercase letters, digits and single hyphens)' }),
+  presetList: Object.freeze({ pattern: PRESET_ID, noun: 'agent preset ids' }),
+  sectionList: Object.freeze({ pattern: SEGMENT_NAME, noun: 'section names (lowercase letters, digits and . : -)' }),
+});
+
+/** 列表里的一项是否合法：是字符串、非空、不超长、合该 kind 的语法。 */
+function itemAccepted(field, item, pattern) {
+  return typeof item === 'string' && item.length > 0 && item.length <= field.maxLength && pattern.test(item);
+}
+
+/** 列表类 kind 的**写侧**（POST / Config）：有序、可空、每项合法、不许重复、不超条目上限。返回新数组。 */
+function validList(field, raw, pattern) {
+  if (!Array.isArray(raw) || raw.length > field.maxItems) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!itemAccepted(field, item, pattern) || seen.has(item)) return undefined;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * 列表类 kind 的**读侧**（手改过的设置文件）：逐项丢掉坏项、保序去重、超 `maxItems` 截断。
+ * 非数组返回 `undefined`（调用方按 unknown / dropped 处理）。
+ */
+function sanitizeList(field, raw, pattern) {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!itemAccepted(field, item, pattern) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= field.maxItems) break;
+  }
+  return out;
+}
+
+/** 列表类 kind 的拒绝文案（三种只差「项是什么」，所以共用一句话型）。 */
+function listRefuse(field) {
+  const item = LIST_ITEM[field.kind];
+  return `${field.key} must be a list of at most ${field.maxItems} unique ${item.noun}, each at most ${field.maxLength} characters`;
+}
+
+/**
+ * **kind 的唯一登记表**：一种 kind 一条，说的是它在宿主侧的四处行为。
+ * 客户端那侧对应 `subplugins/settings/client.js` 的 `KIND_FACETS`（草稿 / 就地校验 / 请求体 / 显示）
+ * 与 `VIEWS`（控件）—— 三张表各管一端，加一种 kind 要三处都加，`KINDS` 会当场对不上。
+ *
+ *   - `refuse(field)`     不合法的值该说什么（400 正文；客户端本地校验用同一套界）。
+ *   - `valid(field, raw)` **写侧**：严格，`undefined` = 拒。
+ *   - `read(field, raw)`  **读侧**：宽容（逐项丢坏项）；省略即与 `valid` 相同。
+ *   - `options`           控件候选集从哪来（'skills' / 'presets' / 'sections'）；没有候选集就省略。
+ *   - `list`              值是「有序数组」：读侧的逐项容错与 `normalizeSettings` 的截断告警都看它。
+ */
+const KIND_ENTRIES = Object.freeze({
+  boolean: Object.freeze({
+    refuse: field => `${field.key} must be true or false`,
+    valid: (field, raw) => validBoolean(raw),
+  }),
+  string: Object.freeze({
+    refuse: field =>
+      field.allowEmpty === true
+        ? `${field.key} must be a string of at most ${field.maxLength} characters (empty means "use the default")`
+        : `${field.key} must be a non-empty string of at most ${field.maxLength} characters`,
+    valid: (field, raw) => {
+      if (typeof raw !== 'string') return undefined;
+      if (raw.length > field.maxLength) return undefined;
+      if (field.allowEmpty === true) return raw;
+      if (raw.trim() === '') return undefined;
+      return raw;
+    },
+  }),
+  integer: Object.freeze({
+    refuse: field => `${field.key} must be an integer between ${field.min} and ${field.max}`,
+    valid: (field, raw) => {
+      const value = integerValue(raw);
+      if (value === undefined) return undefined;
+      return value < field.min || value > field.max ? undefined : value;
+    },
+  }),
+  enum: Object.freeze({
+    refuse: field => `${field.key} must be one of: ${field.allowValues.join(', ')}`,
+    // 严格相等：不折叠大小写、不 trim —— 内部值只有 allowValues 里那几个英文串。
+    valid: (field, raw) => (typeof raw === 'string' && field.allowValues.includes(raw) ? raw : undefined),
+  }),
+  skill: Object.freeze({
+    refuse: field =>
+      `${field.key} must be a skill name (lowercase letters, digits and single hyphens), at most ${field.maxLength} characters`,
+    valid: (field, raw) => (itemAccepted(field, raw, SKILL_NAME) ? raw : undefined),
+    options: 'skills',
+  }),
+  skillList: Object.freeze({
+    refuse: listRefuse,
+    valid: (field, raw) => validList(field, raw, SKILL_NAME),
+    read: (field, raw) => sanitizeList(field, raw, SKILL_NAME),
+    list: true,
+    options: 'skills',
+  }),
+  presetList: Object.freeze({
+    refuse: listRefuse,
+    valid: (field, raw) => validList(field, raw, PRESET_ID),
+    read: (field, raw) => sanitizeList(field, raw, PRESET_ID),
+    list: true,
+    options: 'presets',
+  }),
+  sectionList: Object.freeze({
+    refuse: listRefuse,
+    valid: (field, raw) => validList(field, raw, SEGMENT_NAME),
+    read: (field, raw) => sanitizeList(field, raw, SEGMENT_NAME),
+    list: true,
+    options: 'sections',
+  }),
+  keybinding: Object.freeze({
+    refuse: field =>
+      `${field.key} must be a key combination like Ctrl+Alt+Shift+S (modifiers Ctrl/Alt/Shift/Meta in that order + one key)`,
+    // 合法就返回归一后的规范串（语义见下方 normalizeKeybinding 的 Grammar）。
+    valid: (field, raw) => normalizeKeybinding(raw),
+  }),
+});
+
+/** 支持的控件 / 校验类别（= 上面那张表的键，顺序即表序）。 */
+export const KINDS = Object.freeze(Object.keys(KIND_ENTRIES));
+
+/** 一个 kind 的登记项；认不得的 kind 按 `string` 处理（与收敛前的老行为相同）。 */
+function kindEntry(field) {
+  return KIND_ENTRIES[field.kind] ?? KIND_ENTRIES.string;
+}
 /**
  * 已退役的设置键：不出现在 FIELDS，也不得由页面再写入。
  * 读侧 normalizeSettings 对它们静默丢弃（既不进 settings，也不计 unknown / dropped、不告警）；
@@ -277,30 +409,7 @@ export function fieldFor(key) {
 
 /** 一个不合法的值该说什么：宿主的 400 正文，客户端的本地校验用同一套界。 */
 export function refuseMessage(field) {
-  if (field.kind === 'boolean') return `${field.key} must be true or false`;
-  if (field.kind === 'enum') return `${field.key} must be one of: ${field.allowValues.join(', ')}`;
-  if (field.kind === 'skill') {
-    return `${field.key} must be a skill name (lowercase letters, digits and single hyphens), at most ${field.maxLength} characters`;
-  }
-  if (field.kind === 'skillList') {
-    return `${field.key} must be a list of at most ${field.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${field.maxLength} characters`;
-  }
-  if (field.kind === 'presetList') {
-    return `${field.key} must be a list of at most ${field.maxItems} unique agent preset ids, each at most ${field.maxLength} characters`;
-  }
-  if (field.kind === 'sectionList') {
-    return `${field.key} must be a list of at most ${field.maxItems} unique section names (lowercase letters, digits and . : -), each at most ${field.maxLength} characters`;
-  }
-  if (field.kind === 'keybinding') {
-    return `${field.key} must be a key combination like Ctrl+Alt+Shift+S (modifiers Ctrl/Alt/Shift/Meta in that order + one key)`;
-  }
-  if (field.kind === 'integer') {
-    return `${field.key} must be an integer between ${field.min} and ${field.max}`;
-  }
-  if (field.allowEmpty === true) {
-    return `${field.key} must be a string of at most ${field.maxLength} characters (empty means "use the default")`;
-  }
-  return `${field.key} must be a non-empty string of at most ${field.maxLength} characters`;
+  return kindEntry(field).refuse(field);
 }
 
 /**
@@ -317,142 +426,29 @@ function integerValue(raw) {
 /**
  * 校验一个值：通过就返回规范化后的值，否则 `undefined`。
  * 布尔接受 `true` / `false` 与它们的字符串写法（设置页与手改的 JSON 都走这条路）。
+ * 每种 kind 的判据只写在 `KIND_ENTRIES` 的 `valid` 里 —— 这张表只在这一处被查。
  */
 export function validValue(field, raw) {
-  if (field.kind === 'boolean') {
-    if (raw === true || raw === false) return raw;
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return undefined;
-  }
-  if (field.kind === 'enum') {
-    // 严格相等：不折叠大小写、不 trim —— 内部值只有 allowValues 里那几个英文串。
-    if (typeof raw !== 'string') return undefined;
-    return field.allowValues.includes(raw) ? raw : undefined;
-  }
-  if (field.kind === 'skill') {
-    // 技能名语法与 DSH 的 isSkillName 一致：小写字母/数字，段间单连字符；含 / \\ .. 即拒（防路径穿越）。
-    if (typeof raw !== 'string') return undefined;
-    if (raw.length > field.maxLength) return undefined;
-    return SKILL_NAME.test(raw) ? raw : undefined;
-  }
-  if (field.kind === 'skillList') {
-    // 有序技能名数组：可空、每项合法技能名、不许重复、不超条目上限。返回规范化后的新数组。
-    if (!Array.isArray(raw)) return undefined;
-    if (raw.length > field.maxItems) return undefined;
-    const seen = new Set();
-    const out = [];
-    for (const item of raw) {
-      if (typeof item !== 'string') return undefined;
-      if (item.length > field.maxLength) return undefined;
-      if (!SKILL_NAME.test(item)) return undefined;
-      if (seen.has(item)) return undefined;
-      seen.add(item);
-      out.push(item);
-    }
-    return out;
-  }
-  if (field.kind === 'presetList') {
-    // 有序 preset id 数组：可空、每项合法、不许重复、不超条目上限。返回规范化后的新数组。
-    if (!Array.isArray(raw)) return undefined;
-    if (raw.length > field.maxItems) return undefined;
-    const seen = new Set();
-    const out = [];
-    for (const item of raw) {
-      if (typeof item !== 'string') return undefined;
-      if (item.length === 0 || item.length > field.maxLength) return undefined;
-      if (!PRESET_ID.test(item)) return undefined;
-      if (seen.has(item)) return undefined;
-      seen.add(item);
-      out.push(item);
-    }
-    return out;
-  }
-  if (field.kind === 'sectionList') {
-    // 有序段名数组（存「不过滤」的段）：可空、每项合法段名、不许重复、不超条目上限。
-    if (!Array.isArray(raw)) return undefined;
-    if (raw.length > field.maxItems) return undefined;
-    const seen = new Set();
-    const out = [];
-    for (const item of raw) {
-      if (typeof item !== 'string') return undefined;
-      if (item.length === 0 || item.length > field.maxLength) return undefined;
-      if (!SEGMENT_NAME.test(item)) return undefined;
-      if (seen.has(item)) return undefined;
-      seen.add(item);
-      out.push(item);
-    }
-    return out;
-  }
-  if (field.kind === 'keybinding') {
-    // 规范串：合法返回归一后的规范串，否则 undefined。语义见上方 normalizeKeybinding 的 Grammar。
-    const normalized = normalizeKeybinding(raw);
-    return normalized === undefined ? undefined : normalized;
-  }
-  if (field.kind === 'integer') {
-    const value = integerValue(raw);
-    if (value === undefined) return undefined;
-    if (value < field.min || value > field.max) return undefined;
-    return value;
-  }
-  if (typeof raw !== 'string') return undefined;
-  if (raw.length > field.maxLength) return undefined;
-  if (field.allowEmpty === true) return raw;
-  if (raw.trim() === '') return undefined;
-  return raw;
+  return kindEntry(field).valid(field, raw);
 }
 
 /**
- * 读文件时的宽容版 skillList 校验：数组里**逐项**丢掉坏项（非字符串 / 空串 / 超长 / 非法技能名 /
- * 重复项），保留好项（保序、去重、最多 `maxItems` 条）。非数组返回 `undefined`（调用方按 dropped 处理）。
+ * 读文件时的宽容版列表校验：数组里**逐项**丢掉坏项（非字符串 / 空串 / 超长 / 语法不合 / 重复项），
+ * 保留好项（保序、去重、最多 `maxItems` 条）。非数组返回 `undefined`（调用方按 dropped 处理）。
  * 与 `validValue` 的严格面相对：写半边（POST）整表拒，读半边（normalizeSettings）逐项容错。
+ *
+ * 三个导出名只是把同一个 `sanitizeList` 绑到各自的项规则上（名字不动：消费方与自测按名字取）。
  */
 export function sanitizePresetList(field, raw) {
-  if (!Array.isArray(raw)) return undefined;
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    if (item.length === 0 || item.length > field.maxLength) continue;
-    if (!PRESET_ID.test(item)) continue;
-    if (seen.has(item)) continue;
-    seen.add(item);
-    out.push(item);
-    if (out.length >= field.maxItems) break;
-  }
-  return out;
+  return sanitizeList(field, raw, PRESET_ID);
 }
 
 export function sanitizeSkillList(field, raw) {
-  if (!Array.isArray(raw)) return undefined;
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    if (item.length === 0 || item.length > field.maxLength) continue;
-    if (!SKILL_NAME.test(item)) continue;
-    if (seen.has(item)) continue;
-    seen.add(item);
-    out.push(item);
-    if (out.length >= field.maxItems) break;
-  }
-  return out;
+  return sanitizeList(field, raw, SKILL_NAME);
 }
 
 export function sanitizeSectionList(field, raw) {
-  if (!Array.isArray(raw)) return undefined;
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    if (item.length === 0 || item.length > field.maxLength) continue;
-    if (!SEGMENT_NAME.test(item)) continue;
-    if (seen.has(item)) continue;
-    seen.add(item);
-    out.push(item);
-    if (out.length >= field.maxItems) break;
-  }
-  return out;
+  return sanitizeList(field, raw, SEGMENT_NAME);
 }
 
 /**
@@ -479,11 +475,9 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       unknown.push(key);
       continue;
     }
-    const accepted =
-      field.kind === 'skillList' ? sanitizeSkillList(field, value)
-      : field.kind === 'presetList' ? sanitizePresetList(field, value)
-      : field.kind === 'sectionList' ? sanitizeSectionList(field, value)
-      : validValue(field, value);
+    const entry = kindEntry(field);
+    // 读侧：列表类走各自的宽容面，其余就是写侧那一条判据。
+    const accepted = (entry.read ?? entry.valid)(field, value);
     if (accepted === undefined) {
       dropped.push(key);
       logger?.warn?.(
@@ -491,7 +485,7 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
       );
       continue;
     }
-    if ((field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') && Array.isArray(value) && accepted.length < value.length) {
+    if (entry.list === true && Array.isArray(value) && accepted.length < value.length) {
       logger?.warn?.(
         `adg-settings: trimming ${key} in ${where} to ${accepted.length}/${value.length} valid unique entries`,
       );
@@ -527,23 +521,22 @@ export function buildEffective({ stored = {}, configured = {}, defaults = DEFAUL
 
 /**
  * 交给客户端 half 的登记表：只有数据、没有函数，可以原样 JSON 化。
- * `kind: 'skill'` / `'skillList'` 的字段附带 `options: [{value, label}]`（由宿主实时枚举技能根得到）；
- * `kind: 'presetList'` 的字段同样附 `options`（由宿主实时向 agentPresets 服务问出来）。
- * 客户端照 `options` 画控件；其余字段原样。
+ * 带候选集的 kind（`KIND_ENTRIES` 的 `options` 那一格）附带 `options: [{value, label, …}]`：
+ * 技能 / 技能清单来自宿主实时枚举的技能根，presetList 来自宿主向 agentPresets 服务现问出来的
+ * 全部 preset，sectionList 来自当前 global 段的段名。客户端照 `options` 画控件；其余字段原样。
  * @param {string[]} [skillNames] 当前可用技能名（缺省空数组）
  * @param {{value: string, label: string}[]} [presetOptions] 当前可选的 preset（缺省空数组）
+ * @param {{value: string, label: string}[]} [sectionOptions] 当前可选的段（缺省空数组）
  */
 export function describeFields(skillNames = [], presetOptions = [], sectionOptions = []) {
+  const pools = { skills: skillNames, presets: presetOptions, sections: sectionOptions };
   return FIELDS.map((field) => {
-    if (field.kind === 'skill' || field.kind === 'skillList') {
-      return { ...field, options: skillNames.map((value) => ({ value, label: value })) };
-    }
-    if (field.kind === 'presetList') {
-      return { ...field, options: presetOptions.map((option) => ({ ...option })) };
-    }
-    if (field.kind === 'sectionList') {
-      return { ...field, options: sectionOptions.map((option) => ({ ...option })) };
-    }
-    return { ...field };
+    const source = kindEntry(field).options;
+    if (source === undefined) return { ...field };
+    // 技能名是字符串（选项值与显示名同形），preset / 段是 {value, label, …}：两种都拷成新对象再发出去。
+    return {
+      ...field,
+      options: pools[source].map((option) => (typeof option === 'string' ? { value: option, label: option } : { ...option })),
+    };
   });
 }

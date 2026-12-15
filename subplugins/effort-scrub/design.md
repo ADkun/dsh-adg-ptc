@@ -20,7 +20,7 @@ last_reviewed: 2026-12-14
 - 依赖：`@deepseek-aidsh-client-ui-model-selection` 注册的客户端服务 `ctx.modelDirectories`（经 `directoryFor(sessionId)` 拿会话目录，`store` 读快照，`select()` 提交）。这是**运行时服务依赖**，不是包依赖：本包 `peerDependencies` 为空、`client.js` 不 import 任何模块。
 - 依赖：DSH Web 客户端的公开 DOM 契约 —— 模型位按钮内的 `[data-provider-id]` / `[data-model-id]`（模型名 span）、按钮的 `aria-haspopup="menu"`、会话号 `[data-conversation-session]`。
 - 被依赖：无（没有模块 import 本包；它不注册工具、不开路由）。
-- 跨模块改动路由：改档位口径先读官方 `dsh-client-ui-model-selection` 的 `ModelSelect.tsx`（`effortChoices` / `chooseEffort`）；改装载形状读 `install.ps1` 的 2b-14 / 4c-28 / 4c-29。
+- 跨模块改动路由：改档位口径先读官方 `dsh-client-ui-model-selection` 的 `ModelSelect.tsx`（`effortChoices` / `chooseEffort`）；改装载形状读 `install.*` 的 2b / 4c 段。
 
 ## 核心数据模型
 

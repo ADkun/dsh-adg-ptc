@@ -34,7 +34,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | R7 | 关闭态是**与开启态同形同宽的灰色光晕**（1.5px 描边 `rgba(148,163,184,.95)` + 18px 外发光 `.42`，只换颜色），悬停转绿并浮出「超能已关 · 点开」；不新增任何常驻控件（图标、按钮、设置项都不加）。 | 用户定稿两条：①不做常驻控件、关闭是常态；②第一版做成 1px 灰线后实测"关掉以后基本看不见，除非 hover" —— 形状不变只换色，既保住"关闭是常态"的分量，又始终看得见这里可以点回来。 | `client.js` 的 `CSS`（`[data-on="0"]` 那一档）；`test/client.test.mjs` 的 CSS 形状用例 |
 | R8 | 浏览器半边只认公开 DOM 契约（`[data-conversation-content]` / `[data-conversation-session]` 取会话 id，`[data-composer-card]` 取输入框几何与圆角），禁止 import dsh 内部模块、禁止读别的插件的私有状态。 | 那是唯一跨版本稳定的接口；读内部模块会在升级时静默碎掉。另：光晕只裹输入框，不裹整页 —— 用户看过实物后的定稿。 | `client.js` 顶部注释；`test/client.test.mjs` 的假 DOM 只提供这三个契约 |
 | R9 | 禁止写死本机绝对路径或用户根。 | 默认路径按 `DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh` 逐级拼（`lib/state.mjs` 的 `homeDir` / `skillsDir`），技能根按 `DSH_HOME` → `~/.dsh`。 | `lib/state.mjs` |
-| R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时 pnpm 报 `os error 32` 是**预期**；安装脚本如实报告并继续。 | `install.ps1` 第 2b-13 / 4c-26 / 4c-27 步 |
+| R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时 pnpm 报 `os error 32` 是**预期**；安装脚本如实报告并继续。 | `install.*` 的 2b / 4c 段 |
 | R11 | 路由必须走同源栅栏（回环 Host + 非 cross-site + Origin/Referer 与 Host 同源），禁止放宽成"任意 Host 都能写"。 | 它写的是会影响系统提示词的状态；放开就等于给任意网页一个改提示词的入口。 | `index.mjs` 的 `rejectionFor`；`test/index.test.mjs` 的栅栏用例 |
 | R12 | 光晕/命中带的 `z-index` 必须**高于输入框底座**（dsh 的 `.composerSeat` 为 `z-index:9`），当前取 30/31/32；禁止回落到 9 以下。 | 它们是 append 到 `body` 的 `fixed` 元素。压在 9 之下时只有底座顶部那 36px 透明渐变里的一小段顶边露得出来，左右/下边被底座和贴在其上的「任务」面板盖住，命中带也被盖住 —— 表现为"有任务面板时绿光晕消失、点不动"（用户 2026-12 报的真实故障）。抬高后整个矩形（含左右两边）都在最上层，即便上方被盖住也能看见、点得到。 | `client.js` 的 `CSS`（`z-index:30/31/32`）；`test/client.test.mjs` 的「z-index 高于 composerSeat」用例 |
 | R13 | 快捷键的**唯一语义**是"切换当前会话"，与点光晕走同一条 `toggle()`；匹配只用 `event.code` + 四个修饰键的精确布尔，禁止按 `event.key`（Shift 会改大小写）。规范串 Grammar 的三处实现（本包 `lib/hotkey.mjs`、设置页 `schema.mjs` 的 `normalizeKeybinding`、设置页录制 `client.js`）必须一致，由漂移用例钉住。 | 按 `event.key` 匹配会让"带 Shift"与"不带 Shift"两种组合互相错位；三处 Grammar 任一处漂移都会导致"设置页存下的键与运行时认的键对不上"。 | `lib/hotkey.mjs` + `subplugins/settings/test/settings.test.mjs` 的 superPowerShortcut 漂移用例 |
@@ -48,9 +48,11 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 改光晕的样子 / 命中带几何 / 悬停文案 / z-index | [design.md](design.md) 的「界面」 | `client.js` 的 `CSS` / `bandsOf` / `hintFor` |
 | 改快捷键（默认值 / 匹配规则 / 规范串 Grammar） | [design.md](design.md) 的「快捷键」 | `lib/hotkey.mjs` + `lib/user-settings.mjs` + `index.mjs` 的 `shortcutPayload` + `client.js` 的 `matchesChord` |
 | 改快捷键在设置页的绑定项 | `subplugins/settings/lib/schema.mjs` 的 `superPowerShortcut` 登记 | `subplugins/settings/client.js` 的 `KeybindingControl` / DICT |
-| 改装载形状 | `install.ps1` 的第 2b-13 / 4c-26 / 4c-27 步 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
+| 改装载形状 | `install.*` 的 2b / 4c 段 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
 | 改「预算」正文本身 | `$DSH_HOME/adg-super-power.md`（用户文件，本仓库不存） | 出厂种子在 `defaults/adg-super-power.txt` |
 | 改思维框架正文 | `skills/thinking-framework/SKILL.md`（与 `adg-skill-inject` 同一份，改它两边一起变） | [design.md](design.md) 的「迁移账」 |
+
+**`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取（开关与快捷键）在 `lib/user-settings.mjs`。
 
 ## 文档（真相与判据）
 
@@ -60,7 +62,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
-| `subplugins/super-power/` 任何文件 | 重装子插件（`install.ps1` 第 2b-13 / 4c-26 / 4c-27 步）+ **重启 dsh** + 新会话（section 在 agent 创建那一刻注册；`client.js` 随 web 包加载） | `cd subplugins/super-power && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」逐条走 |
+| `subplugins/super-power/` 任何文件 | 重装子插件（`install.*` 的 2b / 4c 段）+ **重启 dsh** + 新会话（section 在 agent 创建那一刻注册；`client.js` 随 web 包加载） | `cd subplugins/super-power && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」逐条走 |
 | 只改 `$DSH_HOME/adg-super-power.md` 的正文 | **下一轮请求就生效，不用重启**（两个 section 的 text 都是 provider） | 改一行 → 下一条消息里看系统提示词那段是否变了 |
 | 只改设置页里的「超能快捷键」 | **保存即生效、不用重启**：`/config` 每次现读 `adg-settings.json`；已打开会话靠 `adg:settings:saved` 事件重取 | 改绑定 → 回到会话按新组合键看光晕切换 |
 | 只改某个会话的开关（点光晕 / 快捷键） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕变同形灰光 → 再点回来 → 重启 dsh 后该会话仍是关的 |

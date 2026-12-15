@@ -40,6 +40,10 @@ last_reviewed: 2026-12-15
 
 `allowEmpty` 与 `multiline` 是**修饰**，不是新的 `kind`：它们只影响「这个字符串允许什么值」与「客户端画成什么控件」，宿主的 `validValue` / `refuseMessage` 与客户端的控件选择都读同一条登记项 —— 所以加一个多行可空文本项仍然只是「加一条登记 + 两条文案」。
 
+**九种 kind 各自一条登记项**（`KIND_ENTRIES`）：每条给出 `refuse`（拒绝文案）/ `valid`（写半边判据）/ `read`（读半边宽容口径）/ `options`（要不要候选集）/ `list`（是不是有序列表）。`KINDS = Object.keys(KIND_ENTRIES)`（顺序即页面顺序），`kindEntry(kind)` 对认不得的 kind 回落 `string`（与老行为一致 —— 认不得的 kind 不会让整页崩）。新增一种 kind ＝ 表里加一条 + 客户端 `VIEWS` 里加一行；`validValue` / `refuseMessage` / 三个 `sanitize*` / `normalizeSettings` 的分发与 trimming 告警都只查表，**不用再改分支**。
+
+浏览器半边是同一张表的镜像：`KIND_FACETS`（`draft` 草稿值 / `check` 提交前自检 / `body` 正文渲染 / `display` 列表展示 —— `TEXT_FACETS` 由 `string` 与 `skill` 共用，`LIST_SHAPE` 与 `checkOrderedList` 共用）与 `VIEWS`（每种 kind 一个 `view*` 函数加一个控件：`viewBoolean` / `viewString` / `viewInteger` / `viewEnum` / `viewSkill` / `viewOrderedList` / `viewSectionFilter` / `viewKeybinding`）。`multiline` 是字段修饰、不是 kind；`presetList` 的口味由 `viewOrderedList` 那一行给，`OrderedListControl` 自己不再判 kind。
+
 `kind: 'integer'` 现在有了**第一个使用者** `runCodeTimeoutSeconds`（默认 `300`、界 `1..3600`，经用户明确授权入页，见 `AGENTS.md` 的 R1 例外）——页面按 `min`/`max` 画数字输入、宿主按 `min`/`max` 判非法。它的校验分支另有自测用合成字段覆盖。新增整数项仍要先问用户（R2）。
 
 `kind: 'enum'`：界不是长度、也不是区间，而是一个**取值集合**（`allowValues`，冻结数组）。宿主只收与集合成员**严格相等**的字符串（不折叠大小写、不 trim），客户端照它画 `<select>`、选项文案走 `option.<键>.<值>`。**当前 `FIELDS` 里没有 enum 项**（原先的框架枚举项已改成下面的 `skill` kind）—— 它像 `integer` 一样是框架备好、由自测用合成字段覆盖的分支。
@@ -71,6 +75,7 @@ stored（<DSH_PROFILE_DIR | DSH_HOME | ~/.dsh>/adg-settings.json，见 2.3）  >
 - 落点：`<DSH_PROFILE_DIR> | <DSH_HOME> | <homedir()>/.dsh` + `/adg-settings.json`（`settingsFile()`）—— **优先 `DSH_PROFILE_DIR`**：宿主进程里它就是当前 profile 目录 ⇒ 真实落点是 `<profile>\adg-settings.json`，**不是**用户根那份。
 - 形状：一个 JSON 对象，逐键存值（`{"notifyTitle":"…","notifySound":false}`）。**写进去的只有页面认识的键**。
 - 写：`mkdirSync(recursive)` → 写 `${file}.tmp`（`mode 0o600`）→ `renameSync`（原子替换）。读不出来（不存在 / 不是 JSON / 不是对象）= 「还没保存过」，不是错误。
+- 文件名、落点优先序、宽容信封与两个 coercer（`validBoolean` / `validText`）由 `lib/settings-file.mjs` 提供 —— 那是 `tools/vendored/settings-file.mjs` 的**逐字副本**（六个消费方各一份，`node tools/vendored.mjs --check` 用字节判等）。**改它要改作者版再 `--write`**；本模块只把 `STORE_NAME` / `settingsFile` 原样再导出（`index.js`），消费方各自的业务读取（读哪几个键、缺项回落什么）留在它们自己的 `lib/user-settings.mjs`。
 
 ### 2.4 路由与页面
 
@@ -142,7 +147,7 @@ subplugins/skill-inject/lib/user-settings.mjs:
 ### 4.2 模块导出
 
 - `subplugins/settings/index.js`：`export const name = 'adg-settings'`、`export function apply(ctx, config = {})`、`export function settingsFile()`、`export const STORE_NAME`。**没有 `inject` 导出** —— `webServer` 是"问"来的（`ctx.inject(['webServer'], …)`），没有 HTTP 载体的 composition 只少一页设置，插件本身照常。
-- `subplugins/settings/lib/schema.mjs`：`KINDS` / `FIELDS` / `DEFAULTS` / `RETIRED_KEYS` / `fieldFor(key)` / `refuseMessage(field)` / `normalizeKeybinding(raw)` / `validValue(field, raw)` / `normalizeSettings(raw, logger?, where?)` → `{settings, unknown, dropped}` / `buildEffective({stored, configured, defaults})` → `{value, origin}` / `describeFields()`。
+- `subplugins/settings/lib/schema.mjs`：`KINDS` / `KIND_ENTRIES` / `FIELDS` / `DEFAULTS` / `RETIRED_KEYS` / `fieldFor(key)` / `refuseMessage(field)` / `normalizeKeybinding(raw)` / `validValue(field, raw)` / `normalizeSettings(raw, logger?, where?)` → `{settings, unknown, dropped}` / `buildEffective({stored, configured, defaults})` → `{value, origin}` / `describeFields()`。
 - `subplugins/settings/client.js`：`exports.apply` / `exports.inject = ['slots','locale']` / `exports.name`（ModuleLoader bundle 的三件套）。
 - `subplugins/notify/lib/user-settings.mjs`（消费方）：`STORE_NAME` / `MAX_TITLE_LENGTH` / `AUTO_DISMISS_MS` / `USER_DEFAULTS` / `settingsFile()` / `readUserDefaults(file?)` / `resolveRequest(args?, defaults?)`。
 - `subplugins/skill-inject/lib/user-settings.mjs`（第二个消费方）：`STORE_NAME` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `MAX_SKILLS` / `USER_DEFAULTS` / `factoryDefaults()` / `settingsFile()` / `readUserDefaults(file?)`，并由 `lib/section.mjs` 再导出纯内核常量与函数。它与 `adg-notify` 那份**故意各写一份**（同样的理由：不许 import 本包），两边同名常量靠 `subplugins/settings/test` 的漂移用例钉住。

@@ -40,6 +40,11 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "deploy": {
+      "extra": [
+        "cli.mjs"
+      ]
     }
   },
   "peerDependencies": {

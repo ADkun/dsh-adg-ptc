@@ -332,13 +332,6 @@ window.__ModuleLoader__.load({
       return String(text).replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
     }
 
-    /** 生效值 → 控件里的草稿：布尔是布尔，技能/预设列表是数组拷贝，其余（含 enum）一律先当字符串。 */
-    function draftValue(field, value) {
-      if (field.kind === 'boolean') return value === true;
-      if (field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') return Array.isArray(value) ? value.slice() : [];
-      return value === undefined || value === null ? '' : String(value);
-    }
-
     /** 段名合法语法（与宿主 lib/schema.mjs 的 SEGMENT_NAME 同一条；宿主仍权威校验，这里只为就地报错）。 */
     const SEGMENT_NAME = /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/;
 
@@ -399,101 +392,162 @@ window.__ModuleLoader__.load({
       ) !== null;
     }
 
+    // ── kind → 四处行为（一张表）────────────────────────────────────────────────
+    //
+    // 草稿形状 / 就地校验 / POST 还原 / 「当前生效」显示，四处以前各是一条 if 链：一个 kind 四份
+    // 判断，加一种就得改四处、漏一处就静默按字符串处理。现在每个 kind 只在这里写一行，四处共用；
+    // 认不得的 kind 退回文本（与收敛前的老行为逐字相同 —— 宿主是控制面的权威，客户端不越权报错）。
+    //
+    // 界（maxLength / min / max / maxItems / allowValues）一律来自宿主回报的 `fields[]`：
+    // 这里只写「怎么读这个 kind」，不写任何数值（R4：客户端不自己定义界）。
+
+    /** 文本类 kind（`string` / `skill`）：一个字符串，界只有 `maxLength`。 */
+    const TEXT_FACETS = Object.freeze({
+      draft: value => (value === undefined || value === null ? '' : String(value)),
+      check: (t, field, value) => {
+        const text = String(value ?? '');
+        if (text.length > field.maxLength) {
+          return fill(t('errText'), { label: t(field.labelKey), max: field.maxLength });
+        }
+        if (field.allowEmpty !== true && text.trim() === '') {
+          return fill(t('errText'), { label: t(field.labelKey), max: field.maxLength });
+        }
+        return '';
+      },
+      body: value => String(value ?? ''),
+      display: (t, field, value) => {
+        const text = String(value ?? '');
+        if (field.allowEmpty === true && text.trim() === '') return t('emptyValue');
+        if (field.multiline === true && text.length > 120) return `${text.slice(0, 120)}…`;
+        return text;
+      },
+    });
+
+    /** 列表类 kind 的草稿与请求体是同一个形状：数组拷贝（永不把 state 里的数组交出去）。 */
+    const LIST_SHAPE = value => (Array.isArray(value) ? value.slice() : []);
+
+    /**
+     * 「有序、可空、不许重复」的列表类 kind 共用的就地校验。
+     * 条数与每项长度取宿主回报的 `maxItems` / `maxLength`（R4）；错误文案按 kind 选（技能名 / preset id）。
+     */
+    function checkOrderedList(t, field, value, templateKey) {
+      const list = Array.isArray(value) ? value : null;
+      const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
+      const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
+      const bad =
+        list === null ||
+        list.length > maxItems ||
+        list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
+        new Set(list).size !== list.length;
+      return bad ? fill(t(templateKey), { label: t(field.labelKey), max: maxItems, maxLength }) : '';
+    }
+
+    const KIND_FACETS = {
+      boolean: {
+        draft: value => value === true,
+        check: () => '',
+        body: value => value === true,
+        display: (t, field, value) => (value === true ? t('on') : t('off')),
+      },
+      string: TEXT_FACETS,
+      // `skill` 就是「宿主按技能名语法校验的字符串」：四处行为与 string 相同，差别在控件（下拉）。
+      skill: TEXT_FACETS,
+      integer: {
+        draft: value => (value === undefined || value === null ? '' : String(value)),
+        check: (t, field, value) => {
+          const raw = String(value ?? '').trim();
+          const number = Number(raw);
+          if (!/^-?\d+$/.test(raw) || !Number.isInteger(number) || number < field.min || number > field.max) {
+            return fill(t('errInt'), { label: t(field.labelKey), min: field.min, max: field.max });
+          }
+          return '';
+        },
+        body: value => Number(value),
+        display: (t, field, value) => String(value ?? ''),
+      },
+      enum: {
+        draft: value => (value === undefined || value === null ? '' : String(value)),
+        // 界来自宿主回报的 `allowValues`，这里不写第二份界（R4）。
+        check: (t, field, value) => {
+          const values = Array.isArray(field.allowValues) ? field.allowValues : [];
+          return values.includes(String(value ?? '')) ? '' : fill(t('errEnum'), { label: t(field.labelKey) });
+        },
+        body: value => String(value ?? ''),
+        display: (t, field, value) => t(`option.${field.key}.${String(value ?? '')}`),
+      },
+      skillList: {
+        draft: LIST_SHAPE,
+        check: (t, field, value) => checkOrderedList(t, field, value, 'errSkillList'),
+        body: LIST_SHAPE,
+        display: (t, field, value) => {
+          const list = Array.isArray(value) ? value : [];
+          return list.length === 0 ? t('skillEmpty') : list.join(' → ');
+        },
+      },
+      presetList: {
+        draft: LIST_SHAPE,
+        check: (t, field, value) => checkOrderedList(t, field, value, 'errPresetList'),
+        body: LIST_SHAPE,
+        display: (t, field, value) => {
+          const list = Array.isArray(value) ? value : [];
+          return list.length === 0 ? t('presetEmpty') : list.join(' → ');
+        },
+      },
+      sectionList: {
+        draft: LIST_SHAPE,
+        check: (t, field, value) => {
+          // 段名数组：条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义数值界）。
+          const shape = checkOrderedList(t, field, value, 'errSectionList');
+          if (shape !== '') return shape;
+          // 段名语法就地校验（与宿主 schema.mjs 的 SEGMENT_NAME 同规则：小写字母/数字，段间用 . : - 连接）；
+          // 非法字符 / 大写 / 空白在这里直接报错，省一次往返。宿主侧校验仍保留、仍是权威。
+          const illegal = (Array.isArray(value) ? value : []).find(item => !SEGMENT_NAME.test(item));
+          return illegal === undefined ? '' : fill(t('errSectionName'), { label: t(field.labelKey), item: illegal });
+        },
+        body: LIST_SHAPE,
+        display: (t, field, value) => {
+          const list = Array.isArray(value) ? value : [];
+          return list.length === 0 ? t('sectionFilterAllFiltered') : list.join(', ');
+        },
+      },
+      keybinding: {
+        draft: value => (value === undefined || value === null ? '' : String(value)),
+        // 规范串 Grammar 与宿主 normalizeKeybinding 同一条（宿主仍权威校验）。
+        check: (t, field, value) =>
+          isValidKeybinding(String(value ?? '')) ? '' : fill(t('errKeybinding'), { label: t(field.labelKey) }),
+        body: value => String(value ?? ''),
+        display: (t, field, value) => String(value ?? ''),
+      },
+    };
+
+    /** 一个 kind 的四处行为；认不得的 kind 按文本处理（老行为）。 */
+    function facetsOf(field) {
+      return KIND_FACETS[field.kind] ?? TEXT_FACETS;
+    }
+
+    /** 生效值 → 控件里的草稿。 */
+    function draftValue(field, value) {
+      return facetsOf(field).draft(value);
+    }
+
     /**
      * 本地校验：界来自宿主回报的 `fields[]`（这里不写第二份界）。
      * 返回错误文案或 `''`；宿主仍会独立校验一次，它才是权威。
      */
     function checkField(t, field, draft) {
-      if (field.kind === 'boolean') return '';
-      if (field.kind === 'sectionList') {
-        // 段名数组：条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义数值界）。
-        const list = Array.isArray(draft) ? draft : null;
-        const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
-        const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
-        const badShape =
-          list === null ||
-          list.length > maxItems ||
-          list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
-          new Set(list).size !== list.length;
-        if (badShape) return fill(t('errSectionList'), { label: t(field.labelKey), max: maxItems, maxLength });
-        // 段名语法就地校验（与宿主 schema.mjs 的 SEGMENT_NAME 同规则：小写字母/数字，段间用 . : - 连接）；
-        // 非法字符 / 大写 / 空白在这里直接报错，省一次往返。宿主侧校验仍保留、仍是权威。
-        const illegal = list.find(item => !SEGMENT_NAME.test(item));
-        if (illegal !== undefined) return fill(t('errSectionName'), { label: t(field.labelKey), item: illegal });
-        return '';
-      }
-      if (field.kind === 'skillList' || field.kind === 'presetList') {
-        // 列表就是数组；条数与每项长度用宿主回报的 maxItems / maxLength（R4：客户端不自己定义界）。
-        // presetList 与 skillList 的界同形、只是报错文案不同（列表里装的是 preset id）。
-        const list = Array.isArray(draft) ? draft : null;
-        const maxItems = Number.isInteger(field.maxItems) ? field.maxItems : Infinity;
-        const maxLength = Number.isInteger(field.maxLength) ? field.maxLength : Infinity;
-        const bad =
-          list === null ||
-          list.length > maxItems ||
-          list.some(item => typeof item !== 'string' || item.length === 0 || item.length > maxLength) ||
-          new Set(list).size !== list.length;
-        const template = field.kind === 'presetList' ? t('errPresetList') : t('errSkillList');
-        return bad ? fill(template, { label: t(field.labelKey), max: maxItems, maxLength }) : '';
-      }
-      if (field.kind === 'enum') {
-        // 界来自宿主回报的 `allowValues`，这里不写第二份界（R4）。
-        const values = Array.isArray(field.allowValues) ? field.allowValues : [];
-        return values.includes(String(draft ?? '')) ? '' : fill(t('errEnum'), { label: t(field.labelKey) });
-      }
-      if (field.kind === 'integer') {
-        const raw = String(draft ?? '').trim();
-        const value = Number(raw);
-        if (!/^-?\d+$/.test(raw) || !Number.isInteger(value) || value < field.min || value > field.max) {
-          return fill(t('errInt'), { label: t(field.labelKey), min: field.min, max: field.max });
-        }
-        return '';
-      }
-      if (field.kind === 'keybinding') {
-        return isValidKeybinding(String(draft ?? '')) ? '' : fill(t('errKeybinding'), { label: t(field.labelKey) });
-      }
-      const text = String(draft ?? '');
-      if (text.length > field.maxLength) {
-        return fill(t('errText'), { label: t(field.labelKey), max: field.maxLength });
-      }
-      if (field.allowEmpty !== true && text.trim() === '') {
-        return fill(t('errText'), { label: t(field.labelKey), max: field.maxLength });
-      }
-      return '';
+      return facetsOf(field).check(t, field, draft);
     }
 
     /** 一次 POST 的请求体：按 kind 还原类型（开关不能当字符串发出去；enum 就是那个字符串）。 */
     function requestBody(fields, draft) {
       const body = {};
-      for (const field of fields) {
-        if (field.kind === 'boolean') body[field.key] = draft[field.key] === true;
-        else if (field.kind === 'skillList' || field.kind === 'presetList' || field.kind === 'sectionList') {
-          body[field.key] = Array.isArray(draft[field.key]) ? draft[field.key].slice() : [];
-        }
-        else if (field.kind === 'integer') body[field.key] = Number(draft[field.key]);
-        else if (field.kind === 'enum') body[field.key] = String(draft[field.key] ?? '');
-        else body[field.key] = String(draft[field.key] ?? '');
-      }
+      for (const field of fields) body[field.key] = facetsOf(field).body(draft[field.key]);
       return body;
     }
 
-    /** 「当前生效」里的一个值：开关说开/关，enum 说选项文案，别的原样。 */
+    /** 「当前生效」里的一个值：开关说开/关，enum 说选项文案，空列表说「空」，别的原样。 */
     function displayValue(t, field, value) {
-      if (field.kind === 'boolean') return value === true ? t('on') : t('off');
-      if (field.kind === 'sectionList') {
-        const list = Array.isArray(value) ? value : [];
-        return list.length === 0 ? t('sectionFilterAllFiltered') : list.join(', ');
-      }
-      if (field.kind === 'skillList' || field.kind === 'presetList') {
-        const list = Array.isArray(value) ? value : [];
-        const emptyKey = field.kind === 'presetList' ? 'presetEmpty' : 'skillEmpty';
-        return list.length === 0 ? t(emptyKey) : list.join(' → ');
-      }
-      if (field.kind === 'enum') return t(`option.${field.key}.${String(value ?? '')}`);
-      const text = String(value ?? '');
-      if (field.allowEmpty === true && text.trim() === '') return t('emptyValue');
-      if (field.multiline === true && text.length > 120) return `${text.slice(0, 120)}…`;
-      return text;
+      return facetsOf(field).display(t, field, value);
     }
 
     /** 一格的值来自哪一层。 */
@@ -511,14 +565,10 @@ window.__ModuleLoader__.load({
      * 两种 kind 只有文案与「项的显示名」不同：预设项的 value 是 id，显示用候选里的 label
      * （`display name (id)`），这样用户看见的是 preset 的名字而不是一个裸 id。
      */
-    function OrderedListControl({ t, field, value, locked, error, onChange }) {
+    function OrderedListControl({ t, field, value, locked, error, onChange, keys, useOptionLabel }) {
       const list = Array.isArray(value) ? value : [];
       const options = Array.isArray(field.options) ? field.options : [];
       const available = options.filter(option => !list.includes(option.value));
-      const isPreset = field.kind === 'presetList';
-      const keys = isPreset
-        ? { empty: 'presetEmpty', pick: 'presetPick', add: 'presetAdd', remove: 'presetRemove', up: 'presetUp', down: 'presetDown' }
-        : { empty: 'skillEmpty', pick: 'skillPick', add: 'skillAdd', remove: 'skillRemove', up: 'skillUp', down: 'skillDown' };
       const [pick, setPick] = useState('');
 
       const add = () => {
@@ -536,7 +586,7 @@ window.__ModuleLoader__.load({
         onChange(next);
       };
       const labelOf = item => {
-        if (!isPreset) return item;
+        if (useOptionLabel !== true) return item;
         const option = options.find(candidate => candidate.value === item);
         return option === undefined ? item : option.label;
       };
@@ -675,6 +725,164 @@ window.__ModuleLoader__.load({
         h('span', { className: 'as_hint' }, t(field.hintKey)));
     }
 
+    // ── kind → 控件（一张表）────────────────────────────────────────────────────
+    //
+    // 每个 kind 一个视图函数，控件选择只查 `VIEWS`；认不得的 kind 退回文本输入（与收敛前的老行为
+    // 相同）。所有界与文案都来自宿主回报的 `fields[]`（R4：客户端不自己定义界）。
+    //
+    // 视图拿到的 props：{ key, t, field, value, locked, error, onChange, tall, onToggleTall }
+    // value 是**草稿**值（不是生效值），error 是 checkField 的返回（'' 表示没问题）。
+
+    /** 下拉控件：`skill`（候选＝技能根）与 `enum`（候选＝allowValues）共用，选项由调用方算好。 */
+    function SelectControl({ t, field, value, locked, error, onChange, options }) {
+      return h('div', { className: 'as_opt', key: field.key },
+        h('select', {
+          className: error === '' ? 'as_select' : 'as_select as_inputBad',
+          value,
+          disabled: locked,
+          'aria-label': t(field.labelKey),
+          onChange: event => onChange(event.target.value),
+        }, options.map(option => h('option', { key: option.value, value: option.value }, option.label))),
+        h('label', { className: 'as_optText' },
+          h('span', { className: 'as_optLabel' }, t(field.labelKey)),
+          h('span', { className: 'as_hint' }, t(field.hintKey)),
+          error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
+    }
+
+    /** 开关（`boolean`）：命中区是整行标签，不是那个小方框。 */
+    function viewBoolean({ t, field, value, locked, onChange }) {
+      return h('div', { className: 'as_opt', key: field.key },
+        h('label', { className: 'as_switch' },
+          h('input', {
+            type: 'checkbox',
+            checked: value === true,
+            disabled: locked,
+            'aria-label': t(field.labelKey),
+            onChange: event => onChange(event.target.checked),
+          }),
+          h('span', { className: 'as_track', 'aria-hidden': 'true' }, h('span', { className: 'as_knob' }))),
+        h('label', { className: 'as_optText' },
+          h('span', { className: 'as_optLabel' }, t(field.labelKey)),
+          h('span', { className: 'as_hint' }, t(field.hintKey))));
+    }
+
+    /**
+     * 技能下拉（`skill`）：候选来自宿主 GET 时枚举技能根塞进来的 `options`（R4）。
+     * 当前值若已不在候选里（技能被移除），原样补一条，避免下拉静默改值。
+     */
+    function viewSkill({ t, field, value, locked, error, onChange }) {
+      const options = Array.isArray(field.options) ? field.options : [];
+      const current = String(value ?? '');
+      const list = options.slice();
+      if (current !== '' && !list.some(option => option.value === current)) {
+        list.unshift({ value: current, label: current });
+      }
+      return h(SelectControl, { t, field, value: current, locked, error, onChange, options: list });
+    }
+
+    /** 枚举下拉（`enum`）：候选是宿主回报的 `allowValues`，文案走 `option.<键>.<值>`。 */
+    function viewEnum({ t, field, value, locked, error, onChange }) {
+      const values = Array.isArray(field.allowValues) ? field.allowValues : [];
+      const options = values.map(option => ({ value: option, label: t(`option.${field.key}.${option}`) }));
+      return h(SelectControl, { t, field, value: value ?? '', locked, error, onChange, options });
+    }
+
+    /** 有序列表（`skillList` / `presetList`）：可增删、可上下移。 */
+    function viewOrderedList({ t, field, value, locked, error, onChange }) {
+      // 两种 kind 只有文案与「项的显示名」不同：预设项的 value 是 id，显示用候选里的 label
+      // （`display name (id)`），这样用户看见的是 preset 的名字而不是一个裸 id。
+      const preset = field.kind === 'presetList';
+      const keys = preset
+        ? { empty: 'presetEmpty', pick: 'presetPick', add: 'presetAdd', remove: 'presetRemove', up: 'presetUp', down: 'presetDown' }
+        : { empty: 'skillEmpty', pick: 'skillPick', add: 'skillAdd', remove: 'skillRemove', up: 'skillUp', down: 'skillDown' };
+      return h(OrderedListControl, { key: field.key, t, field, value, locked, error, onChange, keys, useOptionLabel: preset });
+    }
+
+    /** 段过滤（`sectionList`）：逐段一个「不过滤」复选框。 */
+    function viewSectionFilter({ t, field, value, locked, error, onChange }) {
+      return h(SectionFilterControl, { key: field.key, t, field, value, locked, error, onChange });
+    }
+
+    /** 快捷键（`keybinding`）：显示规范串、录制、恢复默认。 */
+    function viewKeybinding({ t, field, value, locked, error, onChange }) {
+      return h(KeybindingControl, { key: field.key, t, field, value, locked, error, onChange });
+    }
+
+    /** 输入框的共同外壳：标签 + 控件 + 错误行 + 提示（单行与多行共用这个排法）。 */
+    function inputField({ t, field, error, input }) {
+      return h('div', { className: 'as_field', key: field.key },
+        h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
+        h('input', input),
+        error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
+        h('span', { className: 'as_hint' }, t(field.hintKey)));
+    }
+
+    /** 三种输入控件共用的那几格 props（值 / 禁用 / 无障碍标签 / 改动回调）。 */
+    function inputProps({ t, field, value, locked, error, onChange }) {
+      return {
+        className: error === '' ? 'as_input' : 'as_input as_inputBad',
+        value: value ?? '',
+        disabled: locked,
+        'aria-label': t(field.labelKey),
+        onChange: event => onChange(event.target.value),
+      };
+    }
+
+    /** 文本（`string`）：`multiline` 是**字段修饰**而不是一种 kind —— 它把单行输入换成多行正文框。 */
+    function viewString(props) {
+      const { t, field, value, locked, error, onChange, tall, onToggleTall } = props;
+      const input = inputProps(props);
+      if (field.multiline === true) {
+        const text = String(value ?? '');
+        return h('div', { className: 'as_field', key: field.key },
+          h('div', { className: 'as_textBar' },
+            h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
+            h('button', {
+              className: 'as_btnGhost as_textToggle',
+              type: 'button',
+              disabled: locked,
+              onClick: onToggleTall,
+            }, tall ? t('collapse') : t('expand')),
+            h('span', { className: 'as_counter' }, `${text.length}/${field.maxLength}`)),
+          h('textarea', {
+            ...input,
+            className: [error === '' ? 'as_textarea' : 'as_textarea as_inputBad', tall ? 'as_textareaTall' : ''].join(' ').trim(),
+            rows: 12,
+            maxLength: field.maxLength,
+            placeholder: t('skillInjectTextPlaceholder'),
+            spellCheck: false,
+          }),
+          error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
+          h('span', { className: 'as_hint' }, t(field.hintKey)));
+      }
+      input.type = 'text';
+      input.maxLength = field.maxLength;
+      return inputField({ t, field, error, input });
+    }
+
+    /** 整数（`integer`）：数字输入框，`min` / `max` 取宿主回报的界（R4）。 */
+    function viewInteger(props) {
+      const { t, field, error } = props;
+      const input = inputProps(props);
+      input.type = 'number';
+      input.min = field.min;
+      input.max = field.max;
+      input.step = 1;
+      return inputField({ t, field, error, input });
+    }
+
+    /** kind → 控件。认不得的 kind 退回单行文本（与收敛前的老行为相同）。 */
+    const VIEWS = Object.freeze({
+      boolean: viewBoolean,
+      string: viewString,
+      integer: viewInteger,
+      enum: viewEnum,
+      skill: viewSkill,
+      skillList: viewOrderedList,
+      presetList: viewOrderedList,
+      sectionList: viewSectionFilter,
+      keybinding: viewKeybinding,
+    });
     // ── the section ───────────────────────────────────────────────────────────
     function AdgSettingsSection(props) {
       const { t } = props;
@@ -797,142 +1005,19 @@ window.__ModuleLoader__.load({
         const dropped = Array.isArray(payload.dropped) ? payload.dropped : [];
         const locked = busy !== '';
 
-        /** 一个字段的控件：按 kind 分支（boolean / skill / enum / skillList+presetList / sectionList / keybinding / string+integer），界与文案都来自宿主回报的 fields[]。 */
-        const control = field => {
-          const error = checkField(t, field, draft[field.key]);
-          if (field.kind === 'boolean') {
-            return h('div', { className: 'as_opt', key: field.key },
-              h('label', { className: 'as_switch' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: draft[field.key] === true,
-                  disabled: locked,
-                  'aria-label': t(field.labelKey),
-                  onChange: event => patch(field.key, event.target.checked),
-                }),
-                h('span', { className: 'as_track', 'aria-hidden': 'true' }, h('span', { className: 'as_knob' }))),
-              h('label', { className: 'as_optText' },
-                h('span', { className: 'as_optLabel' }, t(field.labelKey)),
-                h('span', { className: 'as_hint' }, t(field.hintKey))));
-          }
-          if (field.kind === 'skill') {
-            // 选项来自宿主 GET 时枚举技能根塞进来的 `options`（R4：客户端不自己定义候选）。
-            // 当前值若已不在候选里（技能被移除），原样补一条，避免下拉静默改值。
-            const options = Array.isArray(field.options) ? field.options : [];
-            const current = String(draft[field.key] ?? '');
-            const list = options.slice();
-            if (current !== '' && !list.some(option => option.value === current)) {
-              list.unshift({ value: current, label: current });
-            }
-            return h('div', { className: 'as_opt', key: field.key },
-              h('select', {
-                className: error === '' ? 'as_select' : 'as_select as_inputBad',
-                value: current,
-                disabled: locked,
-                'aria-label': t(field.labelKey),
-                onChange: event => patch(field.key, event.target.value),
-              }, list.map(option =>
-                h('option', { key: option.value, value: option.value }, option.label))),
-              h('label', { className: 'as_optText' },
-                h('span', { className: 'as_optLabel' }, t(field.labelKey)),
-                h('span', { className: 'as_hint' }, t(field.hintKey)),
-                error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
-          }
-          if (field.kind === 'enum') {
-            // 选项来自宿主回报的 `allowValues`（R4：客户端不自己定义界），文案走 option.<键>.<值>。
-            const values = Array.isArray(field.allowValues) ? field.allowValues : [];
-            return h('div', { className: 'as_opt', key: field.key },
-              h('select', {
-                className: error === '' ? 'as_select' : 'as_select as_inputBad',
-                value: draft[field.key] ?? '',
-                disabled: locked,
-                'aria-label': t(field.labelKey),
-                onChange: event => patch(field.key, event.target.value),
-              }, values.map(value =>
-                h('option', { key: value, value }, t(`option.${field.key}.${value}`)))),
-              h('label', { className: 'as_optText' },
-                h('span', { className: 'as_optLabel' }, t(field.labelKey)),
-                h('span', { className: 'as_hint' }, t(field.hintKey)),
-                error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error)));
-          }
-          if (field.kind === 'sectionList') {
-            return h(SectionFilterControl, {
-              key: field.key,
-              t,
-              field,
-              value: draft[field.key],
-              locked,
-              error,
-              onChange: next => patch(field.key, next),
-            });
-          }
-          if (field.kind === 'skillList' || field.kind === 'presetList') {
-            return h(OrderedListControl, {
-              key: field.key,
-              t,
-              field,
-              value: draft[field.key],
-              locked,
-              error,
-              onChange: next => patch(field.key, next),
-            });
-          }
-          if (field.kind === 'keybinding') {
-            return h(KeybindingControl, {
-              key: field.key,
-              t,
-              field,
-              value: draft[field.key],
-              locked,
-              error,
-              onChange: next => patch(field.key, next),
-            });
-          }
-          const input = {
-            className: error === '' ? 'as_input' : 'as_input as_inputBad',
-            value: draft[field.key] ?? '',
-            disabled: locked,
-            'aria-label': t(field.labelKey),
-            onChange: event => patch(field.key, event.target.value),
-          };
-          if (field.kind === 'integer') {
-            input.type = 'number';
-            input.min = field.min;
-            input.max = field.max;
-            input.step = 1;
-          } else if (field.multiline === true) {
-            const text = String(draft[field.key] ?? '');
-            const isTall = tall[field.key] === true;
-            return h('div', { className: 'as_field', key: field.key },
-              h('div', { className: 'as_textBar' },
-                h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
-                h('button', {
-                  className: 'as_btnGhost as_textToggle',
-                  type: 'button',
-                  disabled: locked,
-                  onClick: () => setTall(current => ({ ...current, [field.key]: !isTall })),
-                }, isTall ? t('collapse') : t('expand')),
-                h('span', { className: 'as_counter' }, `${text.length}/${field.maxLength}`)),
-              h('textarea', {
-                ...input,
-                className: [error === '' ? 'as_textarea' : 'as_textarea as_inputBad', isTall ? 'as_textareaTall' : ''].join(' ').trim(),
-                rows: 12,
-                maxLength: field.maxLength,
-                placeholder: t('skillInjectTextPlaceholder'),
-                spellCheck: false,
-              }),
-              error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
-              h('span', { className: 'as_hint' }, t(field.hintKey)));
-          } else {
-            input.type = 'text';
-            input.maxLength = field.maxLength;
-          }
-          return h('div', { className: 'as_field', key: field.key },
-            h('span', { className: 'as_fieldLabel' }, t(field.labelKey)),
-            h('input', input),
-            error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),
-            h('span', { className: 'as_hint' }, t(field.hintKey)));
-        };
+        /** 一个字段的控件：kind 查 `VIEWS`；界与文案都来自宿主回报的 fields[]。 */
+        const control = field =>
+          (VIEWS[field.kind] ?? viewString)({
+            key: field.key,
+            t,
+            field,
+            value: draft[field.key],
+            locked,
+            error: checkField(t, field, draft[field.key]),
+            onChange: next => patch(field.key, next),
+            tall: tall[field.key] === true,
+            onToggleTall: () => setTall(current => ({ ...current, [field.key]: current[field.key] !== true })),
+          });
 
         // 分组顺序 = 登记表顺序（`fields[]` 是宿主按登记表顺序发的）。
         const groups = [];

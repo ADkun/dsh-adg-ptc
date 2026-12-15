@@ -50,7 +50,7 @@ node tools/check-subplugin-deploy.mjs   # 改过 install.ps1 清单或本包文�
 | 改配色 / 背景光晕 | `client.js` 的 `PALETTE` / `colorAt` / `glowOf` / `rampFor` | `test/pure.test.mjs` 的 P7 / P11 / P12 + `design.md` 的「配色是一条连续色带」 |
 | 改浮层外观 / 文案 / 时长 | `client.js` 的 `CSS` 与 `LINGER` / `ERR_HOLD` / `HINT_DELAY` | [design.md](design.md) 的「非功能红线」+ 渲染台 `_tmp/effort-scrub/harness.html`（原样加载 client.js，改了就能在浏览器里看） |
 | 改锚点判定 | `client.js` 的 `triggerOf` / `sessionIdOf` | `test/runtime.test.mjs` 的 `stage()`（同一套契约的假 DOM） |
-| 改装载方式 | `install.ps1` 的 2b-14 / 4c-28 / 4c-29 | （同 scroll-memory 的装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
+| 改装载方式 | `install.*` 的 2b / 4c 段 | （同 scroll-memory 的装法：稳定副本 + `dsh plugin add` + 读回断言三格） |
 
 ## 文档（真相与判据）
 
@@ -60,7 +60,7 @@ node tools/check-subplugin-deploy.mjs   # 改过 install.ps1 清单或本包文�
 
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
-| `subplugins/effort-scrub/` 任何文件 | 重装子插件（`install.ps1` 第 2b-14 / 4c-28 / 4c-29 步，或 `dsh plugin --profile <p> add "file:<稳定副本>"`）—— **首次装进 profile 那一次要重启 dsh**（让客户端加载新包）；之后改界面半边（`client.js`）**既不用重启、也不用刷新页面**就生效（2026-12-14 用户验收确认：改完直接在模型位上拖就是新行为） | `cd subplugins/effort-scrub && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」M1–M6 逐条走 |
+| `subplugins/effort-scrub/` 任何文件 | 重装子插件（`install.*` 的 2b / 4c 段，或 `dsh plugin --profile <p> add "file:<稳定副本>"`）—— **首次装进 profile 那一次要重启 dsh**（让客户端加载新包）；之后改界面半边（`client.js`）**既不用重启、也不用刷新页面**就生效（2026-12-14 用户验收确认：改完直接在模型位上拖就是新行为） | `cd subplugins/effort-scrub && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」M1–M6 逐条走 |
 | 只改浮层样式常量 | 同上：改完不用重启、不用刷新，直接看外观变没变 | 真机 M1 / H2：外观是否变 |
 | 本模块任何 `.md` 文档 | 立即生效（只是文件） | `node skills/adg-doc-criterion/scripts/check-docs.mjs .` 与 `dk_check` |
 
