@@ -302,7 +302,7 @@ $notifyManifest = Join-Path $notifyDest 'package.json'
 # 注意：稳定副本 ↔ profile 副本是**逐文件**硬链接，所以往这里加一个新文件（比如 lib\user-settings.mjs）
 # **不会**自己传播到已经装好的 profile —— pnpm 只在 `add` 时拷文件。加了新文件就要重跑本脚本
 # （脚本尾部的「profile 副本缺文件」核对会把这种情况报出来）。
-$notifyFiles = @('health.mjs', 'index.mjs', 'cli.mjs', 'lib\toast.mjs', 'lib\user-settings.mjs', 'scripts\toast.ps1', 'cordis.patch.yml',
+$notifyFiles = @('index.mjs', 'cli.mjs', 'lib\toast.mjs', 'lib\user-settings.mjs', 'scripts\toast.ps1', 'cordis.patch.yml',
   'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
 $notifyNote = ''
 $notifySkipped = $false
@@ -387,7 +387,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/delegate/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。本插件没有 cli.mjs。
   New-Item -ItemType Directory -Force -Path (Join-Path $delegateDest 'lib') | Out-Null
-  $delegateFiles = @('health.mjs', 'index.mjs', 'lib\delegate.mjs', 'lib\context-tools.mjs', 'cordis.patch.yml',
+  $delegateFiles = @('index.mjs', 'lib\delegate.mjs', 'lib\context-tools.mjs', 'cordis.patch.yml',
   'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $delegateCopied = 0
   $delegateMissing = @()
@@ -435,7 +435,7 @@ if ($SkipPackages) {
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。目录结构是 index.js + client.js +
   # lib/schema.mjs（有子目录，所以要先建出 lib\）。
   New-Item -ItemType Directory -Force -Path (Join-Path $settingsDest 'lib') | Out-Null
-  $settingsFiles = @('health.mjs', 'index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'lib\presets.mjs',
+  $settingsFiles = @('index.js', 'client.js', 'lib\schema.mjs', 'lib\skills.mjs', 'lib\presets.mjs',
   'lib\sections.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md',
   'testing-guide.md')
   $settingsCopied = 0
@@ -485,7 +485,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/skill-inject/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $injectDest 'lib') | Out-Null
-  $injectFiles = @('health.mjs', 'index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml',
+  $injectFiles = @('index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml',
   'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $injectCopied = 0
   $injectMissing = @()
@@ -541,7 +541,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/tool-parallel/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $parallelDest 'lib') | Out-Null
-  $parallelFiles = @('health.mjs', 'index.mjs', 'lib\guide.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
+  $parallelFiles = @('index.mjs', 'lib\guide.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
   'design.md', 'testing-guide.md')
   $parallelCopied = 0
   $parallelMissing = @()
@@ -586,7 +586,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/turn-bookmarks/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $tbDest 'lib') | Out-Null
-  $tbFiles = @('health.mjs', 'index.mjs', 'client.js', 'lib\bookmarks.mjs', 'lib\outline.mjs',
+  $tbFiles = @('index.mjs', 'client.js', 'lib\bookmarks.mjs', 'lib\outline.mjs',
   'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $tbCopied = 0
   $tbMissing = @()
@@ -633,7 +633,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/harness-identity/package.json 的 `files` 字段**故意不同**：多一个 `package.json`
   # （稳定副本要能当包被 `dsh plugin add "file:…"` 解析）。有子目录 lib\，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $harnessDest 'lib') | Out-Null
-  $harnessFiles = @('health.mjs', 'index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'lib\brand-scrub.mjs', 'cordis.patch.yml',
+  $harnessFiles = @('index.mjs', 'lib\section.mjs', 'lib\user-settings.mjs', 'lib\brand-scrub.mjs', 'cordis.patch.yml',
   'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
   $harnessCopied = 0
   $harnessMissing = @()
@@ -677,7 +677,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/sandbox-notice/package.json 的 files 字段故意不同：多一个 package.json
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。有子目录 lib，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $sandboxDest 'lib') | Out-Null
-  $sandboxFiles = @('health.mjs', 'index.mjs', 'lib\strip.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
+  $sandboxFiles = @('index.mjs', 'lib\strip.mjs', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
   'design.md', 'testing-guide.md')
   $sandboxCopied = 0
   $sandboxMissing = @()
@@ -721,7 +721,7 @@ if ($SkipPackages) {
   # 本清单与 subplugins/tool-timeout-mgm/package.json 的 files 字段故意不同：多一个 package.json
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。有子目录 lib，先建出来。
   New-Item -ItemType Directory -Force -Path (Join-Path $ttmDest 'lib') | Out-Null
-  $ttmFiles = @('health.mjs', 'index.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json',
+  $ttmFiles = @('index.mjs', 'lib\user-settings.mjs', 'cordis.patch.yml', 'package.json',
   'AGENTS.md', 'design.md', 'testing-guide.md')
   $ttmCopied = 0
   $ttmMissing = @()
@@ -768,7 +768,7 @@ if ($SkipPackages) {
   # —— 其余 2b-* 块是靠建 lib\ 顺带建出父目录的，本包没有 lib\，漏了这一步就是首次安装直接报
   # DirectoryNotFoundException（2026-12-08 真发生过）。
   New-Item -ItemType Directory -Force -Path $pinDest | Out-Null
-  $pinFiles = @('health.mjs', 'index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
+  $pinFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
   'design.md', 'testing-guide.md')
   $pinCopied = 0
   $pinMissing = @()
@@ -820,7 +820,7 @@ if ($SkipPackages) {
   # —— 其余 2b-* 块是靠建 lib\ 顺带建出父目录的，本包没有 lib\，漏了这一步就是首次安装直接报
   # DirectoryNotFoundException。
   New-Item -ItemType Directory -Force -Path $scrDest | Out-Null
-  $scrFiles = @('health.mjs', 'index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
+  $scrFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md',
   'design.md', 'testing-guide.md')
   $scrCopied = 0
   $scrMissing = @()
@@ -873,7 +873,7 @@ if ($SkipPackages) {
   # （稳定副本要能被 dsh plugin add 以 file: 解析）。本包有 lib\ 与 defaults\ 两个子目录，
   # 得逐个建出来 —— 别指望 Copy-Item 替你建父目录（首次安装会直接报 DirectoryNotFoundException）。
   New-Item -ItemType Directory -Force -Path $supDest | Out-Null
-  $supFiles = @('health.mjs', 'index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'lib\state.mjs',
+  $supFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'lib\state.mjs',
   'lib\text.mjs', 'lib\hotkey.mjs', 'lib\user-settings.mjs', 'defaults\adg-super-power.txt',
   'AGENTS.md', 'design.md', 'testing-guide.md')
   $supCopied = 0
@@ -926,7 +926,7 @@ $esDest = Join-Path $root 'plugins\adg-effort-scrub'
 $esNote = ''
 $esSkipped = $false
 $esInProfile = ''
-$esFiles = @('health.mjs', 'index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
+$esFiles = @('index.mjs', 'client.js', 'cordis.patch.yml', 'package.json', 'AGENTS.md', 'design.md', 'testing-guide.md')
 if ($SkipPackages) {
   $esNote = '跳过（-SkipPackages）'
   $esSkipped = $true
@@ -964,56 +964,6 @@ if ($SkipPackages) {
 }
 
 
-# ── 2b-15. subplugins/health/ 插件（子插件体检 adg-health）────────────────────────────
-# 与 2b / 2b-1..2b-14 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
-# 它是唯一一个"不注册工具、只在 agent 创建时自查一遍"的插件：把每个子插件 health.mjs 里登记的
-# 外部名字，拿装好的 DSH 包与各 profile 的装配状态对着查；有坏项时往系统提示词里放一句
-# （点名 + 日志路径），并把证据追加进 $root\adg-health.log。
-# 漏装的症状是"DSH 升级后没人提醒你哪些功能失效了"—— 不报错、也不影响别的插件。
-$healthSrc = Join-Path $here 'subplugins\health'
-$healthDest = Join-Path $root 'plugins\adg-health'
-$healthNote = ''
-$healthSkipped = $false
-$healthInProfile = ''
-$healthFiles = @('health.mjs', 'index.mjs', 'verified.json', 'cordis.patch.yml', 'package.json',
-  'lib\checks.mjs', 'lib\contracts.mjs', 'lib\locate.mjs', 'lib\log.mjs', 'lib\paths.mjs',
-  'lib\profile.mjs', 'lib\report.mjs', 'lib\runtime.mjs', 'lib\scan.mjs', 'lib\version.mjs',
-  'AGENTS.md', 'design.md', 'testing-guide.md')
-if ($SkipPackages) {
-  $healthNote = '跳过（-SkipPackages）'
-  $healthSkipped = $true
-} elseif (-not (Test-Path -LiteralPath (Join-Path $healthSrc 'package.json'))) {
-  $healthNote = "未找到 $healthSrc，跳过 subplugins/health/ 插件部署"
-  $healthSkipped = $true
-} else {
-  # 本清单与 subplugins/health/package.json 的 files 字段故意不同：多一个 package.json
-  # （稳定副本要能被 dsh plugin add 以 file: 解析）。lib\ 是子目录，得先建出来。
-  New-Item -ItemType Directory -Force -Path (Join-Path $healthDest 'lib') | Out-Null
-  $healthCopied = 0
-  $healthMissing = @()
-  foreach ($rel in $healthFiles) {
-    $from = Join-Path $healthSrc $rel
-    if (-not (Test-Path -LiteralPath $from)) { $healthMissing += $rel; continue }
-    $to = Join-Path $healthDest $rel
-    $same = (Test-Path -LiteralPath $to) -and ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash)
-    if ($same) { continue }
-    Copy-Item -Force -LiteralPath $from -Destination $to
-    $healthCopied += 1
-  }
-  # 再按目标目录核一遍：Copy-Item 的失败是**非终止**错误，不核就会落到下面"已是最新"那一支里假装成功。
-  $healthAbsent = @($healthFiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $healthDest $_)) })
-  if ($healthMissing.Count -gt 0) {
-    $healthNote = "subplugins/health/ 部署不完整：源里缺 $($healthMissing -join ', ')"
-    $healthSkipped = $true
-  } elseif ($healthAbsent.Count -gt 0) {
-    $healthNote = "subplugins/health/ 部署失败：$healthDest 下缺 $($healthAbsent.Count) 个文件（$($healthAbsent[0])…）"
-    $healthSkipped = $true
-  } elseif ($healthCopied -gt 0) {
-    $healthNote = "subplugins/health/ 插件 -> $healthDest（本次更新 $healthCopied 个文件）"
-  } else {
-    $healthNote = "subplugins/health/ 插件 -> $healthDest（已是最新，无需拷贝）"
-  }
-}
 
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
 # preset 是一个 **bundle**：仓库里的 preset\ 是唯一文本真相源，本脚本每次安装都重跑生成器
@@ -1861,52 +1811,18 @@ foreach ($name in $Profiles) {
     }
   }
 
-  # 4c-30. adg-health 插件（子插件体检）也装进这个 profile。同 4c-28 形。
-  # 漏装的后果：DSH 升级后没人提醒你哪些功能失效了（其余行为照旧）—— 所以同样要如实报告。
-  if ($healthSkipped) {
-    $installNotes += "$name : adg-health 未部署（$healthNote）—— DSH 升级后没人会提醒你哪些功能失效了"
-  } else {
-    $healthInProfile = Join-Path $profileDir "node_modules\adg-health\package.json"
-    $healthNeedInstall = -not (Test-Path -LiteralPath $healthInProfile)
-    if (-not $healthNeedInstall) {
-      $installNotes += "$name : adg-health 已经在 node_modules 里"
-    } elseif (-not $dshInvoke) {
-      $installNotes += "$name : 未找到 dsh 命令，跳过 adg-health 安装 —— 请在该 profile 里执行 dsh plugin --profile $name add `"file:$healthDest`""
-    } else {
-      Push-Location $profileDir
-      try {
-        $healthLog = Join-Path $profileDir 'pnpm-adg-health.log'
-        cmd /c "$dshInvoke plugin --profile $name add `"file:$healthDest`" > `"$healthLog`" 2>&1"
-        $healthExit = $LASTEXITCODE
-      } finally { Pop-Location }
-      if (Test-Path -LiteralPath $healthInProfile) {
-        Remove-Item -LiteralPath $healthLog -Force -ErrorAction SilentlyContinue
-        $installNotes += "$name : 已装 adg-health（dsh plugin add exit $healthExit）"
-      } else {
-        $installNotes += "$name : adg-health 没装进 $profileDir（dsh plugin add exit $healthExit）—— 关掉 dsh 后重跑本脚本（日志 $healthLog）"
-        if (Test-Path -LiteralPath $healthLog) { Write-Host (Get-Content -LiteralPath $healthLog -Raw -Encoding UTF8) }
-      }
-    }
+  # 4c-30. adg-health 已退场 —— 把装过它的 profile 从 dsh.profile.bundles 里摘掉（同 4c-10 的迁移口径）。
+  # 这个插件（DSH 升级后的子插件体检）已从本仓库删除；装过它的 profile 仍会留一份旧副本，需从 bundles 摘掉才不再加载。
+  # 磁盘上的东西一分不少：node_modules 与 dependencies 各留一份，$DSH_HOME/plugins/adg-health 的稳定副本也留着 —— 不在 bundles 里就不加载。
+  $staleHealth = 'adg-health'
+  $staleJson = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+  if (@($staleJson.dsh.profile.bundles) -contains $staleHealth) {
+    Copy-Item -LiteralPath $manifest -Destination "$manifest.bak-adg-bundle" -Force
+    $staleJson.dsh.profile.bundles = @(@($staleJson.dsh.profile.bundles) | Where-Object { $_ -ne $staleHealth })
+    [System.IO.File]::WriteAllText($manifest, ($staleJson | ConvertTo-Json -Depth 10), $utf8NoBom)
+    $installNotes += "$name : 已停用旧的 adg-health（从 dsh.profile.bundles 摘掉；node_modules 里的残留不动，重启 dsh 后不再加载该插件）"
   }
 
-  # 4c-31. 读回来断言 adg-health 的三格（判据同 4c-29）。
-  if (-not $healthSkipped) {
-    $healthReread = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
-    $healthDepLine = @($healthReread.dependencies.PSObject.Properties | Where-Object { $_.Name -eq 'adg-health' }).Count -gt 0
-    $healthListedLine = @($healthReread.dsh.profile.bundles) -contains 'adg-health'
-    $healthPkgName = ''
-    if (Test-Path -LiteralPath $healthInProfile) {
-      $healthPkgName = (Get-Content -LiteralPath $healthInProfile -Raw -Encoding UTF8 | ConvertFrom-Json).name
-    }
-    if ($healthPkgName -ne 'adg-health') { $healthNeedInstall = $true }
-    if ($healthDepLine -and $healthListedLine -and ($healthPkgName -eq 'adg-health')) {
-      $installNotes += "$name : adg-health 三格齐（node_modules 真目录 + dependencies + dsh.profile.bundles）"
-    } elseif ($healthPkgName -eq 'adg-health') {
-      $installNotes += "$name : adg-health 包在位，但 manifest 缺一格（dependencies=$healthDepLine / dsh.profile.bundles=$healthListedLine）—— 手工补上再重启"
-    } else {
-      $installNotes += "$name : adg-health **没装进 node_modules**（dependencies=$healthDepLine / dsh.profile.bundles=$healthListedLine）—— DSH 升级后没人会提醒你哪些功能失效了"
-    }
-  }
 }
 
 # 第 6 步：把脚本拷到用户根下的稳定副本。
@@ -1941,8 +1857,7 @@ foreach ($spec in @(
     @{ Pkg = 'adg-tool-timeout-mgm'; Dest = $ttmDest; Files = $ttmFiles },
     @{ Pkg = 'adg-pinned-sessions'; Dest = $pinDest; Files = $pinFiles },
     @{ Pkg = 'adg-scroll-memory'; Dest = $scrDest; Files = $scrFiles },
-    @{ Pkg = 'adg-effort-scrub'; Dest = $esDest; Files = $esFiles },
-    @{ Pkg = 'adg-health'; Dest = $healthDest; Files = $healthFiles })) {
+    @{ Pkg = 'adg-effort-scrub'; Dest = $esDest; Files = $esFiles })) {
   if ($SkipPackages) { break }
   if (-not (Test-Path -LiteralPath $spec.Dest)) { continue }
   # 稳定副本自检：清单里每个文件都必须真的拷进来了（Copy-Item 不建中间目录，多层路径会静默失败），
@@ -2001,19 +1916,8 @@ Write-Host "  tool-timeout-mgm -> $ttmNote（调节 run_code 默认超时：在�
 Write-Host "  pinned-sessions -> $pinNote（侧边栏「关注」目录：在会话树最上方插一个聚合目录 = 所有工作区里被置顶的会话 + 没置顶但正在跑 / 子代理在跑 / 等你答复 / 未读完成的会话；组头可折叠（折叠状态记在浏览器本地），行点一下打开那个会话（打开后暂留到切走别的会话才离场），不能删除；行右侧有与原生同款的图钉，可在置顶与取消置顶之间切换；不注册工具、不落盘、不新增路由）"
 Write-Host "  scroll-memory -> $scrNote（会话阅读位置记忆：按每个会话记住最后的阅读位置（最上面那张锚点行 + 行内偏移 + 原始 scrollTop），存浏览器 localStorage；重开该会话时 dsh 先把视图拉到底，本插件随即起有限帧循环把 scrollTop 对回锚点，用户一动就收手；贴底不记忆；不注册工具、不落盘、不新增路由）"
 Write-Host "  super-power -> $supNote（「超能」开关：按会话决定要不要注入两段 —— 预算（order 99，正文在 $root\adg-super-power.md，可手改）与思维框架（order 101，读 skills/thinking-framework/SKILL.md，不复制）；开着的会话在输入框四周画一圈绿色光晕，点光晕即关、关掉后换成同形同宽的灰色光晕（可点回）；状态只记「关」的会话（上限 500 条按时间淘汰），跨 dsh 重启保留，开着的会话其子代理实时跟着开；不注册工具）"
-Write-Host "  health -> $healthNote（子插件体检 adg-health：启动后在 agent 创建时自查一遍 —— 每个子插件 health.mjs 登记的外部名字还在不在、各 profile 装配对不对、插件在宿主里是 active 还是 pending/failed；有坏项才在会话里点一句「有 N 项功能可能失效」并把证据写进 $root\adg-health.log；不注册工具）"
 foreach ($note in $installNotes) { Write-Host "  profile -> $note" }
-# 第 7 步：装完顺手体检一次。这不是修法（重装修不了"DSH 升级带来的坏"），只是当场把
-# 「这些插件依赖的 DSH 名字还都在不在、各 profile 的装配对不对得上」打出来 —— 装漏了当场看得见。
-$healthCli = Join-Path $here 'tools\check-plugins-health.mjs'
-if ((Test-Path -LiteralPath $healthCli) -and (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host ""
-  Write-Host "子插件体检（每个子插件 health.mjs 登记的外部名字，拿装好的 DSH 与各 profile 对一遍）："
-  & node $healthCli
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "  （体检没全过：上面点名的那些功能可能已经失效 —— 重装修不好，得按日志里的修法行来。）" -ForegroundColor Yellow
-  }
-}
+
 Write-Host ""
 Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
 Write-Host "（preset 走的是一条独立的 patch 层：`dsh --profile <name> --dump-config` 能确认它被读到，但只有真的新建一个会话才算挂载成功 —— 静态文件与 --dump-config 都证明不了挂载。）"

@@ -16,7 +16,6 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "health.mjs",
     "index.mjs",
     "client.js",
     "lib/state.mjs",

@@ -1,7 +1,7 @@
 
 一份 DSH 自建 agent preset：**一个调度智能体 + 它按需派出的通用子代理**。你把需求说给调度智能体，它判断范围后自己用 `delegate` 在**每一次委派时现定**：这一次子代理干什么、给哪些工具、什么边界、什么验收标准。子代理做完把结果交回来由它汇总。**一跳可达**：子代理不能再开子代理（`delegate` 的内置 deny 名单 + 平台深度默认 1），带与带之间的越界也由调度者续派。
 
-另外十七件一起装的东西：
+另外十六件一起装的东西：
 
 - **`subplugins/delegate/`** —— 仓库内部第一方子插件 `adg-delegate`，在**全局层**注册工具 `delegate`，而且**只有调度智能体拿得到**：它让调度者对**每一次委派**现定 `description` / `prompt` / `tools`（工具名数组；缺省＝让它继承全部）/ 可选 `persona`（平台语义是**遮蔽**该子代理的部署 persona，不是追加）/ `background`（缺省 `true` ＝ continuable 可续跑）。五个内置 deny 名**永不进子代理的工具面**：`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question`；`notify_user` **刻意可以**给子代理（单向提醒，让撞上登录墙的子代理自己喊人）。它同时注册**第二个工具 `ask_user`** —— 子代理的**提问通道**：子代理调用它时，问题以**派它的那个调度者**为 owner 交给用户提问服务，卡片就落在**你与调度者对话的这个会话**里；你答完，答案直接回到子代理手上、它当场接着干（不是"喊一声就停手"）。点名的未知名逐条写进返回的 `tools_note`；点名 `run_code` 当场抛错；**给了 `tools` 时它还会把本机真注册过的上下文工具（`fold` / `compress` / `history_*` 那类）自动补进那次工具面**，调用方不用记这些名字，`tools_note` 里会多一句「另自动补入上下文工具 N 个」；
 - **`browser/`** —— 默认无头的 Chromium 系浏览器驱动（Chrome / Brave / Edge 探测）+ 最小 CDP 驱动，零第三方依赖，是**拿到浏览器工具链的那次委派**实际用的工具链；
@@ -18,7 +18,6 @@
 - **`subplugins/scroll-memory/`** —— 仓库内部第一方子插件 `adg-scroll-memory`：**不注册任何工具**，把每个会话**最后的阅读位置**（最上面那张可见锚点行 + 它距视口顶的偏移 + 原始 `scrollTop`）记在**浏览器 `localStorage`**；重开该会话时 dsh 先把视图拉到底（它内存里没有跨重启的记忆），本插件随即起一个有限帧循环把 `scrollTop` 对回保存的锚点，**用户一动（滚轮 / 触摸 / 指针 / 翻页键）就收手**、**贴底不记忆**；宿主半边是空的（位置只活在浏览器本地，不落盘、不新增路由）。只依赖公开 DOM 契约（`data-conversation-scroll` / `data-conversation-session` / `data-chat-anchor-key` / `data-chat-following-tail` / `data-composer-seat`）；细节与边界见 `subplugins/scroll-memory/design.md`；
 - **`subplugins/super-power/`** —— 仓库内部第一方子插件 `adg-super-power`：**不注册任何工具**，把「超能」做成**逐会话**的开关 —— 开着的会话在系统提示词里多两段（`## 预算`，正文在 `${DSH_HOME:-~/.dsh}/adg-super-power.md`、可手改；以及 `skills/thinking-framework/SKILL.md` 的正文、不复制进插件），并在浏览器里给**输入框四周**画一圈绿色光晕（贴着输入框那张圆角卡片的边）；**点光晕即关，关掉后换成同形同宽的灰色光晕**（悬停变绿并浮出「超能已关 · 点开」，不新增任何常驻控件）；也可按快捷键（默认 `Ctrl+Alt+Shift+S`，可在「Adg 设置」里重新绑定 / 恢复默认）直接开关当前会话。状态**只记「关」**（`${DSH_HOME:-~/.dsh}/adg-super-power.json`，上限 500 条按时间淘汰），所以跨重启保留、历史会话默认是开的；开着的会话其子代理**实时**跟着开（父会话一关，之后每一步都不再背这两段）。两段的 text 都是每次组装现求值，**换开关 / 改正文下一轮就生效、不用重启**；细节与边界见 `subplugins/super-power/design.md`；
 - **`subplugins/effort-scrub/`** —— 仓库内部第一方子插件 `adg-effort-scrub`：**不注册任何工具**，把 composer 模型位上的「按住左键左右拖」接到已有的模型选择服务上 —— 拖动中旋钮 1:1 跟手、档位按最近档判定（无级滑动、有级档位），模型位上方浮出一条星云渐变滑块；**松手才提交一次**，未达 6px 位移阈值时完全让位给原生点击（照旧开菜单），Esc 取消，提交失败会自己收起。档位与当前值来自公开客户端服务 `ctx.modelDirectories`（与 `/model` 弹窗、模型位菜单同一份数据），提交走同一个 `ModelDirectory.select`，所以胶囊文字自然跟着更新。锚点 / 服务 / 档位任一不满足就**静默失效**（等于没装）；细节与边界见 `subplugins/effort-scrub/design.md`；
-- **`subplugins/health/`** —— 仓库内部第一方子插件 `adg-health`：**不注册任何工具**，DSH 升级后的**子插件体检**。每个子插件目录下有一份 `health.mjs`，只声明「这项功能靠 DSH 的哪些外部名字」（服务名 / 事件名 / 提示词段名 / 页面槽位名 / 网页锚点 / 宿主方法 / 逐字原文，以及去哪个包里找）。体检三层：**装配**（profile 的 `dependencies` / `dsh.profile.bundles` / `node_modules` 三格）、**静态**（那些名字在装好的 DSH 里还找不找得到）、**运行期**（宿主 `pluginInventory` 里这个插件此刻是 `active` 还是 `pending` / `failed`，带原因）。**有坏项时**才在系统提示词里放一句「有 N 项功能可能失效」+ 证据日志的路径（`<DSH_HOME>/adg-health.log`），平时一个字都不占；日志里逐条写明哪项功能、缺了什么、去哪找过，末尾给修法（先更新本仓库再重装 —— **重跑安装修不好版本升级带来的坏**）与 issue 入口。不开 DSH 也能查：`node tools/check-plugins-health.mjs` 打印一张表（全过 exit 0 / 有坏 exit 1）。细节见 `subplugins/health/design.md`；
 - **`skills/`** —— 三十份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
@@ -124,7 +123,6 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 | `subplugins/pinned-sessions/` | 稳定副本（`plugins/adg-pinned-sessions/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-11 / 4c-22 / 4c-23 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后侧边栏会话树最上方才出现「关注」目录 |
 | `subplugins/scroll-memory/` | 稳定副本（`plugins/adg-scroll-memory/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-12 / 4c-24 / 4c-25 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后，切走再回来 / 重启重开该会话才回到上次阅读位置 |
 | `subplugins/super-power/` | 稳定副本（`plugins/adg-super-power/`，12 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-13 / 4c-26 / 4c-27 步做的就是这个；`install.sh` 不管本模块）；首装还会把出厂正文种到 `${DSH_HOME:-~/.dsh}/adg-super-power.md`（文件已在就一个字都不覆盖） | **重启 dsh** + 新会话后输入框四周才出现那圈绿光晕；之后换开关 / 改正文下一轮即生效 |
-| `subplugins/health/` | 稳定副本（`plugins/adg-health/`，18 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.*` 的 2b-15 / 4c-30 / 4c-31 步做的就是这个） | **重启 dsh** + 新会话；只改了某个子插件的 `health.mjs` 也要重跑 `install.*` + 重启（清单是运行期读的文件） |
 | `subplugins/effort-scrub/` | 稳定副本（`plugins/adg-effort-scrub/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-14 / 4c-28 / 4c-29 步做的就是这个；`install.sh` 不管本模块） | 首次装进 profile 那一次要**重启 dsh** 让客户端加载新包；之后改界面（`client.js`）**既不用重启、也不用刷新页面**就生效（2026-12-14 用户验收确认） |
 | `subplugins/tool-timeout-mgm/` | 稳定副本（`plugins/adg-tool-timeout-mgm/`，7 个文件）+ `dsh plugin --profile <p> add "file:<稳定副本>"`（`install.ps1` 的 2b-10 / 4c-20 / 4c-21 步做的就是这个；`install.sh` 不管本模块） | **重启 dsh** + 新会话后，设置页「run_code 超时」才被同步进运行时；页面里改该值即时生效、不用重启 |
 
@@ -341,7 +339,6 @@ node tools/check-subplugin-deploy.mjs   # 子插件的部署清单是否覆盖�
 
 | 症状 | 先看这里 |
 |---|---|
-| 怀疑 DSH 升级后有功能悄悄坏了（或想确认没坏） | 跑 `node tools/check-plugins-health.mjs`：它把每个子插件依赖的 DSH 名字拿装好的 DSH 与各 profile 的装配对一遍，坏项点名并给证据文件。同一份检查在宿主里由 `adg-health` 自动做：有坏项时它会写进 `<DSH_HOME>/adg-health.log`，并在会话里让调度者告诉你「有几项功能可能失效 + 这个路径」。**重跑 install 修不好版本升级带来的坏** —— 先更新本仓库再重装；问题报 `https://github.com/ADkun/dsh-adg-ptc/issues` |
 | 装完没有「Adg PTC 模式」可选 | 重启 dsh 了吗？装的是**能装 preset 的 profile** 吗（判据：该 profile 的 `dsh.profile.bundles` 含 `@deepseek-ai/dsh-web-app`）？ |
 | 调度者手上根本没有 `delegate` 工具（开不了任何子代理） | 那个 profile 没装 `adg-delegate` 子插件。重跑 `install.*`，读回时确认 `adg-delegate` 三格齐；它是全局层工具，不在 preset 源文件里 |
 | 某次委派里子代理没拿到上下文工具 | 先读返回的 `tools_note`：没有「另自动补入上下文工具 N 个」这句＝那次没给 `tools`（省略时子代理继承全部，本来就不补）；有这句但 N=0＝这台机器一个相关插件都没装。刚装/卸过插件就重启 dsh 再派一次（补入只认本进程真注册过的名字，不读任何文件、也不缓存） |

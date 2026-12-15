@@ -1,12 +1,11 @@
 # AGENTS.md — tools
 
-`tools/` 有八个脚本：`check-preset.mjs`（源文件静态校验器）、`check-plugins-health.mjs`（子插件体检：把每个子插件 `health.mjs` 登记的外部名字拿装好的 DSH 与各 profile 的装配对一遍，出表 + 写日志 + 退出码 0/1/2，判定内核与插件共用 `subplugins/health/lib/`）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块 `package.json` 声明的入口（`files` / `main` / `exports` / `dsh.*`）与运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有七个脚本：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署清单一致性校验器：`install.ps1` / `install.sh` 的每张手写「拷哪些文件」清单必须覆盖该模块 `package.json` 声明的入口（`files` / `main` / `exports` / `dsh.*`）与运行期 import 的每个本地文件）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
 ```sh
 node tools/check-preset.mjs        # 校验仓库里的 preset/agent.cordis.yml（唯一文本真相源；exit 0 通过 / 1 有 ERROR / 2 读不到目标文件）
-node tools/check-plugins-health.mjs    # 子插件体检（终端那半边；exit 0 全过 / 1 有坏项 / 2 找不到装好的 DSH 或用法错）
 node tools/check-subplugin-deploy.mjs   # 部署清单一致性：每张手写清单都要覆盖该模块 package.json 的 files / main / exports / dsh.* 与运行期真实 import 闭包（exit 0 通过 / 1 有 ERROR / 2 读不到安装脚本）
 # 为什么非跑不可：清单漏一个文件，装进 profile 后 index.mjs 的静态 import 解析不到，dsh 启动即 ERR_MODULE_NOT_FOUND 而整个插件不激活
 # （真实故障：install.ps1 的 $tbFiles 曾漏 lib\outline.mjs，adg-turn-bookmarks 报 failed to import）。改任何 install.* 的清单或加删模块文件后跑一次。
