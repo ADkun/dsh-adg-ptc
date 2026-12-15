@@ -25,7 +25,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 
 | # | 红线 | 理由 | 载体 |
 |---|---|---|---|
-| R1 | 两段必须**是两个** section（`ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101`），禁止合成一段、禁止改序。 | 原来这两段的位置就是「预算最前（order 99）、思维框架最后（order 100/101）」，中间夹着 `adg-skill-inject` 的 `agsi-elegance` 正文。合成一段就必然把框架挤到预算旁边，模型读到的次第就变了。 | `index.mjs` 的常量 + `test/index.test.mjs` |
+| R1 | 两段必须**是两个** section（`ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101`），禁止合成一段、禁止改序。 | 原来这两段的位置就是「预算最前（order 99）、思维框架最后（order 100/101）」，中间是 `adg-skill-inject` 的 order 100 段（出厂调度者依次收 `agsi-elegance`、`agent-sediment`；子代理默认没有该段正文）。合成一段就必然把框架挤到预算旁边，模型读到的次第就变了。 | `index.mjs` 的常量 + `test/index.test.mjs` |
 | R2 | **禁止把正文复制进本包**：预算正文从 `$DSH_HOME/adg-super-power.md` 现读，框架正文从 `$DSH_HOME/skills/thinking-framework/SKILL.md` 现读。包里的 `defaults/adg-super-power.txt` 只是**首装种子**，安装脚本只在目标文件不存在时拷一次。 | 两份同文必然漂移：技能更新后包里那份就是旧话；用户改了 `adg-super-power.md` 后包里那份就是废纸。 | `lib/text.mjs` 的 `readBudgetText` / `readFrameworkText`；`test/text.test.mjs` |
 | R3 | **禁止把本插件行写进 `preset/agent.cordis.yml`**。 | preset 里的 scoped 注册会随 `composeFrom` 落到每个子代理 scope，等于每个 agent 重复挂一遍；而"给谁开"必须按会话逐个判。 | `cordis.patch.yml` 顶注；`node tools/check-preset.mjs`（preset 里没有它就是对的） |
 | R4 | 状态文件**只记「关」**（`{"v":1,"off":{"<sessionId>":<ms>}}`），上限 500 条按时刻淘汰；禁止改成"记开"。 | 记「开」会让表随使用无界增长（每个新会话一行），而「关」是明确动作、量级天然有限；默认开也是用户定稿的口径（历史会话一起生效，不搞装机扫目录）。 | `lib/state.mjs` 的 `toggleOff` / `trimOff`；`test/state.test.mjs` |

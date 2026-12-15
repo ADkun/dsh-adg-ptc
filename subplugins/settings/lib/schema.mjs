@@ -92,6 +92,14 @@ export function normalizeKeybinding(raw) {
 }
 
 /**
+ * 已退役的设置键：不出现在 FIELDS，也不得由页面再写入。
+ * 读侧 normalizeSettings 对它们静默丢弃（既不进 settings，也不计 unknown / dropped、不告警）；
+ * 下一次保存由调用方从归一后的 stored 出发，落盘的只有新键。旧默认值不做迁移。
+ */
+export const RETIRED_KEYS = Object.freeze(['skillInjectSkills', 'skillInjectSkillsSubagent']);
+const RETIRED = new Set(RETIRED_KEYS);
+
+/**
  * 字段登记表。数组顺序 = 页面顺序；`group` 相同的一组进同一张卡片。
  * `consumer` 记「谁读这个键」，改动时按它去核对消费方（不参与运行时）。
  *
@@ -133,24 +141,26 @@ export const FIELDS = Object.freeze([
     hintKey: 'field.skillInjectEnabled.hint',
   }),
   Object.freeze({
-    key: 'skillInjectSkills',
+    key: 'skillInjectSkillsShared',
     kind: 'skillList',
     group: 'skillInject',
-    default: Object.freeze(['thinking-framework']),
+    default: Object.freeze([]),
     maxLength: 100,
     maxItems: 50,
     consumer: 'adg-skill-inject',
-    labelKey: 'field.skillInjectSkills.label',
-    hintKey: 'field.skillInjectSkills.hint',
+    labelKey: 'field.skillInjectSkillsShared.label',
+    hintKey: 'field.skillInjectSkillsShared.hint',
   }),
   Object.freeze({
-    key: 'skillInjectSkillsSubagent',
-    kind: 'boolean',
+    key: 'skillInjectSkillsMainOnly',
+    kind: 'skillList',
     group: 'skillInject',
-    default: false,
+    default: Object.freeze(['agsi-elegance', 'agent-sediment']),
+    maxLength: 100,
+    maxItems: 50,
     consumer: 'adg-skill-inject',
-    labelKey: 'field.skillInjectSkillsSubagent.label',
-    hintKey: 'field.skillInjectSkillsSubagent.hint',
+    labelKey: 'field.skillInjectSkillsMainOnly.label',
+    hintKey: 'field.skillInjectSkillsMainOnly.hint',
   }),
   Object.freeze({
     key: 'skillInjectText',
@@ -452,7 +462,8 @@ export function sanitizeSectionList(field, raw) {
  * 逐键拒），两种调用共用同一套判据 —— 区别只在调用方怎么处理回报的三个列表。
  *
  * @returns {{settings: object, unknown: string[], dropped: string[]}}
- *   `unknown` = 登记表里没有的键（可能是旧版本留下的）；`dropped` = 认得的键但不合法的值。
+ *   `unknown` = 登记表里没有、也不是已退役键的键；`dropped` = 认得的键但不合法的值。
+ *   RETIRED_KEYS（旧技能清单与旧技能子代理布尔）静默跳过，不进 settings / unknown / dropped，也不告警。
  */
 export function normalizeSettings(raw, logger, where = 'a settings file') {
   const settings = {};
@@ -464,6 +475,7 @@ export function normalizeSettings(raw, logger, where = 'a settings file') {
   for (const [key, value] of Object.entries(raw)) {
     const field = fieldFor(key);
     if (field === undefined) {
+      if (RETIRED.has(key)) continue;
       unknown.push(key);
       continue;
     }

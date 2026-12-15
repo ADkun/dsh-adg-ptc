@@ -1,20 +1,17 @@
 // adg-skill-inject 的 cordis 插件入口。
 //
-// 为什么要这个插件：思考框架技能先前的装载方式是"调度 persona 写一段【思考框架闸门】，
-// 要求调度者自己去 read 那份 SKILL.md" —— 那依赖模型的自觉性，实测会漏。
-// 本插件把它换成机制保证：
-//   1. apply() 时按设置页的配置读正文：`skillInjectSkills` 是一串有序技能（默认
-//      ['thinking-framework']，逐个读它的 SKILL.md、剥 frontmatter）+ `skillInjectText`
-//      自定义正文（永远排在所有技能正文之后），拼成一段 systemPrompt section（order 100，
-//      落在调度 persona prefix 之后）—— 这些文本**本身就在系统提示词里**，不需要模型再调工具；
-//   2. section 的 text 是**每次组装都求值的 provider**：设置页的开关、技能列表与自定义正文
-//      在下一次请求就生效，不需要重启 dsh；系统提示词每次请求原样重发、不参与折叠；
-//   3. 注入目标：监听 `agent/created`（serial，全局层监听者收到所有 agent），
-//      按 `shouldInjectFor()` 逐 agent 判定 —— 只看 **preset 身份是否落在白名单里**（白名单来自
-//      设置键 `skillInjectPresets`，出厂只勾 adg-ptc；用户在设置页可勾任意 preset，含以后新装的）。
-//      子代理**也注册**这一段，但**技能正文 / 自定义正文**在内容层各自再判一次：
-//      `skillInjectSkillsSubagent` / `skillInjectTextSubagent` 分别控制（默认都关 ⇒ 子代理
-//      两者都拿不到）。闸门放在内容层 ⇒ 设置保存后下一次组装系统提示词就生效，不用重启 dsh。
+// 为什么不靠调度 persona 写一段【照读某份 SKILL.md】：那依赖模型的自觉性，实测会漏。
+// 本插件用机制把技能正文直接放进系统提示词：
+//   1. 每次组装系统提示词都由 section provider 现读设置（`readUserDefaults()`），再交给
+//      纯函数 `resolveConfiguredSection(settings, { subagent })` 决定本轮正文；
+//      index.mjs 不另写开关、分组、顺序或去重判据；
+//   2. 内容层的规则：总开关打开时，调度者收「统一组（列表顺序）→ 仅调度者组（列表顺序，忽略
+//      与统一组同名的项）→ 非空自定义正文」；子代理只收统一组（列表顺序），自定义正文当且仅当
+//      `skillInjectTextSubagent === true` 时接在最后；总开关关闭则整段为空；
+//   3. 注册层监听 `agent/created`（serial，全局层收到所有 agent），按 `shouldInjectFor()`
+//      逐 agent 判定 preset 身份是否在 `skillInjectPresets` 白名单里（出厂只勾 adg-ptc）：
+//      白名单在 agent 创建那一刻现读，改名单只影响新会话；
+//   4. section 的 text 是闭包 provider：内容层每次组装都重读设置，下一次请求就生效，不需重启。
 //
 // 入口形状与 notify、delegate 同款（契约三件套 name / inject / apply）：
 //   - `name` 必须与 cordis.patch.yml 里 insert 行的 `id` 一致；
@@ -23,19 +20,25 @@
 // 契约与红线见 AGENTS.md / design.md；生效口径见根 AGENTS.md 的「生效方式」。
 
 import {
+  DEFAULT_MAIN_ONLY_SKILLS,
   DEFAULT_PRESETS,
+  DEFAULT_SHARED_SKILLS,
   DEFAULT_SKILL,
   DEFAULT_SKILL_PATH,
   MAX_PRESET_ID_LENGTH,
   MAX_PRESETS,
+  MAX_SKILL_LENGTH,
+  MAX_SKILLS,
   SECTION_NAME,
   SECTION_ORDER,
   fallbackText,
   isPresetId,
   isSubagentHeader,
   listSkills,
+  resolveConfiguredSection,
   resolveSectionText,
   sanitizePresets,
+  sanitizeSkills,
   shouldInjectFor,
   skillPathFor,
   sectionTextFor,
@@ -43,11 +46,15 @@ import {
 import { PRESETS_KEY, readPresetWhitelist, readUserDefaults } from './lib/user-settings.mjs';
 
 export {
+  DEFAULT_MAIN_ONLY_SKILLS,
   DEFAULT_PRESETS,
+  DEFAULT_SHARED_SKILLS,
   DEFAULT_SKILL,
   DEFAULT_SKILL_PATH,
   MAX_PRESET_ID_LENGTH,
   MAX_PRESETS,
+  MAX_SKILL_LENGTH,
+  MAX_SKILLS,
   PRESETS_KEY,
   SECTION_NAME,
   SECTION_ORDER,
@@ -56,8 +63,10 @@ export {
   isSubagentHeader,
   listSkills,
   readPresetWhitelist,
+  resolveConfiguredSection,
   resolveSectionText,
   sanitizePresets,
+  sanitizeSkills,
   shouldInjectFor,
   skillPathFor,
   sectionTextFor,
@@ -70,29 +79,21 @@ export const name = 'adg-skill-inject';
 export const inject = ['systemPrompt'];
 
 /**
- * 每次组装系统提示词时的正文：设置页关掉注入就返回空串（空 section 在渲染时被丢弃，
- * 等价于没有这一段），否则拼「所有技能正文（按列表顺序）+ 自定义正文（永远最后）」。
- *
- * **内容层闸门**：子代理（`options.subagent === true`）按两个独立设置键分别放行 ——
- * `skillInjectSkillsSubagent` 管技能正文、`skillInjectTextSubagent` 管自定义正文（默认都关
- * ⇒ 子代理两者都拿不到）。闸门在内容层而不是注册层，所以设置保存后下一次组装就生效 —— 不用重启 dsh。
+ * 每次组装系统提示词时的正文：现读设置并原样交给纯函数内核 `resolveConfiguredSection`，
+ * 自己只取 `.text`。总开关、两组清单、跨组去重、子代理的自定义正文闸门都只在核心里判。
  *
  * 这里刻意**不缓存**：设置文件是唯一真相，重读一次的开销远小于"改了设置还要重启"的代价。
  * @param {{subagent?: boolean}} [options] 本次组装是不是子代理
  * @returns {string} 本轮的 section 正文（可能是空串）
  */
 export function sectionTextNow(options = {}) {
-  const settings = readUserDefaults();
-  if (settings.skillInjectEnabled !== true) return '';
-  const isSub = options.subagent === true;
-  const skills = isSub && settings.skillInjectSkillsSubagent !== true ? [] : settings.skillInjectSkills;
-  const customText = isSub && settings.skillInjectTextSubagent !== true ? '' : settings.skillInjectText;
-  return resolveSectionText({ skills, customText }).text;
+  return resolveConfiguredSection(readUserDefaults(), options).text;
 }
 
 /**
- * 插件入口：监听 agent/created，给**白名单里那些 preset** 的 agent（含子代理）在它自己的 agent.ctx 上
- * 注册框架 section —— 子代理拿不拿得到正文由内容层闸门（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）决定。
+ * 插件入口：监听 agent/created，给**白名单里那些 preset** 的 agent（调度者与子代理都注册）
+ * 在它自己的 agent.ctx 上注册技能注入 section。调度者/子代理拿到哪些正文，由内容层纯函数
+ * `resolveConfiguredSection` 按当次设置决定，所以设置保存后下一次请求就生效。
  *
  * 白名单**每个 agent 创建时现读**一次（`readPresetWhitelist()`）：设置页保存后新建的会话立即按新名单走，
  * 不需要重启 dsh；已经在跑的旧 agent 不补挂也不摘（section 在 agent 创建那一刻注册）。
@@ -122,7 +123,7 @@ export function apply(ctx) {
           text: () => sectionTextNow({ subagent }),
         });
       } catch {
-        // 单个 agent 的注册失败不拖垮其它 agent —— 框架缺席的最坏后果是回到"没有框架"。
+        // 单个 agent 的注册失败不拖垮其它 agent —— 框架缺席的最坏后果是回到"没有注入"。
       }
     });
     return () => {

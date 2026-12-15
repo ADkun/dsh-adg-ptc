@@ -2,96 +2,106 @@
 title: skill-inject 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-15
 ---
 
 # design.md — skill-inject（`adg-skill-inject` 注入插件）
 
-设计、核心数据模型与不变量。路由见 [AGENTS.md](AGENTS.md)，用例全表见 [testing-guide.md](testing-guide.md)。
+设计、核心数据模型与不变量。路由与红线见 [AGENTS.md](AGENTS.md)，用例见 [testing-guide.md](testing-guide.md)。
 
 ## 为什么存在
 
-框架正文的装载走过三代：
-
-1. **persona 指令**（早年 persona 里的【思考框架闸门】段，已随精简退场）：要求调度者开工时自己 `read` —— 依赖模型自觉，实测会漏；且"检查上下文里有没有正文"这件事模型做不对。
-2. **本插件**（现状）：把正文注册成调度者系统提示词的一段 section —— 框架文本**本身就在每次请求的系统提示词里**，不需要模型调任何工具，也就没有"会不会记得调"的问题。正文与开关都做成了用户可配（设置页），因为"用仓库那份"和"我要自己写"是同一个诉求的两种形态。
-
-系统提示词不参与 compaction 的会话历史折叠（compaction 只折叠 durable 的会话日志），所以先前"这份技能读进来的正文不许压缩"的要求由机制天然满足，不再需要任何指令。
+早期靠 persona 要求调度者自觉 `read` 技能文件，实测会漏。本插件把技能文件正文直接注册成系统提示词 section：正文每次请求都在，不依赖模型调工具；设置页可配置注入哪些技能、给谁、是否追加自定义正文。系统提示词不参与会话历史压缩，所以注入正文天然不会被折叠。
 
 ## 核心数据模型
 
-### InjectedSection（一段注入）
+### InjectedSection（每个白名单 agent 一段）
 
 | 字段 | 取值 | 事实源 |
 |---|---|---|
-| `name` | `'adg:thinking-framework'` | `lib/section.mjs` 的 `SECTION_NAME`（唯一书写点） |
-| `order` | `100` | `lib/section.mjs` 的 `SECTION_ORDER` |
-| `text` | **原样正文，不加任何标题或导语**：按列表顺序拼接每个选中 SKILL.md 的正文（frontmatter 剥掉），最后接设置页填的自定义正文（永远排在技能正文之后）；某个技能缺文件时用降级指令；总开关关闭时是空串；**子代理且对应开关（`skillInjectSkillsSubagent` / `skillInjectTextSubagent`）关时，技能正文 / 自定义正文分别不注入，两者都关则整段空串** | `sectionTextNow()`（`index.mjs`）每次组装时求值：先读设置文件的开关与两个子代理闸门，再交给 `resolveSectionText({skills, customText})` |
-| 挂载层 | 每个 Adg 调度者 agent 自己的 `agent.ctx`（agent scope）；**子代理也会挂上这一段**（正文层再决定给不给） | `index.mjs` 的 `apply()` |
+| `name` | `'adg:skill-inject'` | `lib/section.mjs` 的 `SECTION_NAME` |
+| `order` | `100`（调度 persona prefix 0 之后、PLAN_POLICY 500 之前） | `SECTION_ORDER` |
+| `text` | 纯函数 `resolveConfiguredSection(settings, { subagent })` 当场算出的正文；可能为空串 | `lib/section.mjs`；`index.mjs` 的 `sectionTextNow()` 只做读取与转交 |
 
-**正文构成**：`skillInjectSkills` 是一串**有序**技能目录名（可空、可多个，顺序即注入顺序）—— 逐个读它的 SKILL.md（`skillPathFor(skill)`，frontmatter 剥掉）拼成技能正文段；某份文件缺失 / 空 / 读失败 → 该技能走 `fallbackText(skill)`（提示的是这次**实际要找的那份**技能文件）。设置页的 `skillInjectText` 非空白 → 追加在所有技能正文**之后**（**不读文件**，也不剥 frontmatter —— 那不是技能文件；这是硬规则：自定义正文永远居后，不会跑到技能前面）。开关 `skillInjectEnabled !== true` → 返回空串（空 section 渲染时被丢弃，等价于没有这一段）；**是子代理时按两个开关分别放行** —— `skillInjectSkillsSubagent` 管技能正文、`skillInjectTextSubagent` 管自定义正文（默认都关 ＝ 与这两个键引入前完全一致：只注入调度者）。正文拼装判据都在 `lib/section.mjs` 的 `resolveSectionText()` / `sectionTextFor()` 里，`index.mjs` 只做接线。
+**正文规则（按优先级）**
 
-**order 的选取**：调度 persona 的 prefix 在 `DEPLOYMENT_PERSONA_PREFIX = 0`，plan 政策在 `PLAN_POLICY = 500`。`100` 让框架落在 persona 之后、一切 first-party 指引之前 —— 模型读到的次序是"你是谁 → 按什么方式思考 → 派遣规则"。
+1. `skillInjectEnabled !== true` ⇒ 整段为空：两组技能与自定义正文都不注入。
+2. 调度者：先取统一组，按 `skillInjectSkillsShared` 列表顺序；再取仅调度者组，按 `skillInjectSkillsMainOnly` 列表顺序。同名技能同时出现在两组时，保留统一组那一次，仅调度者组的重复项忽略，所以调度者只收一次。最后接非空 `skillInjectText`。
+3. 子代理：只取统一组，按列表顺序；**绝不取仅调度者组**。自定义正文当且仅当 `skillInjectTextSubagent === true` 时接在统一组之后。总开关与正文子代理开关是两回事。
+4. 每个保留的技能名按 `skillsRoot()/<名字>/SKILL.md` 现读全文（`skillsRoot()` 已返回 `<DSH_HOME>/skills`，`skillPathFor(skill)` 直接拼 `<名字>/SKILL.md`）、剥 frontmatter、去首尾空白，按出现顺序用两个换行拼起来；缺文件 / 空正文 / 读失败对这一个技能注入 `fallbackText(skill)`，其余照常，`degraded` 标记为真。自定义正文非空白才追加，永远在所有技能之后，不读文件、不剥 frontmatter，内部保持原样、只去掉首尾空白。
+5. 无任何正文时返回空串，空 section 渲染时被丢弃。
 
-### 一个入口、一份真相（开关与正文）
+**示例**（`S` 为统一组、`M` 为仅调度者组、`T` 为自定义正文）：调度者 `S[0], S[1], M 中不在 S 的项…, T`；子代理 `S[0], S[1], (T 仅当开关 true)`。`M` 为空或全与 `S` 重名时，调度者也不会多收。
+
+### 卫生化与上限（纯内核也执行，不只靠读取侧）
+
+| 规则 | 值 | 说明 |
+|---|---|---|
+| 合法技能名 | `/^[a-z0-9]+(?:-[a-z0-9]+)*$/` | 与设置登记同一正则；不含路径分隔符、空白、大写 |
+| 单项长度上限 `MAX_SKILL_LENGTH` | 100 | 超长项整项丢弃；100 整合法 |
+| 每组条目上限 `MAX_SKILLS` | 50 | 组内按出现顺序保留前 50 个不同的合法项 |
+| 卫生化 | 非法 / 非字符串 / 空串 / 超长 / 重复项丢弃；保序 | `sanitizeSkills(raw)` 返回全新数组；非数组 → `[]` |
+| 合并去重 | 先入者保留 | 调度者先装统一组，再只追加未出现过的仅调度者项；合并结果不再截到 50，所以两组各满 50 且无重名时调度者可收 100 个不同技能 |
+
+### 设置键（六个；键名 / 默认 / 界的真相在 `subplugins/settings/lib/schema.mjs`）
+
+| 键 | kind | 出厂默认 | 谁读 / 语义 |
+|---|---|---|---|
+| `skillInjectPresets` | presetList | `['adg-ptc']` | 注册层白名单；可空＝谁都不注入 |
+| `skillInjectEnabled` | boolean | `true` | 内容层总开关；关＝整段空 |
+| `skillInjectSkillsShared` | skillList | `[]` | 内容层统一组；调度者与全部子代理。出厂为空，子代理默认不收任何技能 |
+| `skillInjectSkillsMainOnly` | skillList | `['agsi-elegance', 'agent-sediment']` | 内容层仅调度者组；按此顺序只给调度者，子代理永不可见 |
+| `skillInjectText` | string | `''` | 内容层自定义正文；调度者总在技能后；子代理看下键。与两组清单独立，技能组都空也照常注入 |
+| `skillInjectTextSubagent` | boolean | `false` | 子代理是否也收自定义正文；不影响统一组，也不让仅调度者组外泄 |
+
+`lib/user-settings.mjs` 的 `USER_DEFAULTS` / `factoryDefaults()` / `readUserDefaults()` 只产出五个内容键（上表除白名单），数组每次全新。两组清单读法与设置侧 `sanitizeSkillList` 同口径：缺键或非数组回落该组新默认；合法数组如实（含空数组）；数组内坏项逐项丢、保序去重、每组截到 `MAX_SKILLS`。`readPresetWhitelist()` 继续单独读注册层白名单，三层语义不变。
+
+**出厂时的实际注入**：调度者先取到空的统一组，再按仅调度者组顺序收到 `agsi-elegance`、`agent-sediment` 两份正文；子代理只取空的统一组且自定义正文开关为 `false`，所以整段为空。调度者默认见到优雅准则与沉淀准则，不表示它们被放进统一组；想让子代理也收某份技能，必须把它加入 `skillInjectSkillsShared`。
+
+**旧设置硬切**：`skillInjectSkills` 与 `skillInjectSkillsSubagent` 从读取逻辑与登记表移除。`readUserDefaults()` 根本不看它们；`normalizeSettings()` 把它们列为 `RETIRED_KEYS` 静默跳过（不进 `settings` / `unknown` / `dropped`，不告警）。旧技能自定义列表不迁移：缺新键就用新出厂默认，避免旧默认 `thinking-framework` 被带回。POST 仍按登记表拒绝已退役键（未知键 400），页面按新 `fields` 保存时从前一次归一后的 `stored` 合并，所以下次落盘只留新键。`skillInjectText` / `skillInjectTextSubagent` 原义与既有值保留。
+
+`thinking-framework` 技能文件仍在仓库，可被用户手动加回任一清单；它不在新出厂默认里。
+
+### 一个入口、一份真相
 
 ```text
 侧边栏「Adg 设置」 ──> GET/POST /api/adg-settings/settings ──> <profile>/adg-settings.json
-                                                             └─ sectionTextNow() 每次组装重读
+                                                             └─ sectionTextNow() 每次组装重读设置 → resolveConfiguredSection()
 ```
 
-- 开关只有设置页一个入口；本包无浏览器半边，不往聊天输入框注册任何 chip。
-- 键名 / 默认值 / 长度上限的真相在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`consumer === 'adg-skill-inject'` **六条**：`skillInjectPresets` / `skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）；本模块的 `lib/user-settings.mjs` 只**读**文件，`USER_DEFAULTS` / `PRESETS_KEY` / `LIMITS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` 与登记项逐项相等由 `subplugins/settings/test/settings.test.mjs` 的漂移用例钉住。
+本包无浏览器半边、无输入框 chip、无第二份状态。技能文件内容每次组装按路径现读，修改文件后已注册的 agent 下一次组装也读到新版（无需重启；测试用临时技能根或仓库真文件复验）。
 
-### 注入判据（两层闸门）
+### 注入判据（两层）
 
-`agent/created`（serial 事件，全局层监听者收到**所有** agent）对每个 agent 判定一次。判定分两层：**注册层**决定这一段挂不挂，**内容层**决定给不给正文。
+**注册层**在 `agent/created`（全局层监听全部 agent）判定一次，决定是否在 `agent.ctx.systemPrompt` 注册 `name/order` 固定的 section：
 
-**注册层 —— `shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRESETS)`**：
+1. 身份优先 `ctx.get('agentPresets')?.composedPreset?.(agent.ctx)`（standing mount），后备 durable 会话头 `agentPreset`。
+2. 现读 `readPresetWhitelist()`；身份为非空字符串且在该数组才注册。缺身份 / 非字符串 / 空串 / 空白名单均不注册（fail-closed）。
+3. 只看 preset，不看是否子代理；白名单内调度者与子代理都注册同一段。改白名单只影响之后新建的 agent。
 
-1. **身份取值**：`ctx.get('agentPresets')?.composedPreset(agent.ctx)`（standing mount，读 scope 链）优先；durable 会话头 `agentPreset` 字段作后备（resume 场景两者都应命中，双写是防单边缺失）。
-2. **白名单判定**：`presets` 来自设置文件的 `skillInjectPresets`（`readPresetWhitelist()` **每次现读、不缓存**），出厂 `DEFAULT_PRESETS = Object.freeze(['adg-ptc'])`；只当身份是**非空字符串**且 `presets.includes(身份)` 时注入。
-3. **判据缺失不注入**（fail-closed）：身份拿不到 / 不是字符串 / 空串 → `false` —— 宁可漏掉一个会话，不可把框架塞进错误会话。**白名单是空数组时同样谁都不注入**：那是用户「哪个预设都不要」的明确选择，本插件不许把它回落成出厂名单（回落只发生在「键缺失 / 读不出 / 非数组」，由 `readPresetWhitelist()` 负责）。
-4. **这一层只管 preset，不看是不是子代理** —— 「子代理一律排除」这条已移除。
-5. **子代理同样注册**：子代理的 durable 会话头带 `origin: 'subagent'`（dsh-subagent 的 `childSessionMeta()`；resume 唤回的子代理走同一条），它由 `isSubagentHeader(header)` 读出，但**不参与注册层的否决** —— 子代理与调度者一样挂上这一段 section，正文层再决定给不给它。
+**内容层**是每次系统提示词组装的 `text: () => sectionTextNow({ subagent })`。`subagent` 由 `isSubagentHeader(header)` 读 durable `origin === 'subagent'` 得出；内容选择全部在纯函数 `resolveConfiguredSection`，接线不另判。改任何内容键后下一次组装即生效。
 
-**内容层 —— `sectionTextNow({ subagent })`**：
+**为什么放全局层**：`agent-preset-registry` 把子代理 scope 直接绑到 generation scope，调度者与子代理到组合层距离相同；scoped section 会同时落到二者，无法只给调度者。所以只能在全局层逐 agent 注册，再由纯函数决定给哪些正文。
 
-1. `skillInjectEnabled !== true` → 返回空串（空 section 渲染时被丢弃）。
-2. `subagent === true`（由 `isSubagentHeader(header)` 判定）时，技能正文只在 `skillInjectSkillsSubagent === true` 时注入、自定义正文只在 `skillInjectTextSubagent === true` 时注入；两者都关（出厂）→ 返回空串。**默认两键都关 ＝ 与这两个键引入前完全一致：只注入调度者**。
-3. 否则按上面的正文优先级出正文。
+### 装载链
 
-**为什么白名单判在注册层、两个子代理开关判在内容层**：白名单与 harness-identity 的 `harnessIdentityPresets` 是同一件事的两份（「对哪些预设生效」），那边已经判在注册层，这里保持同形；它决定的是「这一段要不要挂在 agent scope 上」，判在注册层最省（不挂就不渲染、也没有空段）。代价是**改名单只影响之后新建的会话**（已在跑的 agent 早就在创建那一刻被判过了），这点写进了 AGENTS.md 的「生效方式」。两个子代理开关只决定「正文给不给」，判在 `text` provider 里，所以翻一下 **下一轮就生效**（不需重启 dsh、不需新建 agent）。注册层**不缓存**名单读取（每次 `agent/created` 都 `readPresetWhitelist()`），所以保存设置后新建的会话立即按新名单走，不用重启 dsh。
-
-**为什么不写在 preset composition 里（R2 的机理）**：`agent-preset-registry` 的 `composeFrom()` 把子代理的 scope **直接** `bindScopeParent(key, generation.key)` 绑到 preset generation scope —— 子代理与调度者离组合层都是 1 步，scope 链深度区分不了二者；`ScopedLayers.chainLayers(scope)` 沿链合并，composition 里注册的任何 scoped section 对调度者与子代理同时生效。所以"注入给谁"只能在**全局层**挂监听、逐 agent 判定后挂到 `agent.ctx`。
-
-### 装载链（与 notify 同一种）
-
-```
-subplugins/skill-inject/（仓库源） --install.* 第 2b-4 步--> ~/.dsh/plugins/adg-skill-inject/（稳定副本）
-    --install.* 第 4c-8 步：dsh plugin --profile <p> add file:...--> <profile>/node_modules/adg-skill-inject/
-    --dsh.profile.bundles 登记--> Loader 全局层挂一行 insert（id: adg-skill-inject）
-```
-
-`package.json` 的 `dsh.bundle.patch = ./cordis.patch.yml`；patch 只有一行 `insert`，落在顶层（global 层）。`export const name` 必须等于 insert 行的 `id`（R8）。
+`install.*` 把仓库 `subplugins/skill-inject/` 拷到用户根稳定副本 `plugins/adg-skill-inject/`，以 `file:` 依赖装进 profile；`package.json` 的 `dsh.bundle.patch = ./cordis.patch.yml` 在顶层 insert 一行，`id` 必须等于 `export const name`。技能文件由安装脚本技能段复制到用户技能根。
 
 ## 不变量
 
-- **I1**：section 注册发生在 `agent/created` 里、挂在 `agent.ctx` 上 —— agent 注销时随 agent scope 自动拆除（`ctx.systemPrompt.section()` 内部就是 `ScopedLayers.effect(this.ctx, ...)`，undo 归调用 ctx 所有）；插件自己的清理只负责拆 `agent/created` 监听器。
-- **I2**：正文事实源有两个：设置页的自定义正文（`skillInjectText`）/ `skillInjectSkills` 里每个技能名指向的 SKILL.md（技能名由设置页从当前可用技能里选，出厂 `['thinking-framework']`），插件里**没有文本副本**（R4）；都在**每次组装系统提示词时**重新求值（不是每次启动读一次）—— 设置页改完下一轮请求就换（**改技能列表也只改设置值，同样不用重启**），技能**文件内容**改完要重启 dsh（路径在模块加载时解析）。
-- **I3**：文件缺失 / 空 / 读失败 → `fallbackText(skill)`（降级指令，提示实际要找的那份技能文件），插件不挂载失败、不注册空 section。**但开关关闭时返回空串是刻意的**：那不是降级，是用户关掉了这一段；**子代理且两个子代理开关都关时返回空串同样是刻意的**（那一段照挂，只是不给正文）。
-- **I4**：frontmatter 永不出现在注入正文里（R6，`stripFrontmatter`）。
-- **I5**：本插件不注册任何工具，不进 `KNOWN_TOOLS`，不出现在任何 `delegate` 的 `tools` 名单 —— 它不是能力面的一部分，是提示词的一部分。
-- **I6**：运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；改插件代码后要新会话才看得到（subplugins/skill-inject/AGENTS.md 的「生效方式」）。**但改设置值不需要新会话**：`text` 是每次组装都求值的 provider —— 翻这两个子代理开关后，**下一次组装**时子代理是否拿到技能正文 / 自定义正文就变了（不必重启 dsh、不必新建 agent）。
-- **I7**：开关与正文的键名 / 默认值 / 界的真相只在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS`（`skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent` 五条）；本模块**只读文件、不 import `adg-settings` 包**（profile 里可能只装一半）。守卫：`subplugins/settings/test/settings.test.mjs` 的注入漂移用例。
+- **I1**：section 注册在 `agent/created` 时发生、挂在 `agent.ctx`，随 agent scope 自动拆除；插件只清理自己的监听器。
+- **I2**：正文事实源只有技能文件与设置文件；插件不内联技能正文。两个来源都在每次组装时求值；两组清单顺序即注入顺序，跨组统一优先、调度者只收一次。内容选择判据只在 `lib/section.mjs`。
+- **I3**：缺文件 / 空正文 / 读失败 → 仅该技能降级 `fallbackText(skill)`，不让挂载或组装失败。总开关关闭返回空串是刻意；子代理不取仅调度者组是刻意；子代理未开正文开关不追加自定义正文也是刻意。
+- **I4**：frontmatter 永不出现在注入正文中。自定义正文不经过 frontmatter 处理。
+- **I5**：不注册工具、不进 `KNOWN_TOOLS` / `delegate` 工具名单；仅提示词 section。
+- **I6**：内容设置（除注册层白名单）保存后下一次组装生效，不要求重启或新会话；注册层白名单只在 agent 创建时读，旧 agent 不补挂不摘除。
+- **I7**：五个内容键 + 一个白名单键只在设置登记表定义键名 / 默认 / 界；本模块只读文件、不 import `adg-settings`。出厂值三处一致：登记表 `FIELDS`、本模块 `USER_DEFAULTS` / `factoryDefaults()` / `readUserDefaults()`、设置插件 `cordis.patch.yml` 的 `config:`。退役两键不回到任何读取结果或出厂默认。
 
 ## 非功能约束
 
-- 零运行时依赖：只用 `node:fs` / `node:path`；不 import 任何 `@deepseek-ai/*`（连类型都只出现在 JSDoc 注释里）。
-- 单个 agent 的判定 / 注册异常被吞掉（`apply()` 里的 try/catch）：最坏后果是那个 agent 没有框架，不是整个 profile 的插件层报错。
+零运行时依赖，仅 Node 内建模块；纯函数内核可零依赖直测；单个 agent 注册失败被捕获，不拖垮其他 agent；路径不受用户手改数组影响（非法名丢、不拼路径）。
 
 ## For Agents（未观测项）
 
-- **未观测**：`composedPreset()` 与会话头 `agentPreset` 在**冷恢复**（dsh 重启后 resume Adg 会话）场景是否都能取到 `'adg-ptc'`；量法：重启 dsh → resume 旧 Adg 会话 → 在系统提示词里确认框架正文仍在、且与下拉选中那份技能文件的正文一致（出厂＝思考框架正文首行「# 思维规范框架」）。双写判定（运行期优先 + 会话头后备）就是对这条未观测的防御。
-- **未观测**：`agent/created` 在 `setup` 阶段触发时 `agent.ctx.systemPrompt` 是否已可注册（契约上 setup 完成先于 `agent/created` 与首次组装，且 dsh-subagent 自己就在同一窗口注册 section —— 依据同形，未在本仓库实测）；量法：装好后看新 Adg 会话系统提示词里有没有框架段，没有则查 dsh 日志里 `agent/created` 的时序。
-
+- `composedPreset()` 与会话头在冷恢复是否都取到 `adg-ptc`：重启 dsh 后 resume 旧 Adg 会话，确认默认调度者仍收到仅调度者组出厂的 `agsi-elegance`、`agent-sediment` 两份正文（后备为 durable 会话头）。
+- 真宿主里白名单对其他 preset 的拦截、设置页中的预设显示名：按 [testing-guide.md](testing-guide.md) 的 M5 / M11 与设置验收复核。

@@ -11,7 +11,7 @@ last_reviewed: 2026-12-13
 
 「超能」= 两段随系统提示词注入的文本（`## 预算` + 思考框架正文）+ 输入框四周一圈绿光晕；两者都按**会话**开关，开关状态只记「关」，跨重启保留，开会话的子代理实时跟着开。
 
-范围：只管「这两段发不发」和「界面显示开还是关」。**不管**技能注入本身（那是 `adg-skill-inject` 的事，它注入的 `agsi-elegance` 其余部分不受本插件影响，关超能也不动它）、不管模型行为、不注册工具。
+范围：只管「这两段发不发」和「界面显示开还是关」。**不管**技能注入本身（那是 `adg-skill-inject` 的事，它出厂给调度者注入的 `agsi-elegance`、`agent-sediment` 等正文不受本插件影响，关超能也不动它；出厂统一组为空，子代理默认无技能）、不管模型行为、不注册工具。
 
 ## 两个文件契约（都在 `$DSH_HOME`）
 
@@ -47,7 +47,7 @@ last_reviewed: 2026-12-13
 | order | section | 正文来源 | 归属 |
 |---|---|---|---|
 | 99 | `adg:super-power:budget` | `$DSH_HOME/adg-super-power.md` | 本插件 |
-| 100 | `adg-skill-inject` 那一段 | `skills/agsi-elegance/SKILL.md` | `adg-skill-inject` |
+| 100 | `adg:skill-inject`（`adg-skill-inject` 那一段） | 按该插件两组清单现读技能文件：出厂调度者依次为 `skills/agsi-elegance/SKILL.md`、`skills/agent-sediment/SKILL.md`；子代理默认没有正文 | `adg-skill-inject` |
 | 101 | `adg:super-power:framework` | `skills/thinking-framework/SKILL.md` | 本插件 |
 
 **为什么拆两段**：拆之前这两段就是「预算最前、思维框架最后」的形状；合成一段只能落在一个 order 上，必然把框架挪到预算旁边 —— 模型读到的次第就变了。空串的语义是"这一段没有内容"，渲染时丢弃，等价于没注册；**不许**补默认话术（默认话术写在代码里，用户就永远改不动它）。
@@ -106,8 +106,8 @@ last_reviewed: 2026-12-13
 ## 迁移账（这次动的东西不止本包）
 
 1. `skills/agsi-elegance/SKILL.md` 的 `## 预算` 整节**删掉**（不留指针）。正文搬进 `defaults/adg-super-power.txt`（出厂种子）→ 装到 `$DSH_HOME/adg-super-power.md`。这是用户定稿：预算从此归插件管，不再在技能里出现第二份。
-2. `~/.dsh/adg-settings.json` 的 `skillInjectSkills` 收窄为 `["agsi-elegance"]`（原来是 `["agsi-elegance","thinking-framework"]`）：框架正文改由本插件注入，若仍留在 skill-inject 的列表里，每个会话会**收到两遍**框架，且关掉超能时那一段还留着。
-   - 代价：`agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 的两段）。
+2. thinking-framework 归本插件在超能打开时注入，不放进 `adg-skill-inject` 的出厂清单。旧版曾把设置项 `skillInjectSkills` 收窄为 `["agsi-elegance"]`；该键现已退役硬切，这一角色现由仅调度者组 `skillInjectSkillsMainOnly` 的出厂默认 `["agsi-elegance", "agent-sediment"]` 承担（`agsi-elegance` 排第一；统一组 `skillInjectSkillsShared` 出厂为空，子代理默认不收技能；两组的注入均与本插件无关）。用户若把 `thinking-framework` 手动加回 skill-inject 任一清单，打开超能时同一份正文会出现两遍，关掉超能时 skill-inject 那份仍保留。
+   - 代价：调度者默认所见的 `agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 的两段）。
 3. `install.ps1` 加第 2b-13 / 4c-26 / 4c-27 步；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
 
 ## 已知边界

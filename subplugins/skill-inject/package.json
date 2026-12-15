@@ -1,9 +1,9 @@
 {
   "name": "adg-skill-inject",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "Adg 框架注入插件：把一组技能正文（按设置键 skillInjectSkills 有序列表从当前 DSH 可用技能里逐个选，如 thinking-framework / my-skill，出厂默认 [\"thinking-framework\"]；设置页也可追加自定义正文，永远排在技能之后）注入 Adg 调度智能体的系统提示词（不依赖模型自觉 read；子代理默认不注入）",
+  "description": "Adg 技能注入插件：两组有序清单驱动系统提示词 section。skillInjectSkillsShared 注入调度者与全部子代理，出厂 []（子代理默认不收技能）；skillInjectSkillsMainOnly 只注入调度者，出厂 [\"agsi-elegance\", \"agent-sediment\"]；调度者先统一组再仅调度者组，跨组同名以统一组为准。自定义正文永远排在技能之后，子代理仅当 skillInjectTextSubagent 为 true 时才收",
   "license": "MIT",
   "main": "./index.mjs",
   "exports": {
@@ -33,7 +33,7 @@
     "dsh-plugin",
     "cordis",
     "system-prompt",
-    "thinking-framework",
+    "agent-sediment",
     "skill-inject"
   ],
   "dsh": {

@@ -2,61 +2,82 @@
 title: skill-inject 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-15
 ---
 
 # testing-guide.md — skill-inject（`adg-skill-inject` 注入插件）
 
-用例全表与未观测项。路由见 [AGENTS.md](AGENTS.md)，设计见 [design.md](design.md)。
+用例全表与未观测项。路由与红线见 [AGENTS.md](AGENTS.md)，设计见 [design.md](design.md)。
+
+## 命令
+
+```sh
+cd subplugins/skill-inject && node --test test
+# DSH 沙箱（workspace-write）里：node --test --test-isolation=none test
+cd subplugins/settings && node --test test   # 消费方漂移的第一道防线
+```
+
+单元测试零依赖、只写 `mkdtemp` 临时目录，不读写真机设置或技能根（真实出厂文件那组只读仓库内文件并把 `DSH_HOME` 指到仓库根，结束恢复环境）。安装后的真实验收另走 M 系列；本轮仓库改动不包含执行安装。
 
 ## 用例总表
 
-用例 ID：`U-*` = `test/section.test.mjs` 的单元用例；`S-*` = `test/user-settings.test.mjs`（设置文件的宽容读法）；`M-*` = 真实挂载验证（重启 dsh 后人工/会话内核验）。
+`U-*` = `test/section.test.mjs`（内核、读取与实时接线）；`S-*` = `test/user-settings.test.mjs`（设置文件宽容读取与硬切）；`M-*` = 安装后的真实挂载人工/会话内核验。
 
-| ID | 测什么 | 怎么测 | 对应不变量 | 类型 |
-|---|---|---|---|---|
-| U1 | frontmatter 剥离：头部 `---` 块去掉、正文保留 | `node --test test`（`stripFrontmatter` 用例组，含无 frontmatter / 正文含 `---` / CRLF 三种） | I4 | `[机检]` |
-| U2 | 真文件 → 原样正文（无标题无导语）、`degraded: false`、frontmatter 不在正文里 | `sectionTextFor` 用例（临时目录写真文件） | I2 | `[机检]` |
-| U3 | 文件缺失 → `fallbackText(skill)`、`degraded: true` | `sectionTextFor` 用例（指向不存在的路径） | I3 | `[机检]` |
-| U4 | 空文件（剥完 frontmatter 剩空白）→ 降级 | `sectionTextFor` 用例 | I3 | `[机检]` |
-| U5 | 判据矩阵（注册层）：身份落在白名单里才注入 —— 出厂名单 `['adg-ptc']` 时 Adg 调度者注入 / **Adg 子代理同样注入**（子代理不在注册层被排除）/ 其他 preset 不注入；**白名单可配**（`['standard','my-preset']` 时 standard 注入、adg-ptc 不注入）；**空白名单与非数组谁都不注入**;身份缺失 / 非字符串 / 空串不注入；显式传 `undefined` 走默认参数（只放行 adg-ptc） | `shouldInjectFor` 用例组 | R1 / design 注册层 | `[机检]` |
-| U6 | 契约常量：`SECTION_NAME` / `SECTION_ORDER` / **`DEFAULT_PRESETS`（深等于 `['adg-ptc']` 且冻结）/ `MAX_PRESET_ID_LENGTH`（100）/ `MAX_PRESETS`（50）** / `DEFAULT_SKILL` / `skillPathFor` 形状（`SECTION_NAME` 仍是 `'adg:thinking-framework'` —— 它是 section 唯一名，与选哪份技能无关；`DEFAULT_SKILL === 'thinking-framework'`）；`isPresetId` 收第三方 id、拒路径 / 空白 / 空串 / 超长；`sanitizePresets` 非数组→`undefined`、全坏→`[]`、去重保序、超 `MAX_PRESETS` 截断 | 契约常量 + 路径拼装 + `isPresetId` / `sanitizePresets` / `listSkills` 用例 | R7 | `[机检]` |
-| U7 | 正文构成与顺序：`resolveSectionText({skills:[a,b], customText:'X'})` → 正文＝a 正文、b 正文、X 依次拼接（两两之间空行），**自定义正文永远在技能之后**；纯正文（`skills:[]` + 有正文）只剩正文；纯技能（`customText:''`）只剩技能正文 —— 都不加标题、不加导语 | `resolveSectionText` 用例组 | I2 / I7 | `[机检]` |
-| U8 | 空输入与缺文件降级：`skills:[]` + `customText:''` → 空串；`skills` 里某份文件缺失 → 该技能走 `fallbackText`（其它技能与自定义正文照常拼接）；`normalizeSkills` 丢掉非法/重复技能名 | `resolveSectionText` 用例组 | I2 / I3 | `[机检]` |
-| U9 | 子代理的两条独立闸门：总开关开 + `skillInjectSkillsSubagent` **关** → 子代理拿不到技能正文，但 `skillInjectTextSubagent` **开** 时子代理仍拿到自定义正文；两键都关 → 子代理整段空串；两键都开 → 技能正文与正文都拿到；总开关关时都拿不到 | `sectionTextNow({ subagent: true/false })` 用例（设置文件写到临时目录） | R1 / I3 | `[机检]` |
-| U10 | `isSubagentHeader` 只认会话头的 `origin === 'subagent'`：子代理头为真，调度者头为假；缺 `origin` 视为非子代理 | `isSubagentHeader` 用例组 | R1 | `[机检]` |
-| U11 | 每份技能各自的降级文案提示的是**自己那份**技能文件（不写死一份） | `fallbackText('thinking-framework')` / `fallbackText('adg-doc-criterion')` 用例，各自断言不出现另一份的路径；`fallbackText()` 缺省＝出厂技能 | I3 | `[机检]` |
-| U12 | 技能列表端到端：`skillInjectSkills: ['thinking-framework','adg-doc-criterion']` → 两段正文按此顺序出现（走 `sectionTextNow()` + 仓库那两份真 SKILL.md）；单元素、空列表（只出正文/空串）；数组内非法项逐项丢弃、保留好项（全坏项→空串）；非数组才整项回落 `['thinking-framework']` | `section.test.mjs` 的「技能列表」用例 | I2 / I7 | `[机检]` |
-| S1 | 出厂默认 `{skillInjectEnabled: true, skillInjectSkills: ['thinking-framework'], skillInjectSkillsSubagent: false, skillInjectText: '', skillInjectTextSubagent: false}`、冻结（含列表冻结）、`STORE_NAME` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `MAX_SKILLS`；白名单侧：`PRESETS_KEY === 'skillInjectPresets'`、`LIMITS.default` 是同一份 `DEFAULT_PRESETS`、`readPresetWhitelist()` 的三种语义（缺键 / 读不出 / 非数组 → 出厂；数组全坏 → `[]`；合法 → 如实，含空数组） | `user-settings.test.mjs` | I7 | `[机检]` |
-| S2 | `settingsFile()` 与宿主同口径（`DSH_PROFILE_DIR` > `DSH_HOME`） | 同上 | I7 | `[机检]` |
-| S3 | 文件不存在 / 坏 JSON / 数组 / `null` → 出厂默认、不抛错 | 同上 | I7 | `[机检]` |
-| S4 | 缺项 / 坏项只影响那一项（含字符串形式的布尔） | 同上 | I7 | `[机检]` |
-| S5 | 正文长度上限：正好 20000 收、20001 回落空串 | 同上 | I7 | `[机检]` |
-| S6 | `skillInjectSkills` 的宽容读法（逐项丢坏项、保留好项）：`['thinking-framework']` 默认；多元素保序、空数组合法；数组内非串 / 空串 / 超长 / 非法名（大写、带空白、`'a/b'`、`'../etc'`、`'-x'`、`'x-'`）/ 重复项 → 逐项丢弃（重复去重；全坏得 `[]`）；非数组 → 整项回落 `['thinking-framework']`；条目上限 `MAX_SKILLS` 与登记表 `maxItems` 一致 | 同上 | I7 | `[机检]` |
-| M1 | Adg 新会话的系统提示词里有框架段 | 重启 dsh → 新 Adg 会话，看系统提示词（会话日志/轨迹）开头附近出现下拉选中那份技能文件的正文（出厂＝思考框架正文首行「# 思维规范框架」） | I6 | `[人]` |
-| M2 | 子代理的系统提示词里**没有**框架段（两个子代理开关默认都关） | 同一次 Adg 会话里派一个子代理，看它的系统提示词（轨迹/会话日志）既无技能正文也无自定义正文（出厂＝无「# 思维规范框架」）；调度者那侧始终有 | R1 / R2 | `[人]` |
-| M3 | 其他 preset（standard / ptc / cordis）新会话没有框架段 | 新开一个 standard 会话，同 M1 的检查点 | R1 | `[人]` |
-| M4 | 技能文件更新后正文跟着换 | 改 SKILL.md → 重启 dsh → 新 Adg 会话看注入正文已是新版 | I2 | `[人]` |
-| M5 | 冷恢复：resume 旧 Adg 会话框架仍在 | 重启 dsh → resume 旧 Adg 会话 → 同 M1 检查点（这条同时是 design.md 的未观测项的量法） | design 未观测① | `[人]` |
-| M6 | 设置页改「自定义注入正文」→ 下一轮请求就换正文 | 设置页填一段可辨认的文本 → 保存 → 在同一条会话里发下一条消息，看系统提示词里就是那段文本（前后无标题、无导语）（**不用重启**） | I2 / I6 | `[人]` |
-| M7 | 设置页关掉「注入框架」→ 框架段消失；再开 → 回来 | 设置页关掉保存 → 发消息看系统提示词里没有框架段 → 再打开保存 → 发消息看框架段回来 | I7 / R11 | `[人]` |
-| M8 | 输入框下方不再有「注入」chip，包里也不再有浏览器半边 | subplugins/skill-inject 目录下已无那颗 chip 的半边源码文件、package.json 无 `./client` 与 `dsh.client` 键；重启 dsh 打开聊天页，输入框下方看不到「注入」开关 | I7 / R11 | `[机检]` |
-| M9 | 打开「子代理也注入技能」→ **不重启**、下一轮派出的子代理系统提示词里出现技能正文；关掉 → 技能正文消失。同理验「子代理也注入正文」——两个开关各管各的 | 设置页分别打开两个子代理开关并保存 → 在同一条会话里再派子代理，看它系统提示词里对应内容出现/消失（**不用重启**）；技能开关关、正文开关开时，子代理只有自定义正文没有技能正文 | R1 / I6 | `[人]` |
-| M10 | 技能列表编辑：在列表里加 adg-doc-criterion、排到 thinking-framework 之前、或删掉一项 → **不重启**、下一轮系统提示词里技能正文的顺序/数量跟着变（列表顺序即注入顺序）；再往设置页填自定义正文 → 正文出现在所有技能正文**之后** | 设置页增删/上移下移列表并保存 → 在同一条会话里发下一条消息，看系统提示词那一段的顺序（**不用重启**）；填自定义正文再发，确认它排在技能之后 | I2 / I6 / I7 | `[人]` |
+| ID | 断言内容（测试用例） | 对应不变量 / 契约 | 载体 |
+|---|---|---|---|
+| U1 | `stripFrontmatter` 剥头部块保留正文；无 frontmatter 原样；正文内 `---` 不误剥；CRLF 归一、多留的换行处理 | I4、R6 | [机检] |
+| U2 | `sectionTextFor` 对真文件原样返回正文、`degraded:false`、不含 frontmatter；技能名不影响正文 | I2、I4 | [机检] |
+| U3 | 缺文件 / 空正文 → 点名实际技能的 `fallbackText(skill)`、`degraded:true`；不同技能各点各的，缺省用兜底技能 | I3、R5 | [机检] |
+| U4 | `listSkills` 只列含 `SKILL.md` 的子目录并升序；无目录为空 | I2 | [机检] |
+| U5 | `shouldInjectFor`：白名单内调度者与子代理均放行；其他 preset、缺身份、非字符串、空串、非数组 / 空白名单均拒绝；白名单可换 | R1 注册层 | [机检] |
+| U6 | `isPresetId` / `sanitizePresets` / `readPresetWhitelist`：合法第三方 id；非法项丢；保序去重截 50；缺键 / 坏文件 / 非数组回落出厂；全坏 / 空 → `[]` | R1、R7 | [机检] |
+| U7 | `isSubagentHeader` 只认 `origin === 'subagent'`；调度头、缺 origin、`undefined` 都为假 | R1 内容层输入 | [机检] |
+| U8 | 契约常量：`SECTION_NAME==='adg:skill-inject'`、`SECTION_ORDER===100`、统一组 `[]`、仅调度者组 `['agsi-elegance', 'agent-sediment']` 且两数组冻结、省略技能名时的低层兜底为仅调度者组首项 `agsi-elegance`（不参与注入选择）；preset 默认与界；`MAX_SKILL_LENGTH===100`、`MAX_SKILLS===50` | R7、design 数据模型 | [机检] |
+| U9 | `skillPathFor` 按临时 `DSH_HOME` 拼路径，不写死本机根；省略技能名用兜底 | R9 | [机检] |
+| U10 | `sanitizeSkills`：非数组→`[]`；非串 / 空串 / 大写 / 空白 / 斜杠 / .. / 超 100 → 逐项丢；正确隔 100 收、101 拒；保序去重；每组最多 50 | 卫生化与上限 | [机检] |
+| U11 | `resolveSectionText`：按给定技能顺序输出，自定义正文永远最后；自定义独立于技能；空输入空串 | I2、I4 | [机检] |
+| U12 | `resolveSectionText`：缺失技能降级而其余与正文照常；低层输入同样过滤非法、重复项且不读坏名 | I3、卫生化 | [机检] |
+| U13 | `resolveConfiguredSection` 总开关非 `true`：调度者 / 子代理均整段空、不读文件；`undefined` 也空 | I3、总开关 | [机检] |
+| U14 | 调度者严格顺序：统一组列表顺序 → 仅调度者组列表顺序 → 非空自定义正文；`skillInjectTextSubagent:false` 不影响调度者 | I2、R11 | [机检] |
+| U15 | 子代理只取统一组、保持组内顺序；自定义正文仅 `skillInjectTextSubagent===true` 才最后追加；仅调度者组永不外泄（即使统一组为空且正文开关 true）；调度者不看该布尔 | R1、I2、I3 | [机检] |
+| U16 | 跨组同名：统一组优先，仅调度者组重复项忽略；调度者每种正文恰一次、各段相对顺序正确；子代理只读统一组、不因重复多读 | R11、design 正文规则 | [机检] |
+| U17 | 运行时纯内核仍按组卫生化；两组各 53 个不同合法名 → 调度者恰取各组前 50 共 100 个、顺序为统一组前 50 再接仅调度者组前 50；子代理仅统一组前 50 | 卫生化与上限 | [机检] |
+| U18 | 不写设置文件的默认实时注入：`sectionTextNow()` = 仓库真实 `agsi-elegance` 正文 + 两换行 + `agent-sediment` 正文（两者都来自默认仅调度者组）；`{subagent:true}` 为 `''`；统一组常量为 `[]` | 出厂三处一致、I2、I6 | [机检] |
+| U19 | 临时设置文件改新键下一次调用即换；子代理正文开关只改自定义正文；总开关关两者空；新键非数组回落新默认 | I6、R11 | [机检] |
+| U20 | 只剩旧两键的临时设置（旧技能布尔 true）：调度者仍是新默认仅调度者组两项 + 既有自定义正文；子代理在正文开关关时为空、开时只收既有自定义正文，技能仍为空；旧列表 `thinking-framework` 与旧技能布尔不回流 | 旧设置硬切、I7 | [机检] |
+| S1 | `USER_DEFAULTS` = `{skillInjectEnabled:true, skillInjectSkillsShared:[], skillInjectSkillsMainOnly:['agsi-elegance', 'agent-sediment'], skillInjectText:'', skillInjectTextSubagent:false}` 且对象与两数组冻结；`factoryDefaults()` 每次新数组可改不污染默认；`STORE_NAME`、`MAX_TEXT_LENGTH===20000`、`MAX_SKILL_LENGTH===100`、`MAX_SKILLS===50` | I7 | [机检] |
+| S2 | `settingsFile()` 与宿主同口径（`DSH_PROFILE_DIR` 优先，其次 `DSH_HOME`） | I7 | [机检] |
+| S3 | 文件不存在 / 坏 JSON / 数组 / `null` → 出厂默认、不抛错；改返回数组不影响下一次或冻结默认 | I7 | [机检] |
+| S4 | 缺项 / 坏项只影响对应项（含字符串布尔）；自定义正文既有值含空白原样保留；超 20000 回落空串，正好 20000 收 | I7 | [机检] |
+| S5 | 两组清单分别循环验证：合法非空 / 空数组如实、不串组；缺项与每种非数组回落该组新默认；非法 / 重复 / 超长 / 非串项逐项丢；正好 100 合法；超 `MAX_SKILLS` 截到前 50 | 卫生化与上限、I7 | [机检] |
+| S6 | 含旧 `skillInjectSkills`（非空或空）与旧 `skillInjectSkillsSubagent:true` 文件只产出五个新键，两组缺省为新默认；两枚退役键从读取结果消失；同时给新键时按新键（空数组有效）；自定义正文两键既有值保留 | 旧设置硬切、I7 | [机检] |
+| S7 | `skillInjectEnabled` / `skillInjectTextSubagent` 各自收 true / false 与字符串写法；坏值回落 true / false 各自默认 | I7、内容规则 | [机检] |
+| M1 | 新 Adg 会话的调度者系统提示词先出现 `agsi-elegance` 正文，紧接 `agent-sediment` 正文（均为各文件去 frontmatter 的正文） | I2、I6、出厂默认 | [人] |
+| M2 | 同一会话派出的子代理默认没有任何注入正文：**没有** `agsi-elegance`、**没有** `agent-sediment`、没有自定义正文；调度者仍依次有优雅准则与沉淀准则 | R1、出厂统一组为空、仅调度者组不外泄 | [人] |
+| M3 | 新开其他 preset（standard / ptc / cordis）会话没有注入正文段 | R1 注册层 | [人] |
+| M4 | 改安装后技能根里的 SKILL.md：重启 dsh 新建 Adg 会话，注入的是该文件新版；同一已注册 agent 下一次组装也按路径现读新版（不注入旧内容缓存） | I2 | [人] |
+| M5 | 重启 dsh 后 resume 旧 Adg 会话，默认调度者注入仍在（同时验证冷恢复的未观测项） | I6、design 未观测 | [人] |
+| M6 | 设置页改「注入正文」保存，同一会话下一轮调度者的自定义文本排在两组技能之后；清空后只剩两组技能 | I2、I6、自定义最后 | [人] |
+| M7 | 设置页关「启用注入」保存，下一轮调度者与子代理都没有该段；再开启回来；输入框无旧「注入」chip | I6、I3、R11 | [人] |
+| M8 | 无浏览器半边：仓库子插件无旧 chip 源码，`package.json` 无 `./client` / `dsh.client` | I7、R11 | [人/文件检查] |
+| M9 | 统一组改顺序或换项，下一轮调度者与子代理同时按新顺序变；仅调度者组改顺序或换项，下一轮**只调度者**变，子代理完全不变 | R1、I6 | [人] |
+| M10 | 两组都放同一技能：调度者该技能正文只出现一次，位置与统一组顺序一致；子代理仍只按统一组收一次；去掉仅调度者组重复项后结果不变 | R11、统一组优先 | [人] |
+| M11 | 目标预设白名单改后新建会话按新名单生效、旧会话不补挂不摘；其他 preset 被拦截；设置页预设标签正确 | R1、I6 | [人] |
+| M12 | 旧版设置文件（含旧两键与旧默认）启动：注入不出现 `thinking-framework` 旧默认，设置页显示新默认且保留既有自定义正文两键，不报 unknown；页面保存后磁盘文件只含新键（及同次保存的其它键） | 旧设置硬切 | [人] |
+| M13 | 开 `skillInjectTextSubagent` 保存，下一轮子代理在统一组之后收到自定义正文、仍无仅调度者组；出厂统一组为空时默认只收到自定义正文，另配统一组后才排在共享技能之后；关闭即消失，不重启 | 自定义正文最后、子代理闸门、I6 | [人] |
 
-| M11 | 目标预设白名单真的收窄/放宽：设置页把 `adg-ptc` 勾掉、只留 `standard` → **新建** Adg 会话的系统提示词里**没有**框架段，新建 standard 会话里**有**；改回只勾 `adg-ptc` → 新建 Adg 会话里又有。改名前已开着的 Adg 会话不受影响（白名单判在注册层，预期如此、不算未生效） | 设置页改名单并保存 → 新建对应预设的会话读系统提示词（**不用重启 dsh**）；同时记录「改名前那条会话」仍带框架段作为对照 | R1 / I6 | `[人]` |
+## 沙箱与清理
 
-## 沙箱注意
-
-仓库工作区里跑：`cd subplugins/skill-inject && node --test --test-isolation=none test`。本模块测试只写临时目录（`mkdtemp`），不碰工作区文件，零网络。
+仓库工作区里跑：`cd subplugins/skill-inject && node --test --test-isolation=none test`。测试只写 `os.tmpdir()` 下的临时目录并在 `finally` 删除；真实仓库文件只读不写。没有安装、没有网络、不改用户设置。
 
 ## 漂移检测
 
-- 插件名 ↔ insert 行 id：`subplugins/skill-inject/index.mjs` 的 `export const name` 与 `subplugins/skill-inject/cordis.patch.yml` 的 `- id:` 逐字一致（R8）。
-- 正文无内联副本：`subplugins/skill-inject/index.mjs` 里 grep 不到任何框架句子（R4）—— 判据：文件里不出现「思维规范」等正文词。
-- 设置六键的键名 / 默认值 / 长度上限：`subplugins/skill-inject/lib/user-settings.mjs` 的 `USER_DEFAULTS` / `PRESETS_KEY` / `LIMITS` / `MAX_TEXT_LENGTH` / `MAX_SKILL_LENGTH` / `STORE_NAME` 必须与 `subplugins/settings/lib/schema.mjs` 里 `consumer === 'adg-skill-inject'` 的六条登记（`skillInjectPresets` / `skillInjectEnabled` / `skillInjectSkills` / `skillInjectSkillsSubagent` / `skillInjectText` / `skillInjectTextSubagent`）逐项相等；两处 `listSkills()` 对同一临时技能根列出的名字一致 —— **守卫在 `subplugins/settings/test/settings.test.mjs`**（跨模块漂移用例，含白名单三层语义那条），所以改任一侧都要跑 `cd subplugins/settings && node --test test`。
-- **未观测**：稳定副本 ↔ profile 副本是否随 `install.*` 全量对齐（硬链接逐文件、新文件要重跑安装 —— notify 侧已实测过同形机制的这一坑）；量法：加一个新文件后跑 `install.ps1`，核对 `<profile>/node_modules/adg-skill-inject/` 里出现该文件。**本次已经踩过一次**：`lib/user-settings.mjs` 是后加的，`install.*` 的部署清单必须同步加（现已加）；原浏览器半边文件后来删除，清单也已同步去掉。
+- 插件名 ↔ insert 行 id：`index.mjs` 的 `export const name` 与 `cordis.patch.yml` 的 `- id:` 逐字一致（R8）+ `tools/check-preset.mjs`。
+- 正文无内联副本：`index.mjs` 不出现任何技能正文；只转交 `resolveConfiguredSection(readUserDefaults(), options).text`。
+- 设置六键键名 / 默认 / 界：`lib/section.mjs` 的出厂清单与上限、`lib/user-settings.mjs` 的 `USER_DEFAULTS` / 读法、`subplugins/settings/lib/schema.mjs` 的 `FIELDS` 与 `subplugins/settings/cordis.patch.yml` 的 `config:` 三处同值；settings 漂移用例断言内容层五键与登记项顺序 / 默认 / 上限逐项相等，白名单三层语义及两处 `listSkills()` 同口径。改任一侧都要跑 `cd subplugins/settings && node --test test`。
+- UI 文案：settings 的 R12 双清单文案用例钉住中英文标签与提示语中的默认、对象、顺序、统一优先去重和正文最后；旧布尔标签必须不存在。
+- 退役键：settings 的单测与路由验收钉住读取 / 规范化静默丢弃、不计 unknown/dropped、无告警、POST 拒收旧键、下一次保存只写新键；skill-inject 测试钉住旧值不回流。
 
 ## 覆盖边界（不许越界宣称）
 
-单元测试证明不了注入真的发生（那是 cordis 运行期行为，归 M1–M5）；M 系列证明不了**每个** Adg 会话都注入（抽样性质）。安装脚本的三格断言只证明包在位，不证明 section 注册成功 —— 后者只能看 M1。**设置页开关的显示也证明不了注入变化**：M7 必须同时看「设置页状态变了」与「系统提示词里框架段没了」，只看到前者是界面层的自证。
+单元测试证明纯函数、设置读取与 `sectionTextNow` 的同步行为，不证明 cordis 已在真宿主上触发 `agent/created` 或注册成功；这些归安装后的 M1–M13。M 系列是抽样验收，不证明每个会话。安装脚本包在位也不证明 section 注册，必须看真实新会话的系统提示词。本仓库改动的自动化验证不等同于已安装验证，用户安装后按 M12 特别复验旧设置硬切。

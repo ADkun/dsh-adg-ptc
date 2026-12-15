@@ -46,25 +46,25 @@ window.__ModuleLoader__.load({
         'field.notifySound.hint': '关闭后通知静音弹出，只在屏幕上显示。',
         'field.notifyPersist.label': '通知常驻',
         'field.notifyPersist.hint': '开启时通知不自动消失，需要你自己关掉；关闭后约 8 秒自动消失。',
-        'group.skillInject': '框架注入',
+        'group.skillInject': '技能注入',
         'field.skillInjectPresets.label': '注入到哪些预设',
         'field.skillInjectPresets.hint':
-          '只给勾选的这些预设会话注入框架。候选是当前已装的全部 preset（值是它的 id），以后新装一个也会出现在这里；出厂只勾 adg-ptc。全部取消勾选＝哪个预设都不注入。保存后新建的会话按新名单走，不需要重启 dsh（已经在跑的旧会话不补挂）。',
-        'field.skillInjectEnabled.label': '注入框架',
+          '只给勾选的这些预设会话启用技能注入。候选是当前已装的全部 preset（值是它的 id），以后新装一个也会出现在这里；出厂只勾 adg-ptc。全部取消勾选＝哪个预设都不注入。保存后新建的会话按新名单走，不需要重启 dsh（已经在跑的旧会话不补挂）。',
+        'field.skillInjectEnabled.label': '启用注入',
         'field.skillInjectEnabled.hint':
-          '开启后，Adg 调度智能体的系统提示词里会带上所选技能（可多个）的正文；子代理是否也带由下面那颗开关决定（默认不带）。',
-        'field.skillInjectSkills.label': '注入哪些技能',
-        'field.skillInjectSkills.hint':
-          '从当前 DSH 能使用的技能里挑，可加多个、也可留空；列表顺序就是它们在系统提示词里的先后（技能正文在前，下面的「注入正文」永远排在最后）。出厂默认思考框架（thinking-framework）。',
-        'field.skillInjectSkillsSubagent.label': '技能也注入子代理',
-        'field.skillInjectSkillsSubagent.hint':
-          '开启后，Adg 调度者派出的子代理也会拿到这些技能正文；关闭时只注入调度者自己（出厂默认）。',
+          '注入总开关（出厂开启）。开启后，调度者与子代理按下面两组技能清单和「注入正文」取正文；关闭后整段为空，技能和自定义正文都不注入。保存后下一次请求生效。',
+        'field.skillInjectSkillsShared.label': '统一注入（调度者＋子代理）',
+        'field.skillInjectSkillsShared.hint':
+          '出厂默认为空，所以默认不给任何子代理注入技能。加入本组的技能会同时注入调度者和全部子代理，组内按列表顺序取。调度者先收完本组，再收下面的「仅调度者注入」；同名技能同时出现在两组时以本组为准，另一组的重复项忽略，调度者只收一次。自定义正文永远排在最后。可留空。',
+        'field.skillInjectSkillsMainOnly.label': '仅调度者注入',
+        'field.skillInjectSkillsMainOnly.hint':
+          '出厂默认依次为 agsi-elegance、agent-sediment。本组只注入调度者，任何子代理都收不到，也不受「正文也注入子代理」开关影响。组内按列表顺序追加在「统一注入」之后；与统一组同名的项忽略，不会重复注入。自定义正文仍排在最后。可留空。',
         'field.skillInjectText.label': '注入正文',
         'field.skillInjectText.hint':
-          '可留空。这里填的内容会原样追加在所有技能正文之后（不再读文件）；它与上面的技能列表相互独立，两者都会注入。保存后下一次请求生效。',
+          '可留空。与上面的两组技能清单相互独立：总开关开启时，即使两组都空，本段仍会注入。调度者的顺序固定为统一组技能 → 仅调度者组技能 → 本段；本段直接追加，不读文件。子代理只在下面的开关开启时才收到，且同样排在统一组技能之后。保存后下一次请求生效。',
         'field.skillInjectTextSubagent.label': '正文也注入子代理',
         'field.skillInjectTextSubagent.hint':
-          '开启后，子代理也会拿到上面那段自定义正文；关闭时只注入调度者自己（出厂默认）。',
+          '开启后，子代理也收到上面那段自定义正文，排在它收到的统一组技能之后；关闭时只有调度者收到（出厂默认）。本开关只管自定义正文：子代理是否收到统一组技能与本开关无关，仅调度者组始终不注入子代理。',
         'group.toolTimeout': '工具超时',
         'field.runCodeTimeoutSeconds.label': 'run_code 超时（秒）',
         'field.runCodeTimeoutSeconds.hint':
@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
         errSectionName: '「{label}」里的段名「{item}」不合法：只能用小写字母、数字，段间用 . : - 连接',
         save: '保存',
         saving: '保存中…',
-        saved: '已保存，立即生效（通知在下一次 notify_user、框架在下一次请求）',
+        saved: '已保存，立即生效（通知在下一次 notify_user、技能注入在下一次请求）',
         reset: '恢复默认',
         resetting: '恢复中…',
         resetDone: '已删除设置文件，回到插件配置与内置默认',
@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
         unknown: '设置文件里有 {n} 个认不得的键（可能是旧版本留下的），本页不会动它们。',
         dropped: '设置文件里有 {n} 个不合法的值被忽略，宿主日志里有明细。',
         note: '这些项只影响本仓库第一方子插件的行为，保存后立即生效，不需要重启。',
-        useSkillFile: '留空即使用所选技能（skills/<所选技能>/SKILL.md）的正文',
+        skillInjectTextPlaceholder: '留空＝不追加自定义正文，也不读取任何技能文件',
         emptyValue: '（空，跟随默认）',
         errText: '「{label}」不能为空，且最多 {max} 个字符',
         errInt: '「{label}」必须是 {min}–{max} 之间的整数',
@@ -134,7 +134,7 @@ window.__ModuleLoader__.load({
         skillRemove: '移除',
         skillUp: '上移',
         skillDown: '下移',
-        skillEmpty: '（还没有技能，不注入技能正文）',
+        skillEmpty: '（本组为空，不追加技能）',
         presetAdd: '添加',
         presetPick: '选一个预设添加…',
         presetRemove: '移除',
@@ -164,25 +164,25 @@ window.__ModuleLoader__.load({
         'field.notifyPersist.label': 'Keep the notification on screen',
         'field.notifyPersist.hint':
           'When on, the toast stays until you dismiss it; when off it disappears after about 8 seconds.',
-        'group.skillInject': 'Framework injection',
+        'group.skillInject': 'Skill injection',
         'field.skillInjectPresets.label': 'Inject into which presets',
         'field.skillInjectPresets.hint':
-          'Only conversations of the checked presets get the framework. The candidates are every preset installed right now (the value is its id), so a newly installed preset shows up here too; ships with adg-ptc checked. Uncheck everything = no preset gets it. After saving, new conversations follow the new list without restarting dsh (conversations already running are not retrofitted).',
-        'field.skillInjectEnabled.label': 'Inject the selected framework',
+          'Only conversations of the checked presets get skill injection. The candidates are every preset installed right now (the value is its id), so a newly installed preset shows up here too; ships with adg-ptc checked. Uncheck everything = no preset gets it. After saving, new conversations follow the new list without restarting dsh (conversations already running are not retrofitted).',
+        'field.skillInjectEnabled.label': 'Enable injection',
         'field.skillInjectEnabled.hint':
-          'When on, the Adg scheduler prompt carries the text of the selected skill(s); whether subagents also get it is decided by the toggle below (off by default).',
-        'field.skillInjectSkills.label': 'Skills to inject',
-        'field.skillInjectSkills.hint':
-          'Pick from the skills DSH can use right now; add several or leave it empty. The list order is their order in the system prompt (skill text first; the “Injected text” below always comes last). Ships with the thinking framework (thinking-framework) as the default.',
-        'field.skillInjectSkillsSubagent.label': 'Also inject skills into subagents',
-        'field.skillInjectSkillsSubagent.hint':
-          'When on, subagents spawned by the Adg scheduler also get these skill texts; when off, only the scheduler does (the default).',
+          'Master switch for injection (on by default). When on, the scheduler and subagents receive text from the two skill lists and the “Injected text” below; when off, the whole section is empty — neither skills nor custom text is injected. Applies from the next request.',
+        'field.skillInjectSkillsShared.label': 'Shared injection (scheduler + subagents)',
+        'field.skillInjectSkillsShared.hint':
+          'Ships empty, so by default no skill is injected into any subagent. Skills added to this group are injected into both the scheduler and every subagent, in list order. The scheduler reads this group first, then “Scheduler-only injection”; if the same skill appears in both groups, this group wins, the duplicate in the other group is ignored, and the scheduler receives it only once. Custom text always comes last. May be empty.',
+        'field.skillInjectSkillsMainOnly.label': 'Scheduler-only injection',
+        'field.skillInjectSkillsMainOnly.hint':
+          'Ships with agsi-elegance, then agent-sediment, in that order. This group is injected into the scheduler only; no subagent ever receives it, and the “Also inject text into subagents” toggle does not affect it. Appended in list order after “Shared injection”; an item also present in the shared group is ignored here, so nothing is injected twice. Custom text still comes last. May be empty.',
         'field.skillInjectText.label': 'Injected text',
         'field.skillInjectText.hint':
-          'May be empty. Anything you put here is appended verbatim after all skill texts (the file is not read); it is independent of the skill list — both are injected. Applies from the next request.',
+          'May be empty. Independent of the two skill lists: while the master switch is on, this text is injected even if both lists are empty. The scheduler order is always shared-group skills → scheduler-only skills → this text; it is appended directly without reading a file. Subagents receive it only when the toggle below is on, also after their shared-group skills. Applies from the next request.',
         'field.skillInjectTextSubagent.label': 'Also inject text into subagents',
         'field.skillInjectTextSubagent.hint':
-          'When on, subagents also get the custom text above; when off, only the scheduler does (the default).',
+          'When on, subagents also receive the custom text above, after their shared-group skills; when off, only the scheduler receives it (the default). This toggle controls custom text only: whether subagents receive the skills listed in the shared group is unaffected, and scheduler-only skills never go to them.',
         'group.toolTimeout': 'Tool timeout',
         'field.runCodeTimeoutSeconds.label': 'run_code timeout (seconds)',
         'field.runCodeTimeoutSeconds.hint':
@@ -222,7 +222,7 @@ window.__ModuleLoader__.load({
         errSectionName: '“{label}” has an invalid section name “{item}”: use lowercase letters and digits, joined by . : -',
         save: 'Save',
         saving: 'Saving…',
-        saved: 'Saved; live immediately (notifications on the next notify_user, the framework on the next request)',
+        saved: 'Saved; live immediately (notifications on the next notify_user, skill injection on the next request)',
         reset: 'Restore defaults',
         resetting: 'Restoring…',
         resetDone: 'The settings file is gone; the plugin Config and built-in defaults are back',
@@ -240,7 +240,7 @@ window.__ModuleLoader__.load({
         unknown: 'The settings file has {n} key(s) this page does not know (an older version may have left them); nothing here touches them.',
         dropped: 'The settings file had {n} invalid value(s) that were ignored; the host log names them.',
         note: 'These options only affect this repository’s first-party plugins; saving takes effect immediately, with no restart.',
-        useSkillFile: 'Leave empty to use the selected skill’s file (skills/<selected skill>/SKILL.md)',
+        skillInjectTextPlaceholder: 'Leave empty to add no custom text; no skill file is read',
         emptyValue: '(empty — follows the default)',
         errText: '“{label}” cannot be empty and takes at most {max} characters',
         errInt: '“{label}” must be an integer between {min} and {max}',
@@ -252,7 +252,7 @@ window.__ModuleLoader__.load({
         skillRemove: 'Remove',
         skillUp: 'Move up',
         skillDown: 'Move down',
-        skillEmpty: '(no skills yet — no skill text will be injected)',
+        skillEmpty: '(this group is empty — it adds no skills)',
         presetAdd: 'Add',
         presetPick: 'Pick a preset to add…',
         presetRemove: 'Remove',
@@ -918,7 +918,7 @@ window.__ModuleLoader__.load({
                 className: [error === '' ? 'as_textarea' : 'as_textarea as_inputBad', isTall ? 'as_textareaTall' : ''].join(' ').trim(),
                 rows: 12,
                 maxLength: field.maxLength,
-                placeholder: t('useSkillFile'),
+                placeholder: t('skillInjectTextPlaceholder'),
                 spellCheck: false,
               }),
               error === '' ? null : h('span', { className: 'as_fieldErr', role: 'alert' }, error),

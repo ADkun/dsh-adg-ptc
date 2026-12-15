@@ -8,10 +8,29 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * 出厂注入技能：与登记表（`subplugins/settings/lib/schema.mjs` 的 `skillInjectSkills.default`）一致。
- * 值就是该技能在用户技能根下的目录名。
+ * 出厂「统一注入」技能（调度者与全部子代理都收）：与登记表
+ * `skillInjectSkillsShared.default`、设置插件 Config 的出厂值三处一致。
+ * 出厂为空——默认不给子代理注入任何技能；需要共享时由用户显式加入。
  */
-export const DEFAULT_SKILL = 'thinking-framework';
+export const DEFAULT_SHARED_SKILLS = Object.freeze([]);
+
+/**
+ * 出厂「仅调度者注入」技能（按列表顺序）：与登记表 `skillInjectSkillsMainOnly.default` 一致。
+ * 出厂依次为 agsi-elegance、agent-sediment；任何子代理都收不到这一组。
+ */
+export const DEFAULT_MAIN_ONLY_SKILLS = Object.freeze(['agsi-elegance', 'agent-sediment']);
+
+/** 单个技能名的长度上限（与设置登记表 skillList.maxLength 一致）。 */
+export const MAX_SKILL_LENGTH = 100;
+
+/** 每一组技能清单的条目上限（与设置登记表 skillList.maxItems 一致）。 */
+export const MAX_SKILLS = 50;
+
+/**
+ * 调用方省略技能名时的兜底：出厂仅调度者组首项（统一组出厂为空，没有首项）。
+ * 它只服务低层函数省略参数的调用，不参与注入选择；正常注入都由清单逐项点名。
+ */
+export const DEFAULT_SKILL = DEFAULT_MAIN_ONLY_SKILLS[0];
 
 /** 技能目录名的合法语法（与 subplugins/settings/lib/schema.mjs 的 skill 校验同一条正则；防路径穿越的最后一道闸）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -49,11 +68,11 @@ export function skillPathFor(skill = DEFAULT_SKILL) {
   return join(skillsRoot(), skill, 'SKILL.md');
 }
 
-/** 出厂技能那份的落点（等价于 `skillPathFor(DEFAULT_SKILL)`）。 */
+/** 兜底技能那份的落点（等价于 `skillPathFor(DEFAULT_SKILL)`）。 */
 export const DEFAULT_SKILL_PATH = skillPathFor(DEFAULT_SKILL);
 
 /** section 名：每个 agent 的 scope 内唯一；重挂载时报重复注册是配置错误，不静默吞掉。 */
-export const SECTION_NAME = 'adg:thinking-framework';
+export const SECTION_NAME = 'adg:skill-inject';
 
 /** section 的 order：落在调度 persona prefix（0）之后、PLAN_POLICY（500）之前。 */
 export const SECTION_ORDER = 100;
@@ -86,7 +105,7 @@ export const MAX_PRESETS = 50;
 
 /**
  * 剥掉 SKILL.md 头部的 YAML frontmatter，返回纯正文。
- * 技能文件的头两行 --- 是技能目录的登记元数据，不是要给模型看的思考指令。
+ * 技能文件的头两行 --- 是技能目录的登记元数据，不是要注入的指令。
  * @param {string} raw 文件全文
  */
 export function stripFrontmatter(raw) {
@@ -100,13 +119,13 @@ export function stripFrontmatter(raw) {
 /**
  * 缺文件 / 空文件时注入的降级短指令：正文拿不到，至少保住"先读再干活"的次序。
  * 提示的是**这次实际要找的那份**技能文件（按技能名点名），不写死其中一份。
- * @param {string} skill 技能目录名（缺省 = 出厂技能）
+ * @param {string} skill 技能目录名（缺省 = 兜底技能）
  */
 export function fallbackText(skill = DEFAULT_SKILL) {
   return [
     `## ${skill}（正文缺失，降级指令）`,
     '',
-    `本会话要注入的技能文件（skills/${skill}/SKILL.md）缺失，路径见下。开工先 \`read\` 它，按它组织你的思考再干活；`,
+    `本会话要注入的技能文件（skills/${skill}/SKILL.md）缺失，路径见下。开工先 \`read\` 它，按它行事；`,
     '找不到就如实向用户报告缺失，不要假装读过。',
   ].join('\n');
 }
@@ -128,20 +147,40 @@ export function sectionTextFor(skillPath, skill = DEFAULT_SKILL) {
   }
 }
 
+/** 一个值是否是合法技能名：字符串、长度 1..MAX_SKILL_LENGTH、小写字母数字单连字符。 */
+function isSkillName(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_SKILL_LENGTH && SKILL_NAME.test(value);
+}
+
 /**
- * 规范化技能列表：非数组 → 空数组；逐项要求是合法技能名（`SKILL_NAME`）且不重复，
- * 不合法的项直接丢弃（宁缺勿错：一个写错的技能名不该把整段注入拖成降级）。
+ * 一组技能清单的卫生化：非数组 → 空数组；逐项丢弃非字符串 / 空串 / 超长 / 非法名 / 重复项，
+ * 只保留好项，保序去重，最多 MAX_SKILLS 条。读取设置与纯内核选择清单用同一把尺。
  * @param {unknown} raw
- * @returns {string[]}
+ * @returns {string[]} 全新数组
+ */
+export function sanitizeSkills(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!isSkillName(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_SKILLS) break;
+  }
+  return out;
+}
+
+/**
+ * 内核拼接前的规范化：形状与消毒同 sanitizeSkills，但不设条数上限 —— 调度者合并两组后最多可有
+ * 2 × MAX_SKILLS 个不同技能，每组的 MAX_SKILLS 上限由 sanitizeSkills 各自把住。
  */
 function normalizeSkills(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
   const out = [];
   for (const item of raw) {
-    if (typeof item !== 'string' || item.trim() === '') continue;
-    if (!SKILL_NAME.test(item)) continue;
-    if (seen.has(item)) continue;
+    if (!isSkillName(item) || seen.has(item)) continue;
     seen.add(item);
     out.push(item);
   }
@@ -149,7 +188,7 @@ function normalizeSkills(raw) {
 }
 
 /**
- * 组装 section 正文：先按顺序拼接每个技能的 SKILL.md 正文，再把设置页的自定义正文接在**最后**。
+ * 组装 section 正文：先按顺序拼接每个技能的 SKILL.md 正文，再把自定义正文接在**最后**。
  *
  * 语义（见 design.md 的「InjectedSection」）：
  *   - 技能列表可空、可多个；顺序即注入顺序（列表顺序 = 系统提示词里的先后）；
@@ -177,9 +216,45 @@ export function resolveSectionText(options = {}) {
 }
 
 /**
+ * 内容层的完整决策（纯函数）：只凭这一份设置与「是不是子代理」得出本轮正文。
+ * 接线层（index.mjs）只负责现读设置并把结果交到这里，不另写任何开关、分组或顺序判据。
+ *
+ * 规则：
+ *   - `skillInjectEnabled !== true` ⇒ 整段为空（技能与自定义正文都不注入）；
+ *   - 子代理：只取统一组，按列表顺序；自定义正文当且仅当 `skillInjectTextSubagent === true`；
+ *   - 调度者：先取统一组，再追加仅调度者组；同名以统一组为准，仅调度者组的重复项忽略；
+ *     自定义正文非空就排在所有技能之后（调度者不看 `skillInjectTextSubagent`）；
+ *   - 两组各自卫生化（sanitizeSkills），合并后的调度者列表不截到单组上限。
+ *
+ * @param {object} settings 已由 readUserDefaults() 归一的设置（也容忍直接传原始形状）
+ * @param {{subagent?: boolean, resolvePath?: (skill: string) => string}} [options]
+ *        resolvePath 只供测试注入技能文件位置；运行时不传，走 skillPathFor。
+ * @returns {{text: string, degraded: boolean}}
+ */
+export function resolveConfiguredSection(settings = {}, options = {}) {
+  if (settings?.skillInjectEnabled !== true) return { text: '', degraded: false };
+  const shared = sanitizeSkills(settings.skillInjectSkillsShared);
+  const subagent = options.subagent === true;
+  let skills = shared;
+  if (!subagent) {
+    const seen = new Set(shared);
+    skills = [...shared];
+    for (const skill of sanitizeSkills(settings.skillInjectSkillsMainOnly)) {
+      if (seen.has(skill)) continue;
+      seen.add(skill);
+      skills.push(skill);
+    }
+  }
+  const includeCustom = !subagent || settings.skillInjectTextSubagent === true;
+  const customText = includeCustom && typeof settings.skillInjectText === 'string' ? settings.skillInjectText : '';
+  return resolveSectionText({ skills, customText, resolvePath: options.resolvePath });
+}
+
+/**
  * 这个 agent 是不是子代理：dsh-subagent 给每个子代理的会话头写 `origin: 'subagent'`（durable）。
  *
- * 子代理**是否也注入**由内容层闸门（设置键 `skillInjectSkillsSubagent` / `skillInjectTextSubagent`）决定，判据层不再排除它。
+ * 子代理**是否也注入**由内容层纯函数 resolveConfiguredSection 按设置决定：统一组照常，
+ * 自定义正文看 skillInjectTextSubagent；判据层不再排除它。
  *
  * @param {{origin?: string, agentPreset?: string} | undefined} header 会话头（durable meta）
  * @returns {boolean} 是否是子代理
@@ -231,8 +306,9 @@ export function sanitizePresets(raw) {
  *     会话头 `agentPreset` 字段作后备（两个都由 dsh-subagent / agent-preset-registry 写入）；
  *   - 白名单来自设置键 `skillInjectPresets`（出厂 `DEFAULT_PRESETS` ＝ 只勾 adg-ptc）；
  *     用户可在设置页勾任意 preset，含以后新装的 —— 所以判据不再是硬编码的那一个 id；
- *   - 身份拿不到（非字符串 / 空串）或白名单为空时**不注入**：宁可漏，不可把框架塞给错误会话（fail-closed）。
- *   - 子代理排除已按用户要求移到**内容层**闸门（设置键 `skillInjectSkillsSubagent` / `skillInjectTextSubagent`，默认都关）。
+ *   - 身份拿不到（非字符串 / 空串）或白名单为空时**不注入**：宁可漏，不可把正文塞给错误会话（fail-closed）；
+ *   - 子代理不再在注册层排除：内容层纯函数按 subagent 选择两组。出厂统一组为空，
+ *     所以默认子代理收不到任何技能；仅调度者组的 agsi-elegance 与 agent-sediment 不进子代理。
  *
  * @param {{origin?: string, agentPreset?: string} | undefined} header 会话头（durable meta）
  * @param {string | undefined} composedPresetId 该 agent 的 standing mount preset id

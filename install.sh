@@ -356,7 +356,7 @@ for skill_dir in "$here"/skills/*/; do
   fi
 done
 # 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
-#   elegant-framework     —— 不再随包分发（框架注入改由设置页从可用技能里选）；
+#   elegant-framework     —— 不再随包分发（技能注入改由设置页从可用技能里选）；
 #   adg-session-handoff   —— 已从仓库删除；
 #   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）。
 for stale_name in elegant-framework adg-session-handoff adg-grill-me; do
@@ -525,15 +525,17 @@ else
   fi
 fi
 
-# ── 2b-4. subplugins/skill-inject/ 插件（框架注入）──────────────────────────────────────
+# ── 2b-4. subplugins/skill-inject/ 插件（双通道技能注入）──────────────────────────────────
 # 与 2b / 2b-1 / 2b-2 / 2b-3 同形（普通插件包、file: 依赖、用户根下的稳定副本）。
-# 它不注册任何工具：在 agent/created 时判定"这个 agent 的 preset 是不是 adg-ptc"（判定只看
-# preset；子代理是否也注入由两个设置键 skillInjectSkillsSubagent / skillInjectTextSubagent
-# 分别决定，默认都关），是就在它自己的 agent.ctx 上注册一段系统提示词 section，正文按设置键
-# skillInjectSkills 有序列表逐个取用户技能根下的 skills/<技能名>/SKILL.md（列表由设置页从
-# 当前可用技能里增删排序，出厂默认 thinking-framework），自定义正文追加在技能正文之后。
-# 技能文件都是本脚本第 1 节拷的。
-# 漏装的症状是调度者的系统提示词里没有框架段（静默退回"靠模型自觉 read"的旧状态），不报错。
+# 它不注册任何工具：全局层监听 agent/created，按 preset 是否在白名单决定是否在 agent.ctx
+# 注册系统提示词 section（出厂白名单只见 adg-ptc，调度者与子代理都注册）。每次组装现读设置：
+# 总开关开时，调度者先取统一组 skillInjectSkillsShared（出厂为空），再接仅调度者组 skillInjectSkillsMainOnly
+# 同名统一组优先，只收一次，最后接非空自定义正文。子代理只取统一组（出厂为空，默认不收技能），
+# 自定义正文仅在
+# skillInjectTextSubagent 为 true 时追加。两组有序清单逐个读用户技能根 skills/<名>/SKILL.md，
+# 出厂仅调度者组依次为 agsi-elegance、agent-sediment，统一组为空（thinking-framework 文件保留但不在出厂清单）。
+# 旧键 skillInjectSkills / skillInjectSkillsSubagent 已退役硬切、不迁移。
+# 技能文件都是本脚本第 1 节拷的 —— 注入正文与技能文件来自同一次安装。漏装会缺注入段。
 inject_src="$here/subplugins/skill-inject"
 inject_dest="$root/plugins/adg-skill-inject"
 inject_note=""
@@ -825,10 +827,10 @@ for name in $profiles; do
         done
   fi
 
-  # 4c-8. adg-skill-inject 插件（框架注入）也装进这个 profile。同 4c-6 形。
-  # 漏装的后果：调度者系统提示词里没有框架段（静默退回"靠模型自觉"的旧状态），要如实报告。
+  # 4c-8. adg-skill-inject 插件（双通道技能注入）也装进这个 profile。同 4c-6 形。
+  # 漏装的后果：白名单会话（调度者与子代理）的系统提示词里缺少技能注入段（静默退回"靠模型自觉"的旧状态），要如实报告。
   if [ "$inject_skipped" -eq 1 ]; then
-    echo "  profile -> $name : adg-skill-inject 未部署（$inject_note）—— 调度者系统提示词里不会有框架段" >&2
+    echo "  profile -> $name : adg-skill-inject 未部署（$inject_note）—— 白名单会话的系统提示词里不会有技能注入段" >&2
   else
     inject_in_profile="$profile_dir/node_modules/adg-skill-inject/package.json"
     if [ -f "$inject_in_profile" ]; then
@@ -990,7 +992,7 @@ echo "  desktop -> $desktop_note"
 echo "  notify  -> $notify_note（notify_user 工具；每个 profile 的安装结果见上面 profile 行）"
 echo "  delegate -> $delegate_note（delegate 工具 —— 唯一的委派入口；只有调度智能体拿得到，子代理拿不到。同一枚插件还提供 ask_user —— 子代理的提问通道，可给子代理）"
 echo "  settings -> $settings_note（设置页「Adg 设置」；通知三项——默认标题 / 响提示音 / 通知常驻——在这里改，改完立即生效）"
-echo "  skill-inject -> $inject_note（框架注入：把技能文件正文注入 Adg 调度者的系统提示词，注入哪些技能由设置页的 skillInjectSkills 有序列表决定（从当前可用技能里增删排序，默认 thinking-framework）；自定义正文永远追加在技能之后；子代理是否也注入由设置页的 skillInjectSkillsSubagent / skillInjectTextSubagent 分别决定，默认都关）"
+echo "  skill-inject -> $inject_note（双通道技能注入：统一组出厂为空，仅调度者组出厂依次为 agsi-elegance、agent-sediment，所以出厂调度者依次收这两项、子代理不收技能；两组有序清单由设置页 skillInjectSkillsShared / skillInjectSkillsMainOnly 配置，跨组同名统一组优先只收一次；非空自定义正文永远排在所有技能之后，子代理是否也收自定义正文由 skillInjectTextSubagent 决定，默认关；总开关默认开，旧 skillInjectSkills / skillInjectSkillsSubagent 已退役）"
 
 echo ""
 echo "下一步：重启 dsh，然后在新建对话里选择「Adg PTC 模式」。"
@@ -1001,7 +1003,7 @@ echo "  desktop 是 Windows 专用，自检：node \"$desktop_dest/cli.mjs\" pro
 echo "（adg-notify 插件：装了之后必须重启 dsh 才注册 —— loader 会按解析路径缓存 ES 模块。）"
 echo "（adg-delegate 插件：同样要重启 dsh 才注册；它是**唯一的委派入口** —— 没装它调度者手上就没有开子代理的工具。）"
 echo "（adg-settings 插件：同样要重启 dsh 才注册 —— 重启后设置里才会出现「Adg 设置」；没装它只是少一页设置，通知的出厂默认照旧。）"
-echo "（adg-skill-inject 插件：同样要重启 dsh 才注册 —— 重启后新建的 Adg 会话系统提示词里才有框架段；运行中的旧会话不补挂。它随第 1 节的技能拷贝一起工作：技能正文更新后重跑本脚本 + 重启即换。）"
+echo "（adg-skill-inject 插件：同样要重启 dsh 才注册 —— 重启后新建的 Adg 会话系统提示词里才有技能注入段（默认调度者依次收仅调度者组的 agsi-elegance 与 agent-sediment；统一组出厂为空，子代理默认没有注入正文）；运行中的旧会话不补挂。它随第 1 节的技能拷贝一起工作：技能正文更新后重跑本脚本 + 重启即换。）"
 if [ "$package_failed" -eq 1 ]; then
   echo ""
   echo "注意：至少有一步 pnpm 没成功，$bundle_name 可能还没装进 profile（上面的 profile 行里写明了）。" >&2

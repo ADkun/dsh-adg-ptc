@@ -46,7 +46,12 @@ import {
   readPresetWhitelist as readInjectPresets,
   readUserDefaults as readInjectDefaults,
 } from '../../skill-inject/lib/user-settings.mjs';
-import { DEFAULT_PRESETS as INJECT_DEFAULT_PRESETS, listSkills as injectListSkills } from '../../skill-inject/lib/section.mjs';
+import {
+  DEFAULT_MAIN_ONLY_SKILLS as INJECT_DEFAULT_MAIN_ONLY,
+  DEFAULT_PRESETS as INJECT_DEFAULT_PRESETS,
+  DEFAULT_SHARED_SKILLS as INJECT_DEFAULT_SHARED,
+  listSkills as injectListSkills,
+} from '../../skill-inject/lib/section.mjs';
 import {
   DEFAULT_TIMEOUT_SECONDS as TTM_DEFAULT,
   MAX_TIMEOUT_SECONDS as TTM_MAX,
@@ -201,13 +206,13 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
   assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那十四项（注入六项 —— 含注入目标白名单 + 通知三项 + run_code 超时一项 + 去除固定段三项：预设白名单 + 段豁免名单 + 抹词开关 + 超能快捷键一项（keybinding）），
-  // 顺序即页面顺序（框架注入栏 → 通知栏 → 工具超时栏 → 去除固定段栏）。
+  // 键集合就是那十四项（注入六项 —— 注入目标白名单 + 总开关 + 统一组 + 仅调度者组 + 自定义正文 + 正文子代理开关；
+  // 外加通知三项、run_code 超时一项、去除固定段三项、超能快捷键一项）。顺序即页面顺序（技能注入 → 通知 → 工具超时 → 去除固定段 → 超能）。
   assert.deepEqual(keys, [
     'skillInjectPresets',
     'skillInjectEnabled',
-    'skillInjectSkills',
-    'skillInjectSkillsSubagent',
+    'skillInjectSkillsShared',
+    'skillInjectSkillsMainOnly',
     'skillInjectText',
     'skillInjectTextSubagent',
     'notifyTitle',
@@ -219,6 +224,10 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'harnessIdentityWordScrub',
     'superPowerShortcut',
   ]);
+  for (const retired of ['skillInjectSkills', 'skillInjectSkillsSubagent']) {
+    assert.equal(keys.includes(retired), false, retired + ' 已退役，不得留在登记表');
+    assert.equal(fieldFor(retired), undefined);
+  }
   for (const field of FIELDS) {
     assert.ok(KINDS.includes(field.kind), `${field.key}: kind 必须是 ${KINDS.join('/')}`);
     assert.equal(typeof field.group, 'string');
@@ -398,7 +407,7 @@ test('validValue: skill 只收合法技能名（小写字母/数字、单连字�
 });
 
 test('validValue: skillList 收「有序、可空、不重复、每项合法」的技能名数组，返回新数组', () => {
-  const field = fieldFor('skillInjectSkills');
+  const field = fieldFor('skillInjectSkillsShared');
   assert.equal(field.kind, 'skillList');
   assert.deepEqual(validValue(field, ['thinking-framework']), ['thinking-framework']);
   assert.deepEqual(validValue(field, ['thinking-framework', 'adg-doc-criterion']), ['thinking-framework', 'adg-doc-criterion'], '保留顺序');
@@ -419,7 +428,7 @@ test('validValue: skillList 收「有序、可空、不重复、每项合法」�
 });
 
 test('sanitizeSkillList: 读侧逐项丢坏项、保序去重、超 maxItems 截断', () => {
-  const field = fieldFor('skillInjectSkills');
+  const field = fieldFor('skillInjectSkillsShared');
   assert.deepEqual(
     sanitizeSkillList(field, ['thinking-framework', 'a/b', 'thinking-framework', 'Elegant', 'adg-doc-criterion']),
     ['thinking-framework', 'adg-doc-criterion'],
@@ -438,13 +447,13 @@ test('refuseMessage: 九种 kind 各一句可读的拒绝理由，且都点名�
   const count = { key: 'notifyDelay', kind: 'integer', min: 0, max: 600000 };
   const choice = { key: 'mode', kind: 'enum', allowValues: Object.freeze(['alpha', 'beta']) };
   const skill = { key: 'skill', kind: 'skill', maxLength: 100 };
-  const list = fieldFor('skillInjectSkills');
+  const list = fieldFor('skillInjectSkillsShared');
   assert.match(refuseMessage(text), /^notifyTitle must be a non-empty string of at most 80 characters$/);
   assert.match(refuseMessage(flag), /^notifySound must be true or false$/);
   assert.match(refuseMessage(count), /^notifyDelay must be an integer between 0 and 600000$/);
   assert.equal(refuseMessage(choice), 'mode must be one of: alpha, beta');
   assert.equal(refuseMessage(skill), 'skill must be a skill name (lowercase letters, digits and single hyphens), at most 100 characters');
-  assert.equal(refuseMessage(list), `skillInjectSkills must be a list of at most ${list.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${list.maxLength} characters`);
+  assert.equal(refuseMessage(list), `${list.key} must be a list of at most ${list.maxItems} unique skill names (lowercase letters, digits and single hyphens), each at most ${list.maxLength} characters`);
   const sections = fieldFor('harnessIdentitySectionExempt');
   assert.equal(refuseMessage(sections), 'harnessIdentitySectionExempt must be a list of at most ' + sections.maxItems + ' unique section names (lowercase letters, digits and . : -), each at most ' + sections.maxLength + ' characters');
   const kb = fieldFor('superPowerShortcut');
@@ -455,21 +464,21 @@ test('normalizeSettings: skillList 读侧逐项容错——保留好项、丢坏
   const warned = [];
   const logger = { warn: (message) => warned.push(String(message)) };
   const ok = normalizeSettings(
-    { skillInjectSkills: ['thinking-framework', 'adg-doc-criterion'] },
+    { skillInjectSkillsShared: ['thinking-framework', 'adg-doc-criterion'] },
     logger,
   );
-  assert.deepEqual(ok.settings.skillInjectSkills, ['thinking-framework', 'adg-doc-criterion']);
+  assert.deepEqual(ok.settings.skillInjectSkillsShared, ['thinking-framework', 'adg-doc-criterion']);
   const partial = normalizeSettings(
-    { skillInjectSkills: ['a/b', 'thinking-framework', 'thinking-framework', 'Elegant'] },
+    { skillInjectSkillsShared: ['a/b', 'thinking-framework', 'thinking-framework', 'Elegant'] },
     logger,
   );
-  assert.deepEqual(partial.settings.skillInjectSkills, ['thinking-framework']);
+  assert.deepEqual(partial.settings.skillInjectSkillsShared, ['thinking-framework']);
   assert.deepEqual(partial.dropped, []);
-  assert.ok(warned.some((line) => line.includes('trimming skillInjectSkills')));
-  const bad = normalizeSettings({ skillInjectSkills: 'a/b' }, logger);
+  assert.ok(warned.some((line) => line.includes('trimming skillInjectSkillsShared')));
+  const bad = normalizeSettings({ skillInjectSkillsShared: 'a/b' }, logger);
   assert.deepEqual(bad.settings, {});
-  assert.deepEqual(bad.dropped, ['skillInjectSkills']);
-  assert.ok(warned.some((line) => line.includes('dropping skillInjectSkills')));
+  assert.deepEqual(bad.dropped, ['skillInjectSkillsShared']);
+  assert.ok(warned.some((line) => line.includes('dropping skillInjectSkillsShared')));
 });
 
 test('normalizeSettings: 认不得的键记在 unknown，非法值记在 dropped 并逐条警告', () => {
@@ -492,6 +501,29 @@ test('normalizeSettings: 认不得的键记在 unknown，非法值记在 dropped
   assert.equal(warned.length, 1);
   assert.match(warned[0], /^adg-settings: dropping notifyPersist="nope" in the settings file \(\/tmp\/x\.json\)/);
   assert.match(warned[0], /\(notifyPersist must be true or false\)$/);
+});
+
+test('normalizeSettings: 退役注入两键从读写契约中消失——静默跳过、不告警、不计 unknown/dropped；其他真未知键照常报', () => {
+  const warned = [];
+  const logger = { warn: (message) => warned.push(String(message)) };
+  const input = {
+    skillInjectSkills: ['thinking-framework', 'my-skill'],
+    skillInjectSkillsSubagent: true,
+    skillInjectText: '保留的旧自定义正文',
+    skillInjectTextSubagent: true,
+    legacyFlag: 1,
+  };
+  const result = normalizeSettings(input, logger, 'the settings file (/tmp/legacy.json)');
+  assert.deepEqual(result.settings, { skillInjectText: '保留的旧自定义正文', skillInjectTextSubagent: true });
+  assert.deepEqual(result.unknown, ['legacyFlag'], '退役两键不得混入 unknown');
+  assert.deepEqual(result.dropped, [], '退役两键不得混入 dropped');
+  assert.deepEqual(warned, [], '退役两键不得产生任何告警');
+  assert.equal('skillInjectSkills' in result.settings, false);
+  assert.equal('skillInjectSkillsSubagent' in result.settings, false);
+  // 哪怕旧值本身是垃圾，也按已退役键静默跳过，而不是按坏值告警。
+  const dirty = normalizeSettings({ skillInjectSkills: 'anything', skillInjectSkillsSubagent: 'nope' }, logger);
+  assert.deepEqual(dirty, { settings: {}, unknown: [], dropped: [] });
+  assert.deepEqual(warned, []);
 });
 
 test('normalizeSettings: 不是对象的输入是「空的设置」而不是崩溃', () => {
@@ -555,17 +587,26 @@ test('漂移: 设置页登记的注入五项（内容层）与 adg-skill-inject 
   ).map((field) => field.key);
   assert.deepEqual(consumed, Object.keys(INJECT_DEFAULTS), 'adg-skill-inject 读的键必须与登记表逐项对上');
   for (const field of FIELDS.filter((item) => item.consumer === 'adg-skill-inject' && item.kind !== 'presetList')) {
-    assert.deepEqual(INJECT_DEFAULTS[field.key], field.default, `${field.key} 的默认值两边不一致`);
+    assert.deepEqual(INJECT_DEFAULTS[field.key], field.default, field.key + ' 的默认值两边不一致');
   }
   assert.equal(fieldFor('skillInjectText').maxLength, MAX_TEXT_LENGTH);
-  assert.equal(fieldFor('skillInjectSkills').maxLength, MAX_SKILL_LENGTH);
-  assert.equal(fieldFor('skillInjectSkills').maxItems, MAX_SKILLS, 'skillList 的条目上限两边要一致');
-  assert.deepEqual(fieldFor('skillInjectSkills').default, ['thinking-framework']);
-  assert.deepEqual(INJECT_DEFAULTS.skillInjectSkills, ['thinking-framework']);
+  for (const key of ['skillInjectSkillsShared', 'skillInjectSkillsMainOnly']) {
+    assert.equal(fieldFor(key).kind, 'skillList', key + ' 复用 skillList 控件');
+    assert.equal(fieldFor(key).maxLength, MAX_SKILL_LENGTH, key + ' 单项上限一致');
+    assert.equal(fieldFor(key).maxItems, MAX_SKILLS, key + ' 每组条目上限一致');
+  }
+  assert.deepEqual(fieldFor('skillInjectSkillsShared').default, []);
+  assert.deepEqual(fieldFor('skillInjectSkillsMainOnly').default, ['agsi-elegance', 'agent-sediment']);
+  assert.deepEqual(fieldFor('skillInjectSkillsShared').default, [...INJECT_DEFAULT_SHARED]);
+  assert.deepEqual(fieldFor('skillInjectSkillsMainOnly').default, [...INJECT_DEFAULT_MAIN_ONLY]);
+  assert.deepEqual(INJECT_DEFAULTS.skillInjectSkillsShared, []);
+  assert.deepEqual(INJECT_DEFAULTS.skillInjectSkillsMainOnly, ['agsi-elegance', 'agent-sediment']);
+  assert.equal(Object.hasOwn(INJECT_DEFAULTS, 'skillInjectSkills'), false, '旧单列表不在读取结果里');
+  assert.equal(Object.hasOwn(INJECT_DEFAULTS, 'skillInjectSkillsSubagent'), false, '旧技能布尔不在读取结果里');
   // 同一个临时技能根，设置页（subplugins/settings/lib/skills.mjs）与注入侧（section.mjs 的 listSkills）列出的名字要一致。
   const skillsRootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-skills-root-'));
   try {
-    for (const name of ['adg-doc-criterion', 'thinking-framework', 'zzz']) {
+    for (const name of ['adg-doc-criterion', 'agent-sediment', 'zzz']) {
       fs.mkdirSync(path.join(skillsRootDir, name), { recursive: true });
       fs.writeFileSync(path.join(skillsRootDir, name, 'SKILL.md'), '---\nname: ' + name + '\n---\n\nbody\n');
     }
@@ -691,7 +732,7 @@ test('keybinding: 客户端录制(eventToShortcut)与本地校验(isValidKeybind
   }
 });
 
-test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空正文即不追加自定义正文（技能照常注入）', () => {
+test('漂移: 注入插件读得懂设置页写的开关与自定义正文，缺新键用新出厂默认', () => {
   withTempDir((dir) => {
     fs.writeFileSync(
       path.join(dir, STORE_NAME),
@@ -699,59 +740,67 @@ test('漂移: 注入插件读得懂设置页写的开关与自定义正文，空
     );
     assert.deepEqual(readInjectDefaults(), {
       skillInjectEnabled: false,
-      skillInjectSkills: ['thinking-framework'],
-      skillInjectSkillsSubagent: false,
+      skillInjectSkillsShared: [],
+      skillInjectSkillsMainOnly: ['agsi-elegance', 'agent-sediment'],
       skillInjectText: '自定义正文',
       skillInjectTextSubagent: false,
     });
     fs.writeFileSync(path.join(dir, STORE_NAME), JSON.stringify({ skillInjectText: '' }));
     assert.deepEqual(readInjectDefaults(), {
       skillInjectEnabled: true,
-      skillInjectSkills: ['thinking-framework'],
-      skillInjectSkillsSubagent: false,
+      skillInjectSkillsShared: [],
+      skillInjectSkillsMainOnly: ['agsi-elegance', 'agent-sediment'],
       skillInjectText: '',
       skillInjectTextSubagent: false,
     });
   });
 });
 
-test('漂移: 注入技能列表三条路径（合法数组如实 / 键缺失与非数组回落 / 数组内坏项逐项丢弃）', () => {
+test('漂移: 两组技能列表各走三条路径（合法数组如实 / 键缺失与非数组回落该组新默认 / 数组内坏项逐项丢弃）', () => {
   withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
-    for (const skills of [['thinking-framework'], ['thinking-framework', 'adg-doc-criterion'], []]) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: skills }));
-      assert.deepEqual(readInjectDefaults().skillInjectSkills, skills, `${JSON.stringify(skills)} 要被如实读出来`);
-    }
-    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.deepEqual(readInjectDefaults().skillInjectSkills, ['thinking-framework'], '键缺失要回落出厂默认');
-    // 非数组：整项回落出厂默认
-    fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: 'thinking-framework' }));
-    assert.deepEqual(readInjectDefaults().skillInjectSkills, ['thinking-framework'], '非数组要回落出厂默认');
-    // 数组内坏项：逐项丢弃、保留好项
-    const partials = [
-      { input: ['Elegant'], want: [] },
-      { input: ['a/b'], want: [] },
-      { input: ['thinking-framework', 'thinking-framework'], want: ['thinking-framework'] },
-      { input: ['thinking-framework', 'Bad', 'adg-doc-criterion'], want: ['thinking-framework', 'adg-doc-criterion'] },
-    ];
-    for (const { input, want } of partials) {
-      fs.writeFileSync(file, JSON.stringify({ skillInjectSkills: input }));
-      assert.deepEqual(readInjectDefaults().skillInjectSkills, want, `数组内坏项 ${JSON.stringify(input)} 要逐项丢弃、保留好项`);
+    for (const [key, fallback, other, otherDefault] of [
+      ['skillInjectSkillsShared', [], 'skillInjectSkillsMainOnly', ['agsi-elegance', 'agent-sediment']],
+      ['skillInjectSkillsMainOnly', ['agsi-elegance', 'agent-sediment'], 'skillInjectSkillsShared', []],
+    ]) {
+      for (const skills of [['thinking-framework'], ['thinking-framework', 'adg-doc-criterion'], []]) {
+        fs.writeFileSync(file, JSON.stringify({ [key]: skills }));
+        const got = readInjectDefaults();
+        assert.deepEqual(got[key], skills, key + ' ' + JSON.stringify(skills) + ' 要被如实读出来');
+        assert.deepEqual(got[other], otherDefault, '另一组保持出厂默认');
+      }
+      fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
+      assert.deepEqual(readInjectDefaults()[key], fallback, key + ' 键缺失要回落该组新默认');
+      // 非数组：整项回落该组新默认
+      for (const nonArray of ['thinking-framework', 1, true, null, {}]) {
+        fs.writeFileSync(file, JSON.stringify({ [key]: nonArray }));
+        assert.deepEqual(readInjectDefaults()[key], fallback, key + ' 非数组要回落该组新默认');
+      }
+      // 数组内坏项：逐项丢弃、保序去重、保留好项
+      const partials = [
+        { input: ['Elegant'], want: [] },
+        { input: ['a/b'], want: [] },
+        { input: ['thinking-framework', 'thinking-framework'], want: ['thinking-framework'] },
+        { input: ['thinking-framework', 'Bad', 'adg-doc-criterion'], want: ['thinking-framework', 'adg-doc-criterion'] },
+      ];
+      for (const { input, want } of partials) {
+        fs.writeFileSync(file, JSON.stringify({ [key]: input }));
+        assert.deepEqual(readInjectDefaults()[key], want, key + ' 数组内坏项 ' + JSON.stringify(input) + ' 要逐项丢弃、保留好项');
+      }
     }
   });
 });
 
-test('漂移: 技能 / 正文两个子代理开关（true / false / 键缺失回落）', async () => {
+test('漂移: 只剩正文子代理开关；旧技能子代理布尔即使为 true 也不回流', async () => {
   await withTempDir((dir) => {
     const file = path.join(dir, STORE_NAME);
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSkillsSubagent: true, skillInjectTextSubagent: true }));
-    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, true, '技能子代理 true 要被如实读出来');
-    assert.equal(readInjectDefaults().skillInjectTextSubagent, true, '正文子代理 true 要被如实读出来');
-    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectSkillsSubagent: false, skillInjectTextSubagent: false }));
-    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, false);
+    const on = readInjectDefaults();
+    assert.equal(on.skillInjectTextSubagent, true, '正文子代理 true 要被如实读出来');
+    assert.equal(Object.hasOwn(on, 'skillInjectSkillsSubagent'), false, '旧技能子代理键不读不回流');
+    fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true, skillInjectTextSubagent: false }));
     assert.equal(readInjectDefaults().skillInjectTextSubagent, false);
     fs.writeFileSync(file, JSON.stringify({ skillInjectEnabled: true }));
-    assert.equal(readInjectDefaults().skillInjectSkillsSubagent, false, '键缺失要回落出厂默认 false');
     assert.equal(readInjectDefaults().skillInjectTextSubagent, false, '键缺失要回落出厂默认 false');
   });
 });
@@ -993,6 +1042,52 @@ test('坏掉的设置文件不会让页面崩：坏值丢掉、认不得的键�
   });
 });
 
+test('退役键的路由验收: 旧文件只读新默认+保留两键自定义正文；旧键不被静默写回，保存后磁盘只剩新键', async () => {
+  await withTempDir(async (dir) => {
+    const file = path.join(dir, STORE_NAME);
+    const legacy = {
+      skillInjectSkills: ['thinking-framework', 'my-skill'],
+      skillInjectSkillsSubagent: true,
+      skillInjectText: 'OLD-TAIL',
+      skillInjectTextSubagent: true,
+    };
+    fs.writeFileSync(file, JSON.stringify(legacy, null, 2) + '\n');
+    const { route, logged } = harness();
+    const got = await request(route, 'GET');
+    assert.equal(got.status, 200);
+    assert.deepEqual(got.json.value, {
+      ...DEFAULTS,
+      skillInjectText: 'OLD-TAIL',
+      skillInjectTextSubagent: true,
+    }, '旧技能两键不生效：新两组回到新出厂默认；自定义正文两键保留');
+    assert.deepEqual(got.json.stored, { skillInjectText: 'OLD-TAIL', skillInjectTextSubagent: true }, '归一结果不含退役键');
+    assert.deepEqual(got.json.unknown, [], '退役键不计 unknown');
+    assert.deepEqual(got.json.dropped, []);
+    assert.deepEqual(logged.warn, [], '读旧文件不告警');
+    // 旧页面若 POST 已退役键，不接收为新设置（POST 的未知键契约仍然拒绝，不静默成功）。
+    for (const retired of ['skillInjectSkills', 'skillInjectSkillsSubagent']) {
+      const rejected = await request(route, 'POST', { [retired]: ['thinking-framework'] });
+      assert.equal(rejected.status, 400, retired);
+      assert.match(rejected.json.error, new RegExp('^unknown setting "' + retired + '"'));
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), legacy, '被拒请求不动磁盘');
+    }
+    // 页面按新登记表保存：从归一后的 stored 合并，旧键自然消失，无须迁移。
+    const posted = await request(route, 'POST', { skillInjectSkillsShared: ['adg-doc-criterion'], skillInjectSkillsMainOnly: [] });
+    assert.equal(posted.status, 200);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(saved, {
+      skillInjectSkillsShared: ['adg-doc-criterion'],
+      skillInjectSkillsMainOnly: [],
+      skillInjectText: 'OLD-TAIL',
+      skillInjectTextSubagent: true,
+    });
+    assert.equal('skillInjectSkills' in saved, false);
+    assert.equal('skillInjectSkillsSubagent' in saved, false);
+    assert.ok(posted.json.value.skillInjectSkillsShared[0] === 'adg-doc-criterion');
+    assert.equal(posted.json.origin.skillInjectText, 'stored', '自定义正文仍沿用已存值');
+  });
+});
+
 test('请求栅栏：非回环 Host、cross-site、外站 Origin 一律 403，不读也不写', () => {
   withTempDir(() => {
     const { route } = harness();
@@ -1062,6 +1157,51 @@ test('路由表：只有 /settings，方法只认 GET/POST/DELETE', () => {
         assert.equal(json.error, 'not found');
       });
   });
+});
+
+test('R12 双清单文案: 中英文标题/标签精确，提示讲清默认、对象、顺序、统一组优先去重与正文最后；旧控件文案已删除', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const required = [
+    "'group.skillInject': '技能注入'",
+    "'group.skillInject': 'Skill injection'",
+    "'field.skillInjectEnabled.label': '启用注入'",
+    "'field.skillInjectEnabled.label': 'Enable injection'",
+    "'field.skillInjectSkillsShared.label': '统一注入（调度者＋子代理）'",
+    "'field.skillInjectSkillsShared.label': 'Shared injection (scheduler + subagents)'",
+    "'field.skillInjectSkillsMainOnly.label': '仅调度者注入'",
+    "'field.skillInjectSkillsMainOnly.label': 'Scheduler-only injection'",
+    // 中文 hints：出厂默认为空/两项依次、对象、组内顺序、跨组优先去重、自定义正文最后。
+    '出厂默认为空，所以默认不给任何子代理注入技能。加入本组的技能会同时注入调度者和全部子代理，组内按列表顺序取',
+    '同名技能同时出现在两组时以本组为准，另一组的重复项忽略，调度者只收一次。自定义正文永远排在最后',
+    '出厂默认依次为 agsi-elegance、agent-sediment。本组只注入调度者，任何子代理都收不到，也不受「正文也注入子代理」开关影响',
+    '组内按列表顺序追加在「统一注入」之后；与统一组同名的项忽略，不会重复注入。自定义正文仍排在最后',
+    '调度者的顺序固定为统一组技能 → 仅调度者组技能 → 本段',
+    '子代理是否收到统一组技能与本开关无关，仅调度者组始终不注入子代理',
+    // 自定义正文输入框的实际占位语：留空不追加，独立于技能文件。
+    "skillInjectTextPlaceholder: '留空＝不追加自定义正文，也不读取任何技能文件'",
+    "skillInjectTextPlaceholder: 'Leave empty to add no custom text; no skill file is read'",
+    "placeholder: t('skillInjectTextPlaceholder')",
+    // 默认统一组为空时列表中可见的提示：只说明本组不追加，不暗示整个调度者不注入。
+    "skillEmpty: '（本组为空，不追加技能）'",
+    "skillEmpty: '(this group is empty — it adds no skills)'",
+    // 英文 hints：同一组事实。
+    'Ships empty, so by default no skill is injected into any subagent. Skills added to this group are injected into both the scheduler and every subagent, in list order',
+    'if the same skill appears in both groups, this group wins, the duplicate in the other group is ignored, and the scheduler receives it only once. Custom text always comes last',
+    'Ships with agsi-elegance, then agent-sediment, in that order. This group is injected into the scheduler only; no subagent ever receives it, and the “Also inject text into subagents” toggle does not affect it',
+    'Appended in list order after “Shared injection”; an item also present in the shared group is ignored here, so nothing is injected twice. Custom text still comes last',
+    'The scheduler order is always shared-group skills → scheduler-only skills → this text',
+    'whether subagents receive the skills listed in the shared group is unaffected, and scheduler-only skills never go to them',
+  ];
+  for (const snippet of required) assert.ok(source.includes(snippet), 'client.js 缺少文案/语义：' + snippet);
+  for (const retired of ['skillInjectSkills', 'skillInjectSkillsSubagent']) {
+    assert.equal(source.includes("'field." + retired + ".label'"), false, retired + ' 旧控件标签应删除');
+    assert.equal(source.includes("'field." + retired + ".hint'"), false, retired + ' 旧控件提示应删除');
+  }
+  assert.ok(!source.includes('技能也注入子代理'), '旧布尔控件文案必须移除');
+  assert.ok(!source.includes('Also inject skills into subagents'), '旧布尔控件英文文案必须移除');
+  assert.ok(!source.includes('useSkillFile'), '旧占位语键已无引用');
+  assert.ok(!source.includes('留空即使用所选技能') && !source.includes('Leave empty to use the selected skill'), '留空不得声称会读取技能文件');
+  assert.ok(!source.includes('不注入技能正文') && !source.includes('no skill text will be injected'), '空组提示不得声称整段不注入');
 });
 
 test('R12/I13: 客户端 DICT 覆盖了每条登记项与分组的文案键（zh 与 en 各一份）', () => {

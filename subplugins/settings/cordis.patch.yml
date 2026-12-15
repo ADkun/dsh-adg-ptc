@@ -18,8 +18,8 @@
         notifyPersist: true
         skillInjectPresets: [adg-ptc]
         skillInjectEnabled: true
-        skillInjectSkills: [thinking-framework]
-        skillInjectSkillsSubagent: false
+        skillInjectSkillsShared: []
+        skillInjectSkillsMainOnly: [agsi-elegance, agent-sediment]
         skillInjectText: ''
         skillInjectTextSubagent: false
         runCodeTimeoutSeconds: 300
