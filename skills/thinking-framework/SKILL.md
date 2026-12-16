@@ -1,6 +1,6 @@
 ---
 name: "thinking-framework"
-description: "思维规范框架：一套「怎么想」的规范 —— 自适应分析深度与风格、核心思考序列、验证与质量控制、高级技巧、进度追踪与递归思考、回应准备。超能开启时由 adg-super-power 读本文件、把正文注入系统提示词末尾。"
+description: "思维规范框架：一套「怎么想」的规范 —— 自适应分析深度与风格、核心思考序列、验证与质量控制、高级技巧、进度追踪与递归思考、回应准备。正文已整份搬进超能种子（$DSH_HOME/adg-super-power.md），本文件保留供手动调用；adg-super-power 不再读它。"
 disable-model-invocation: true
 ---
 

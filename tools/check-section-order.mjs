@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// 段次序契约机检：系统提示词里「谁插在哪」这件事，此前只写在五处注释里，没有主人。
+// 段次序契约机检：系统提示词里「谁插在哪」这件事，此前只写在各自的注释里，没有主人。
 //
-// 为什么需要它：skill-inject 的 100、super-power 的 99/101 是一条**夹心**关系（注释承诺「99 与 101 把 100
-// 夹在中间」），tool-parallel 的 810 承诺「落在平台工具段 800 之后、文件引用段 900 之前」，harness-identity
-// 的三段 shadow 用的是平台自己的 -1000/1e4/1e5 并在 settings 里镜像了一份。这五处各自改动都不会报错，
-// 只会让正文的阅读顺序悄悄变掉 —— 而顺序错了不产生任何日志，只有人读提示词时才发现。
+// 为什么需要它：skill-inject 的 100、tool-parallel 的 810 各有位置承诺（810 落在平台工具段 800 之后、
+// 文件引用段 900 之前），harness-identity 的三段 shadow 用的是平台自己的 -1000/1e4/1e5 并在 settings 里
+// 镜像了一份。这几处各自改动都不会报错，只会让正文的阅读顺序悄悄变掉 —— 而顺序错了不产生任何日志，
+// 只有人读提示词时才发现。super-power 已从 systemPrompt section 退场（改走 agent/pre-step 注入），
+// 不再占可见区间，见 subplugins/super-power/design.md 的迁移账。
 //
 // 它钉四件事：
-//   1. 可见区间的号仍是契约里的那四个，且 99 < 100 < 101（夹心没散）、两两不重复；
+//   1. 可见区间的号仍是契约里的那两个，且 100 < 810、两两不重复；
 //   2. shadow 段仍是平台的那三个号，且落在这个区间之外（不抢正文位置）；settings 的镜像与 harness 逐项相等；
 //   3. 仓库里每一处 section 注册都在下面的 WRITERS 表里登记过 —— 新增写者必须先在这里写清它插在哪；
 //   4. delegate 的 persona 次序走 getSectionOrder() 派生，不许写死数字（写死就等于把平台次序复制一份）。
@@ -33,13 +34,10 @@ const read = (rel) => {
   return fs.readFileSync(abs, 'utf8');
 };
 
-/* ── 1. 可见区间：写进 prompt 正文的四段，号是契约不是参数 ─────────────────────────── */
-// order 99 / 100 / 101 是一条夹心：super-power 的两段把 skill-inject 的技能正文夹在中间，
-// 读起来是「预算提示 → 技能正文 → 方法论」；810 是并行指引，落在平台工具段 800 之后。
+/* ── 1. 可见区间：写进 prompt 正文的两段，号是契约不是参数 ─────────────────────────── */
+// 100 是技能正文；810 是并行指引，落在平台工具段 800 之后。
 const BAND = [
-  { file: 'subplugins/super-power/index.mjs', name: 'adg:super-power:budget', order: 99, recipe: /export const ORDER_BUDGET = (-?\d+);/ },
   { file: 'subplugins/skill-inject/lib/section.mjs', name: 'adg:skill-inject', order: 100, recipe: /export const SECTION_ORDER = (-?\d+);/ },
-  { file: 'subplugins/super-power/index.mjs', name: 'adg:super-power:framework', order: 101, recipe: /export const ORDER_FRAMEWORK = (-?\d+);/ },
   { file: 'subplugins/tool-parallel/index.mjs', name: 'adg:tool-parallel', order: 810, recipe: /name: 'adg:tool-parallel',[\s\S]{0,400}?order: (-?\d+),/ },
 ];
 
@@ -58,14 +56,6 @@ for (const site of BAND) {
   }
 }
 
-// 夹心与去重：直接对**读到的值**算，而不是对表里的期望值算 —— 表改了也要重新过这一关。
-const byName = new Map(bandValues.map((x) => [x.name, x.order]));
-const budget = byName.get('adg:super-power:budget');
-const inject = byName.get('adg:skill-inject');
-const framework = byName.get('adg:super-power:framework');
-if (budget !== undefined && inject !== undefined && framework !== undefined && !(budget < inject && inject < framework)) {
-  errors.push(`夹心散了：super-power:budget=${budget} / skill-inject=${inject} / super-power:framework=${framework}，要求 budget < inject < framework`);
-}
 const seenOrder = new Map();
 for (const x of bandValues) {
   if (seenOrder.has(x.order)) errors.push(`可见区间里 ${seenOrder.get(x.order)} 与 ${x.name} 同占 order ${x.order}`);
@@ -112,7 +102,6 @@ if (JSON.stringify(harnessRows) !== JSON.stringify(settingsRows)) {
 /* ── 3. 写者登记：新增一处 section 注册，必须先在这张表里说清它插在哪 ────────────────── */
 const WRITERS = new Map([
   ['subplugins/skill-inject/index.mjs', 1],
-  ['subplugins/super-power/index.mjs', 2],
   ['subplugins/tool-parallel/index.mjs', 1],
   ['subplugins/harness-identity/index.mjs', 1],
   ['subplugins/delegate/lib/delegate.mjs', 1],
@@ -163,8 +152,8 @@ if (!/order: systemPrompt\.getSectionOrder\('DEPLOYMENT_PERSONA_PREFIX'\)/.test(
 
 for (const w of warns) console.warn(`WARN  ${w}`);
 for (const e of errors) console.error(`ERROR ${e}`);
-const bandSummary = bandValues.map((x) => x.order).join(' < ') === '99 < 100 < 101 < 810'
-  ? '99 < 100 < 101，810 收尾'
+const bandSummary = bandValues.map((x) => x.order).join(' < ') === '100 < 810'
+  ? '100，810 收尾'
   : bandValues.map((x) => `${x.name}=${x.order}`).join(' / ');
 console.log(
   errors.length

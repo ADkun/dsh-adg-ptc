@@ -1,54 +1,12 @@
-// 宿主半边的用例：两段正文按会话状态取舍（含子代理继承），以及 HTTP 面那道同源栅栏。
+// 宿主半边：HTTP 同源栅栏、快捷键载荷，以及 pre-step 注入接线。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { authorityOf, rejectionFor, shortcutPayload, textsFor } from '../index.mjs';
-
-function fixture(options) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-super-power-index-'));
-  const stateFile = path.join(dir, 'adg-super-power.json');
-  const textFile = path.join(dir, 'adg-super-power.md');
-  const frameworkFile = path.join(dir, 'skills', 'thinking-framework', 'SKILL.md');
-  if (options && options.budget) fs.writeFileSync(textFile, options.budget);
-  if (options && options.framework) {
-    fs.mkdirSync(path.dirname(frameworkFile), { recursive: true });
-    fs.writeFileSync(frameworkFile, options.framework);
-  }
-  if (options && options.off) fs.writeFileSync(stateFile, JSON.stringify({ v: 1, off: options.off }));
-  return { dir, stateFile: stateFile, textFile: textFile, frameworkFile: frameworkFile };
-}
-
-test('textsFor：开着的会话发两段正文', () => {
-  const f = fixture({ budget: '## 预算\n\n随便花。', framework: '---\nname: x\n---\n# 思维规范框架' });
-  assert.deepEqual(textsFor({ id: 'sess-1', origin: 'user' }, f), {
-    on: true,
-    source: 'self',
-    budget: '## 预算\n\n随便花。',
-    framework: '# 思维规范框架',
-  });
-});
-
-test('textsFor：关着的会话两段都不发（连文件都不读）', () => {
-  const f = fixture({ budget: '预算', framework: '框架', off: { 'sess-1': 1 } });
-  assert.deepEqual(textsFor({ id: 'sess-1', origin: 'user' }, f), { on: false, source: 'self', budget: '', framework: '' });
-});
-
-test('textsFor：子代理跟着父会话；父会话开回来，下一次求值就跟着开', () => {
-  const f = fixture({ budget: '预算', framework: '框架', off: { parent: 1 } });
-  const kid = { id: 'kid', origin: 'subagent', parentSession: 'parent' };
-  assert.deepEqual(textsFor(kid, f), { on: false, source: 'parent', budget: '', framework: '' });
-
-  fs.writeFileSync(f.stateFile, JSON.stringify({ v: 1, off: {} }));
-  assert.deepEqual(textsFor(kid, f), { on: true, source: 'parent', budget: '预算', framework: '框架' });
-});
-
-test('textsFor：正文文件缺失时那一段是空串，另一段照发', () => {
-  const f = fixture({ framework: '只有框架' });
-  assert.deepEqual(textsFor({ id: 'sess-1' }, f), { on: true, source: 'self', budget: '', framework: '只有框架' });
-});
+import { apply, authorityOf, rejectionFor, shortcutPayload } from '../index.mjs';
+import { FORM_FOLLOW, FORM_FULL, FORM_STOP, SOURCE_KIND, unwrapBody } from '../lib/projection.mjs';
 
 test('authorityOf：scheme / hostname / port 三格，缺端口按 scheme 补默认值', () => {
   assert.deepEqual(authorityOf('http://127.0.0.1:3080'), { scheme: 'http', hostname: '127.0.0.1', port: '3080' });
@@ -79,7 +37,6 @@ test('rejectionFor：composition 挂了 connection 服务就以它的判定为�
   const admit = (req) => (req.headers.host === 'ok' ? { ok: true } : { rejection: 401 });
   assert.equal(rejectionFor(request({ host: 'ok' }), { admit: admit }), undefined);
   assert.equal(rejectionFor(request({ host: 'nope' }), { admit: admit }), 401);
-  // 服务抛错时退回结构复刻，不把每个请求都答成 500
   const broken = { admit() { throw new Error('boom'); } };
   assert.equal(rejectionFor(request({ host: '127.0.0.1:3080' }), broken), undefined);
   assert.equal(rejectionFor(request({ host: 'evil.example' }), broken), 403);
@@ -99,6 +56,69 @@ test('shortcutPayload：读设置文件里的 superPowerShortcut，缺文件 / �
     fs.writeFileSync(settings, JSON.stringify({ superPowerShortcut: 'Shift+Alt+K' }));
     assert.equal(shortcutPayload({ settingsFile: settings }).display, 'Ctrl+Alt+Shift+S', '坏值回落默认');
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function fakeAgentCtx() {
+  const listeners = new Map();
+  return {
+    listeners,
+    on(type, fn) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+      return () => listeners.set(type, list.filter((x) => x !== fn));
+    },
+    effect(fn) { return fn() ?? (() => {}); },
+    emit(type, ...args) { for (const fn of [...(listeners.get(type) ?? [])]) fn(...args); },
+  };
+}
+
+test('apply：pre-step 注入全文，投影接住自己的消息后再开关只发一句', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adg-super-power-apply-'));
+  const prevProfile = process.env.DSH_PROFILE_DIR;
+  const prevHome = process.env.DSH_HOME;
+  process.env.DSH_PROFILE_DIR = dir;
+  process.env.DSH_HOME = dir;
+  const text = '<SUPER-POWER INSTRUCTION BEGIN>\n## 预算\n随便花。\n<SUPER-POWER INSTRUCTION END>';
+  const stateFile = path.join(dir, 'adg-super-power.json');
+  try {
+    fs.writeFileSync(path.join(dir, 'adg-super-power.md'), text);
+    const ctx = fakeAgentCtx();
+    ctx.inject = () => {};
+    apply(ctx);
+
+    const session = {
+      header: { id: 's-1', origin: 'user' },
+      surface: { nodes: [] },
+      snapshotEvents: () => [],
+    };
+    const agentCtx = fakeAgentCtx();
+    ctx.emit('agent/created', { agent: { ctx: agentCtx, session } });
+
+    const next = async () => ({ kind: 'enter', messages: [] });
+    const preStep = agentCtx.listeners.get('agent/pre-step')[0];
+    const first = await preStep({ signal: { aborted: false } }, next);
+    assert.equal(first.messages.length, 1);
+    assert.equal(first.messages[0].source.kind, SOURCE_KIND);
+    assert.equal(first.messages[0].source.form, FORM_FULL);
+    assert.equal(unwrapBody(first.messages[0].content[0].text), text);
+
+    agentCtx.emit('session/event', session, { seq: 1, type: 'user/message', data: first.messages[0], surfaceOp: 'append' });
+    assert.equal((await preStep({ signal: { aborted: false } }, next)).messages.length, 0, '没变化就不重复发');
+
+    fs.writeFileSync(stateFile, JSON.stringify({ v: 1, off: { 's-1': 1 } }));
+    const stopped = await preStep({ signal: { aborted: false } }, next);
+    assert.equal(stopped.messages[0].source.form, FORM_STOP);
+    agentCtx.emit('session/event', session, { seq: 2, type: 'user/message', data: stopped.messages[0], surfaceOp: 'append' });
+
+    fs.writeFileSync(stateFile, JSON.stringify({ v: 1, off: {} }));
+    const follow = await preStep({ signal: { aborted: false } }, next);
+    assert.equal(follow.messages[0].source.form, FORM_FOLLOW);
+  } finally {
+    if (prevProfile === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = prevProfile;
+    if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

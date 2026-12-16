@@ -2,29 +2,29 @@
 title: super-power 模块设计 —— 超能开关（adg-super-power）
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 ---
 
 # design.md — super-power（`adg-super-power`）
 
 ## 一句话
 
-「超能」= 两段随系统提示词注入的文本（预算段 + 思考框架正文）+ 输入框四周一圈绿光晕；两者都按**会话**开关，开关状态只记「关」，跨重启保留，开会话的子代理实时跟着开。
+「超能」= 开着的会话在 **agent/pre-step** 被追加的一条 user 角色提醒（整份 `$DSH_HOME/adg-super-power.md`，包在 `<system-reminder>` 里）+ 输入框四周一圈绿光晕；两者都按**会话**开关，开关状态只记「关」，跨重启保留，开关着的会话其子代理实时跟着开。
 
-范围：只管「这两段发不发」和「界面显示开还是关」。**不管**技能注入本身（那是 `adg-skill-inject` 的事，它出厂给调度者注入的 `agsi-elegance`、`agent-sediment` 等正文不受本插件影响，关超能也不动它；出厂统一组为空，子代理默认无技能）、不管模型行为、不注册工具。
+范围：只管「这条提醒发不发、以哪种形态发（整份全文 / 重新激活一句 / 停用一句）」和「界面显示开还是关」。**不管**技能注入本身（那是 `adg-skill-inject` 的事，它出厂给调度者注入的 `agsi-elegance`、`agent-sediment` 等正文不受本插件影响，关超能也不动它；出厂统一组为空，子代理默认无技能）、不管模型行为、不注册工具。
 
 ## 两个文件契约（都在 `$DSH_HOME`）
 
 | 文件 | 谁写 | 形状 | 缺了会怎样 |
 |---|---|---|---|
-| `adg-super-power.md` | **用户**（安装脚本只在不存在时种一份出厂正文） | 纯注入正文，写什么发什么 | 预算段不发（不报错、不补默认话术） |
+| `adg-super-power.md` | **`install.*` 每次安装都用出厂种子整份覆盖**（种子 = `defaults/adg-super-power.txt`）；要长期定制就改种子 | 整份注入正文，原样包进 `<system-reminder>…</system-reminder>` 发出去。种子含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的 **`## 预算` + 完整思维规范框架 + 定稿尾句** | 本步不发（不报错、不补默认话术） |
 | `adg-super-power.json` | 本插件（浏览器点光晕 / `POST` 路由） | `{"v":1,"off":{"<sessionId>":<关闭时刻 ms>}}` | 当空表读 ⇒ 全部会话都是开的 |
 
 另有一项**只读**的跨插件契约：**快捷键**存在 `adg-settings.json` 的 `superPowerShortcut`（由 `adg-settings` 设置页写，本插件用 `lib/user-settings.mjs` 现读、坏值回落默认 —— 与 `adg-notify` 读同一份设置文件同一个道理）。
 
-思维框架正文不在这两个文件里：它读 `$DSH_HOME/skills/thinking-framework/SKILL.md` 的正文（剥掉 frontmatter）。**这是刻意的**——同一段话只能有一个家，复制进插件就等于给未来的自己埋一份会漂移的副本。
+**整份正文只有这一个家**：`adg-super-power.md`（装种子）是注入正文的唯一来源，`lib/text.mjs` 的 `readInstructionText` 整份现读（只归一 CRLF 与首尾空白，按 mtime + size 缓存）。**不再读 `skills/thinking-framework/SKILL.md`** —— 思维框架正文已整份搬进种子，再从技能文件读一遍就是同一段话发两遍。
 
-`homeDir()` 的解析顺序：`DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh`；技能根固定 `(DSH_HOME || ~/.dsh)/skills`（与 `adg-skill-inject` 同一口径，否则两处会读不同的文件）。
+`homeDir()` 的解析顺序：`DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh`（两个文件都落在这）。
 
 ## 状态模型
 
@@ -37,20 +37,48 @@ last_reviewed: 2026-12-16
 | 子代理，父会话开着 | 开 | `parent` |
 | 其余（含拿不到 id 的） | 开 | `self` |
 
-- **实时**：`text` 是 provider，每次组装现读文件、现算继承，所以父会话一关，之后子代理的每一步都不再背这两段；不需要重启、也不需要在改开关时去追子代理。
+- **实时**：`pre-step` 每步入队前现读文件与开关、现算继承，所以父会话一关，之后子代理的每一步都不再背这条提醒；不需要重启、也不需要在改开关时去追子代理。
 - **只走一层**：本 preset 的 `BUILTIN_DENY` 禁止子代理再委派，孙代理不存在。真出现深度 ≥ 2 时按"直接父会话"判，不递归——递归需要父会话的 header，而插件手里只有子代理自己的。
 - **上限 500**：超过按关闭时刻淘汰最旧，和 `scroll-memory` 的淘汰同一个理由（表不能无界长）。
 - 坏文件（半截 JSON、字段类型不对、坏 id）逐项丢掉当空表读：宁可"都开"，也不要因为一个逗号让整条注入失效。
 
-## 注入装配
+## 注入装配（agent/pre-step 追加 user 提醒）
 
-| order | section | 正文来源 | 归属 |
-|---|---|---|---|
-| 99 | `adg:super-power:budget` | `$DSH_HOME/adg-super-power.md` | 本插件 |
-| 100 | `adg:skill-inject`（`adg-skill-inject` 那一段） | 按该插件两组清单现读技能文件：出厂调度者依次为 `skills/agsi-elegance/SKILL.md`、`skills/agent-sediment/SKILL.md`；子代理默认没有正文 | `adg-skill-inject` |
-| 101 | `adg:super-power:framework` | `skills/thinking-framework/SKILL.md` | 本插件 |
+不再挂 `systemPrompt` section（旧的 order 99 预算 / 101 框架两段已撤）。注入走 **agent/pre-step waterfall**：
 
-**为什么拆两段**：拆之前这两段就是「预算最前、思维框架最后」的形状；合成一段只能落在一个 order 上，必然把框架挪到预算旁边 —— 模型读到的次第就变了。空串的语义是"这一段没有内容"，渲染时丢弃，等价于没注册；**不许**补默认话术（默认话术写在代码里，用户就永远改不动它）。
+1. `agent/created` 时为每个 agent 建一份内存投影 `SuperPowerProjection(agentCtx, session)`（见「提醒状态机」），在它的 `agent/pre-step` 上挂 waterfall：先 `await next()` 拿到底层 decision。
+2. `decision.kind === 'enter'` 且未中止时，读整份正文（`readInstructionText`，mtime 缓存）与开关（`readOff`），`projection.propose({ header, off, text })` 算「这一步要不要发一条、发哪种」。
+3. 非 null 就 append 进 `decision.messages`，消息形状：
+   `{ role:'user', content:[{type:'text', text:'<system-reminder>\n…整份正文 / 一句话…\n</system-reminder>'}], source:{ kind:'super-power', form:'full'|'follow'|'stop' } }`。
+4. 读正文 / 投影出错时保留原 decision（最坏这一轮没有提醒，不让一条提示拖垮整轮）。
+
+**三种 form**：`full` = 整份正文；`follow` = 只一句「重新激活」；`stop` = 只一句「停用」。`form` 不在 UI 的 known forms 里，所以聊天区把消息当不透明正文展示，**只显示一行「上下文注入 · super-power」**。
+
+**为什么从固定 section 改成 pre-step 消息**：① 注入源只有一份（整份 md），不必再为「预算段 / 框架段」拆两个 order、也不再和 `adg-skill-inject` 的 order 100 抢夹心次序；② 开 / 关切换现在能表达成一条**进对话历史**的短消息（整份 / 重新激活 / 停用），比"某段系统提示词这轮不渲染"更贴近用户心智，也便于压缩后按投影重判；③ 正文改动只影响之后发出的全文，历史里的旧全文原样保留、由「取代声明」标出新版。
+
+## 提醒状态机与投影（`lib/projection.mjs`）
+
+**保留态 `retained`（每个 agent 一份内存，不落盘）**：记「surface 里还留着的最新一条 super-power 消息」——`{ seq, form, text, fullSeq }`（`text` = 最近一份仍留在 surface 的整份正文，`fullSeq` = 那份 full 的 seq；正文基线丢了时两者置空）。三个取值：`undefined` = 从没见过提醒；`null` = 原有提醒已被压缩（replacement）整条遮掉；否则是当前那条。
+
+- **建时重建**：`agent/created` 时扫一次已提交事件 + surface，按 `source.kind === 'super-power'` 找 surface 内最新一条；顺带记下最近一份 `full` 的正文与其 seq（`retained.fullSeq`）—— `follow` / `stop` 自身不带全文，靠它补 `retained.text` 供"正文变没变"比较。
+- **只听 `session/event`**：自己发的消息（`source.kind === 'super-power'`）更新 `retained`（full 记 `text`+`fullSeq`；follow/stop 沿用上一份 `text`/`fullSeq`）。别人发的 replacement 事件（`surfaceOp` 存在且非 `'append'`）分两种：`sourceEventSeqs` 覆盖当前 `retained.seq` → 整条被遮，`retained` 置 `null`；只覆盖最近一份全文的 `retained.fullSeq`（没遮住它后面的 follow/stop）→ 保留 `form`，但把 `text`/`fullSeq` 清空（句子还在、正文基线没了）。
+- **pre-step O(1)**：`propose()` 只读内存字段 + 传入的正文，**不按步扫上下文文案**；正文与开关仍每步现读（正文靠 `lib/text.mjs` 的 mtime+size 缓存，开关 `readOff` 是一次小文件读），不做逐条消息匹配。
+
+判定 `nextReminder({ header, off, retained, text })`（先用 `effectiveFor` 算 on/off；正文为空直接不发）：
+
+| retained（surface 里的提醒） | 开 | 关 |
+|---|---|---|
+| 无（`undefined` / 被整条遮成 `null`） | 发**整份全文**（`full`） | 不发 |
+| `full` / `follow`，正文基线在、没变 | 不动（`null`） | 发**停用句**（`stop`） |
+| `full` / `follow`，正文变了 | 发**新全文**（`full` + 取代声明） | 发**停用句**（`stop`） |
+| `full` / `follow`，正文基线丢了（`text`/`fullSeq` 被清空） | 发**整份全文**（`full`，不带取代声明——没有可比版本，按首份发） | 发**停用句**（`stop`） |
+| `stop`，正文基线在、没变 | 发**重新激活句**（`follow`，只一句、不重贴全文） | 不动（`null`） |
+| `stop`，正文变了 | 发**新全文**（`full` + 取代声明） | 不动（`null`） |
+| `stop`，正文基线丢了 | 发**整份全文**（`full`，不带取代声明，按首份发；不能只发 `follow`） | 不动（`null`） |
+
+- **压缩**：要看遮掉了什么。整条提醒被遮（覆盖 `retained.seq`）→ `retained = null`：开着下一步补发整份全文、关着不发、之后再开按"无提醒"发全文（首份，不带取代声明）。只遮掉最近一份全文（覆盖 `fullSeq`、没遮住后面的 follow/stop）→ 保留 `form`、清掉 `text`/`fullSeq`：于是 `stop` 之后重新打开、或 `follow` 状态下正文基线丢失时，会**重发一整份全文**（没有可比对的版本，按首份发，不带取代声明），而不是只补一句 `follow`。
+- **正文变**：`readInstructionText` 的 mtime + size 变了 → `text` 与 `retained.text` 不同 → 发整份新全文，并在前面加一句 `A newer SUPER-POWER INSTRUCTION follows. It replaces earlier versions.`，让新全文压得住摘要里的旧文。
+- **两句定稿英文**（`lib/projection.mjs` 常量）：重新激活 `Follow the SUPER-POWER INSTRUCTION from now on until the system says otherwise.`；停用 `Do not follow the SUPER-POWER INSTRUCTION from now on until the system issues a new instruction.`
 
 ## HTTP 面
 
@@ -97,25 +125,31 @@ last_reviewed: 2026-12-16
 | 点击目标 | 四条真元素命中带 | CSS `outline` 不接点击（点了穿过去）；`box-shadow` 同理 |
 | 关掉之后留什么 | 与开启态**同形同宽**的灰色光晕，悬停转绿并浮出「超能已关 · 点开」 | 什么都不留 = 用户再也点不回来（只能去翻文件）；常驻按钮 = 违背"关闭是常态"。第一版留的是 1px 灰线，真机验收时用户判定"关掉以后基本看不见，除非 hover" —— 关闭态本来就有两种读者：不怕它显眼（形状不变），只怕它不存在（改成同形换色） |
 | 状态记哪一头 | 只记「关」 | 记「开」会让表随会话数无界增长；「关」是明确动作、量级天然有限 |
-| 子代理怎么跟 | 每次组装实时取父会话 | 出生快照：父会话中途关掉，正在跑的子代理还会继续背 |
-| 两个 section | 99 / 101 | 合成一段会把思维框架挪到预算旁边，破坏原有次第 |
+| 子代理怎么跟 | 每次 pre-step 实时取父会话 | 出生快照：父会话中途关掉，正在跑的子代理还会继续背 |
+| 注入载体（2026-12-17 修订） | `agent/pre-step` 追加一条 user 提醒 | `systemPrompt` 两段 section：固定前缀，表达不了开/关/正文改的"一句话过渡"，压缩后也补不回来 |
+| 开关切换表达 | `full` / `follow` / `stop` 三种 form | 每轮重贴全文（贵、刷屏），或只在系统提示词里增减一段（用户看不见、不进历史） |
 | 全局总开关 | **不做** | 多一条轴就多一层优先级（全局关 + 会话开？），用户定稿不做 |
-| 思维框架正文 | 读技能文件 | 复制进包：两份同文必然漂移 |
+| 思维框架正文 | 放进超能种子（整份 md 唯一来源） | 从 `skills/thinking-framework/SKILL.md` 另读：两份同文必然漂移，改一次要动两处 |
 | 装配位置 | `cordis.patch.yml` 全局层 | 写进 preset 会随 `composeFrom` 落到每个子代理 scope，重复挂载 |
 | 光晕的范围（2026-12-13 修订） | 只裹**输入框卡片** | 第一版按"整个对话区"实现，实物是一圈贴死窗口四边的大框，看着像给整页描边；用户看过实物后判定"范围应该是对话框本体，而不是整个页面"。收窄到输入框既贴合它自己的圆角卡面，也把"超能"这个开关放在真正和你对话的那个框上 |
 
-## 迁移账（这次动的东西不止本包）
+## 迁移账（按时间顺序；后条取代前条中冲突的表述）
 
 1. `skills/agsi-elegance/SKILL.md` 的 `## 预算` 整节**删掉**（不留指针）。正文搬进 `defaults/adg-super-power.txt`（出厂种子）→ 装到 `$DSH_HOME/adg-super-power.md`。这是用户定稿：预算从此归插件管，不再在技能里出现第二份。
 2. thinking-framework 归本插件在超能打开时注入，不放进 `adg-skill-inject` 的出厂清单。旧版曾把设置项 `skillInjectSkills` 收窄为 `["agsi-elegance"]`；该键现已退役硬切，这一角色现由仅调度者组 `skillInjectSkillsMainOnly` 的出厂默认 `["agsi-elegance", "agent-sediment"]` 承担（`agsi-elegance` 排第一；统一组 `skillInjectSkillsShared` 出厂为空，子代理默认不收技能；两组的注入均与本插件无关）。用户若把 `thinking-framework` 手动加回 skill-inject 任一清单，打开超能时同一份正文会出现两遍，关掉超能时 skill-inject 那份仍保留。
-   - 代价：调度者默认所见的 `agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 的两段）。
+   - 代价：调度者默认所见的 `agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 这一份提醒）。
 3. 部署由 `install.*` 的 2b / 4c 段承担（文件集从 `package.json` 推导，加文件只需进 `files`）；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
-4. 2026-12-16：`skills/agsi-elegance/SKILL.md` 的 `## 执行框架`（含 `### 验证子代理`）与 `## 用户暗号` 两节**删掉**，正文并进超能正文（order 99 那段，`defaults/adg-super-power.txt` 同步）；三份技能（agsi-elegance / agent-sediment / thinking-framework）同日加 `disable-model-invocation: true`（用户主动执行；两处注入都直接读文件，不受影响）。两处代价：① 这两节原先只在**仅调度者组**里（子代理读不到），进了超能正文后**子代理也读得到**（两段对每个 agent 都挂）—— 而「（必须）子代理独立对抗检查」是它们没有 `delegate` 就办不到的事；② 种子只在目标文件不存在时种一次，**已有装机**的 `$DSH_HOME/adg-super-power.md` 仍是旧文（没有这两节），跑完 `install.*` 之后这两节会整段消失 —— 要生效就手把新种子（35 行）覆盖上去。种子只承载 order 99 那段正文；思维框架正文不进种子（order 101 现读技能文件，复制进来就是同一段话发两遍，`test/seed.test.mjs` 钉住种子的一级标题清单）。
+4. 2026-12-16：`skills/agsi-elegance/SKILL.md` 的 `## 执行框架`（含 `### 验证子代理`）与 `## 用户暗号` 两节**删掉**，正文并进超能正文（order 99 那段，`defaults/adg-super-power.txt` 同步）；三份技能（agsi-elegance / agent-sediment / thinking-framework）同日加 `disable-model-invocation: true`（用户主动执行；两处注入都直接读文件，不受影响）。两处代价：① 这两节原先只在**仅调度者组**里（子代理读不到），进了超能正文后**子代理也读得到**—— 而「（必须）子代理独立对抗检查」是它们没有 `delegate` 就办不到的事；② 种子只在目标文件不存在时种一次，**已有装机**的 `$DSH_HOME/adg-super-power.md` 仍是旧文（没有这两节），跑完 `install.*` 之后这两节会整段消失 —— 要生效就得手动用当时的种子覆盖上去。
+5. **2026-12-17 重构（撤两段 section → 整份 md + pre-step 提醒）**：① 注入源改为**整份** `$DSH_HOME/adg-super-power.md`；种子 `defaults/adg-super-power.txt` 现含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的 `## 预算` + 完整思维规范框架 + 定稿尾句（`test/seed.test.mjs` 钉围栏、尾句与一级标题）。② 撤掉 `systemPrompt` 的 order 99 预算 / 101 框架两段 section，改由 `agent/pre-step` waterfall 往 `decision.messages` 追加一条 user 角色提醒（`source.kind='super-power'`，form `full`/`follow`/`stop`），状态机与内存投影在 `lib/projection.mjs`。③ **不再读 `skills/thinking-framework/SKILL.md`**（框架正文已在种子里）。④「执行框架（含验证子代理）+ 用户暗号」从超能正文拆成独立用户技能 `skills/execute-framework/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单）。⑤ `install.*` 改为**每次安装都用种子整份覆盖** `$DSH_HOME/adg-super-power.md`（不再"只种一次、之后归用户改"，定稿以本条为准）。上面第 2、4 条里「thinking-framework 由本插件现读」「种子只承载 order 99 正文」「种子只种一次」的表述自此**废止**，由本条取代。
 
 ## 已知边界
 
-- **光晕只在浏览器端可见**：手机 / IM 端看不到那圈绿，但开关状态照样生效（它决定的是提示词，不是界面）。
-- **点关的那一轮仍背旧提示词**：组装发生在请求发起时；点了关，正在生成的那一轮不会变，下一轮才变。这是"provider 现求值"的必然边界，不是 bug。
+- **光晕只在浏览器端可见**：手机 / IM 端看不到那圈绿，但开关状态照样生效（它决定的是提醒注入，不是界面）。
+- **点关后要到下一次 pre-step 才追加停用句**：正在生成的那一轮里仍含有已经发出去的旧全文（历史撤不回来），下一轮才以 `stop` 收尾。这是 pre-step 时机的必然边界，不是 bug。
+- **空正文（`$DSH_HOME/adg-super-power.md` 缺失 / 为空）整条不发**：按「空文件→不发」处理，连关掉开关时该补的 `stop` 句也不发（没有正文可循）；正常安装每次都会写种子，这只在异常态出现。
+- **分叉 / 旁支会话按各自的 sessionId 记开关**：`effectiveFor` 只对 `origin==='subagent'` 的（一层）子代理继承父会话关态，分叉会话不按子代理继承。若分叉里历史末条是 `stop`，在那里重新打开会按自身记录判成开、可能补一句 `follow`。
+- **全文作为 user 消息进对话历史、会参与压缩**：被压缩（replacement）遮掉后按"无提醒"重判 —— 开着就补发整份全文（是首份，不带取代声明），关着就不发、之后再开也按首份发。
+- **每次 `install.*` 都会覆盖 `$DSH_HOME/adg-super-power.md`**：手改只在两次安装之间有效；要长期定制就改仓库种子 `defaults/adg-super-power.txt` 再安装。
 - **`ctx.get('agents')` 的可用性**：拿不到就退回"只看自己的记录"，界面此时对子代理会话可能显示成开（若父会话关着）。真机验收清单里有这一条（见 testing-guide 的未观测项）。
 - **路由只在有 `webServer` 的 composition 里注册**：没有 HTTP 载体的组合（纯 headless）只少一条路由，注入照旧；界面自然也看不到。
 - `install.sh` 同样覆盖本模块（18/18 同一批包），Linux 上不必手动 `dsh plugin add`；Windows 上仍以 `install.ps1` 为准。

@@ -145,9 +145,9 @@ last_reviewed: 2026-10-05
 
 ## 段次序契约（`check-section-order.mjs`）
 
-正文里的「谁插在哪」是**跨包**关系，此前只写在五处注释里：`super-power` 的 `ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101` 把 `skill-inject` 的 `SECTION_ORDER = 100` 夹在中间；`tool-parallel` 的 `order: 810` 落在平台工具段 800 之后；`harness-identity` 的三段 shadow 用平台的 `-1000` / `10000` / `10100`，并在 `settings/lib/sections.mjs` 的 `SECTION_CATALOG` 里镜像了一份。**改号不报错，只会让正文顺序悄悄变掉** —— 顺序错了不产生任何日志。
+正文里的「谁插在哪」是**跨包**关系：`skill-inject` 的 `SECTION_ORDER = 100`、`tool-parallel` 的 `order: 810` 落在平台工具段 800 之后；`harness-identity` 的三段 shadow 用平台的 `-1000` / `10000` / `10100`，并在 `settings/lib/sections.mjs` 的 `SECTION_CATALOG` 里镜像了一份。**`super-power` 已不占 section** —— 它改由 `agent/pre-step` 追加一条 user 消息（`source.kind='super-power'`），旧 99 / 101 已撤，不要加回。**改号不报错，只会让正文顺序悄悄变掉** —— 顺序错了不产生任何日志。
 
-脚本钉四件事：① 可见区间的号仍等于契约值，且 99 < 100 < 101、两两不重复、非负；② shadow 段号等于契约、落在可见区间之外，并与 settings 的镜像逐项相等；③ `subplugins` 下每处 `.section(` 都在 `WRITERS` 表里登记过（登记数变了也报），扫的时候跳过整行注释与 `ctx.effect` 标签字符串里的 `.section()`；④ `delegate` 的 persona 次序走 `getSectionOrder('DEPLOYMENT_PERSONA_PREFIX')`，不许写成字面数字 —— 写死就等于把平台次序复制一份。
+脚本钉四件事：① 可见区间的号仍等于契约值，且 100 < 810、两两不重复、非负；② shadow 段号等于契约、落在可见区间之外，并与 settings 的镜像逐项相等；③ `subplugins` 下每处 `.section(` 都在 `WRITERS` 表里登记过（登记数变了也报），扫的时候跳过整行注释与 `ctx.effect` 标签字符串里的 `.section()`；④ `delegate` 的 persona 次序走 `getSectionOrder('DEPLOYMENT_PERSONA_PREFIX')`，不许写成字面数字 —— 写死就等于把平台次序复制一份。
 
 载体是**文本扫描**而不是 import：`tools/` 全树零第三方依赖，而各 `index.mjs` 会 import `@deepseek-ai/*`，那是装进 profile 之后才存在的东西。
 

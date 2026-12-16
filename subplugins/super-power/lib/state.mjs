@@ -21,10 +21,6 @@ export const MAX_OFF_ENTRIES = 500;
 export function homeDir() {
   return process.env.DSH_PROFILE_DIR || process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 }
-/** 技能根：思维框架正文从这里读，**不复制进本包**（避免两份同文漂移）。 */
-export function skillsDir() {
-  return path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'skills');
-}
 export function stateFile(home = homeDir()) {
   return path.join(home, STORE_NAME);
 }

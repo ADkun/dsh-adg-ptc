@@ -2,7 +2,7 @@
 title: super-power 模块验证判据
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 ---
 
 # testing-guide.md — super-power
@@ -12,62 +12,84 @@ last_reviewed: 2026-12-16
 | # | 用例 | 钉住什么 |
 |---|---|---|
 | S1 | `state.test.mjs`「parseState：坏 JSON / 空串 / 数组 / 坏 id / 坏时刻一律丢掉，不抛」 | 坏文件当空表读 ⇒ 全开，不让一个逗号废掉整条注入 |
-| S2 | `state.test.mjs`「serializeState / parseState 往返」 | 文件形状 `{v,off}` 稳定，空表也写出可读骨架 |
-| S3 | `state.test.mjs`「toggleOff：关记时刻、开撤记录，且不改入参」 | 只记「关」；副本进副本出 |
-| S4 | `state.test.mjs`「trimOff：超过上限按时刻淘汰最旧的」 | 500 上限与淘汰次序 |
-| S5 | `state.test.mjs`「setOff / writeState：落盘后可读回，不留半截文件」 | 原子写（临时文件必须被 rename 掉） |
-| S6 | `state.test.mjs`「isOff / isSessionId」 | 坏 id / 超长串 / 原型链键都进不了表 |
-| S7 | `state.test.mjs`「effectiveFor」 | 自己关 / 子代理继承父关 / 父开回来就跟着开（实时）/ 拿不到身份不拦 |
-| S8 | `text.test.mjs`「stripFrontmatter」 | 头段剥掉、无头段原样、只有开头没有结尾不当成 frontmatter、BOM |
-| S9 | `text.test.mjs`「readBudgetText / readFrameworkText / sectionTexts」 | 缺文件 / 空文件 = 空串（这一段不发），CRLF 归一 |
-| S10 | `index.test.mjs`「textsFor」×4 | 两段按会话状态取舍；关着连文件都不读；子代理跟着父；缺正文只少那一段 |
-| S11 | `index.test.mjs`「rejectionFor / authorityOf」×3 | 同源栅栏四类拒绝 + connection 服务优先 + 服务抛错时退回复刻 |
-| S12 | `client.test.mjs`「bandsOf」×2 | 四条带贴外 6px；贴视口边退回内侧 |
-| S13 | `client.test.mjs`「stateOf / hintFor」 | 答复形状不对当"不知道"；继承态文案写明只读 |
-| S14 | `client.test.mjs`「mount：开着画绿光晕…」 | 真跑 mount：绿 → 点一下发 POST `{id,on:false}` → 变灰光晕；悬停出提示 |
-| S15 | `client.test.mjs`「mount：子代理会话…」 | 继承态 `data-readonly=1`，点击**不发**写请求 |
-| S16 | `client.test.mjs`「mount：拿不到答复就不画…」 | 失败不显示错误颜色；卸载后节点全部撤走 |
-| S17 | `hotkey.test.mjs`「parseShortcut / formatShortcut / normalizeShortcut / keyNameToCode / codeToKeyName」 | 规范串解析/格式化/归一幂等；修饰键顺序固定、至少一个；人读键名 ⇄ event.code 两张表互为逆 |
-| S18 | `hotkey.test.mjs`「matchesShortcut」+ `client.test.mjs`「matchesChord / shortcutState」 | 只比 event.code 与四个修饰键（精确相等，多按少按都不算）；答复形状不对当"没有快捷键" |
-| S19 | `hotkey.test.mjs`「readShortcut」+ `index.test.mjs`「shortcutPayload」+ `client.test.mjs`「按快捷键即切换」 | 读文件宽容（缺/坏回落默认）；config 载荷正确；按快捷键发一次 POST、不匹配不发；`adg:settings:saved` 触发重取 |
-| S20 | `client.test.mjs`「CSS：z-index 高于 composerSeat」 | 光晕/命中带 z-index > 9（否则被输入框/任务面板盖住），且 < 100（不盖弹层） |
-| S21 | `client.test.mjs`「covered」+「输入框被侧边栏抽屉等整块盖住时撤掉光晕，撤掉后重新画出来」 | 卡片正中命中卡片/子孙＝露着；命中别的层（抽屉/遮罩/弹层）＝被盖住；判不了（无 elementFromPoint／返回空／点在视口外）一律当没盖住、照常画；mount 在盖住时整圈撤掉、露出后恢复 |
-| S22 | `client.test.mjs`「抽屉开合的两个属性进了 MutationObserver 白名单，且观察器回调即撤」 | attributeFilter 含 `data-sidebar-collapsed` / `data-sidebar-drawer`（否则展开侧栏要等 600ms 才撤、命中带短暂吞点击）；响应观察器回调(不手动 refresh)即把光晕撤掉 |
-| S23 | `seed.test.mjs`「种子的一级标题正好是 order 99 那几节」 | 出厂种子只承载 order 99 那段正文（现行 `预算` / `执行框架`，`## 用户暗号` 也在其中）；把别处正文（思维框架）复制进来即变红 —— 那样新装机器上同一段话会发两遍 |
+| S2 | `state.test.mjs`「serializeState / parseState 往返，空表也写出可读骨架」 | 文件形状 `{v,off}` 稳定 |
+| S3 | `state.test.mjs`「readOff：文件不存在 / 是目录 / 权限坏 → 空表」 | 读不到就当全开，插件不失效 |
+| S4 | `state.test.mjs`「toggleOff：关记时刻、开撤记录，且不改入参」 | 只记「关」；副本进副本出 |
+| S5 | `state.test.mjs`「trimOff：超过上限按时刻淘汰最旧的」 | 500 上限与淘汰次序 |
+| S6 | `state.test.mjs`「setOff / writeState：落盘后可读回，写盘是整份替换」 | 原子写（临时文件必须被 rename 掉） |
+| S7 | `state.test.mjs`「isOff / isSessionId」 | 坏 id / 超长串 / 原型链键都进不了表 |
+| S8 | `state.test.mjs`「effectiveFor：自己关 → 关；子代理跟着父会话实时走；其余 → 开」 | 自己关 / 子代理继承父关 / 父开回来就跟着开（实时）/ 拿不到身份不拦 |
+| S9 | `text.test.mjs`「readInstructionText：缺文件 / 目录 / 空文件 → 空串，不发也不报错」 | 缺正文这一步就不发，不补默认话术 |
+| S10 | `text.test.mjs`「readInstructionText：整份原样（只归一 CRLF 与首尾空白）」 | 整份正文原样发出，只做 CRLF/首尾空白归一 |
+| S11 | `text.test.mjs`「readInstructionText：mtime + size 不变就复用缓存，变了才重读」 | 同大小但 mtime 变也重读；文件消失让缓存失效 |
+| S12 | `projection.test.mjs`「wrapBody / unwrapBody：整份正文往返，取代声明只在重发时出现」 | `<system-reminder>` 外壳可逆；`replaces earlier versions` 只在全文重发时出现 |
+| S13 | `projection.test.mjs`「nextReminder：无提醒时开→全文、关→不发；空正文→不发」 | 无 retained：开发 `full`、关不发、空正文不发 |
+| S14 | `projection.test.mjs`「nextReminder：全文 / follow 关→停用句，开且没变→不动，开且正文变了→新全文」 | `full`/`follow` 三态：停用句 / 不动 / 带取代声明的新全文 |
+| S15 | `projection.test.mjs`「nextReminder：stop 关→不动，开且没变→只发重新激活句，开且正文变了→新全文」 | `stop`：关不动 / 开只发 `follow` 一句（不重贴全文）/ 正文变发新全文 |
+| S16 | `projection.test.mjs`「nextReminder：子代理跟着父会话开关走」 | 子代理 header 走同一套 effectiveFor 判据 |
+| S17 | `projection.test.mjs`「SuperPowerProjection：创建时从 surface 里恢复最新提醒，并带上最近一份全文」 | 建时重建 retained（取 surface 内最新一条、补最近全文）；`dispose` 解绑 |
+| S18 | `projection.test.mjs`「被压缩遮掉的消息不算 retained（含只遮旧全文的场景）」+「只遮掉旧全文、没遮住 stop 时清掉正文基线，开回来重发全文」 | 整条遮掉 retained.seq → `null`、重发首份不带取代声明；只遮最近 full（fullSeq）→ 保留 form、清 text/fullSeq，开回来重发**整份全文**（不是 follow、不带取代声明） |
+| S19 | `projection.test.mjs`「自己的消息更新 retained；别人的替换与别的 session 不动它」 | 只听本 session 事件；自己发的更新、别人的非替换不动 |
+| S20 | `index.test.mjs`「authorityOf：scheme / hostname / port 三格」 | 同源解析（缺端口按 scheme 补默认） |
+| S21 | `index.test.mjs`「rejectionFor：回环 Host 才放行…」×2 | 四类拒绝 + connection 服务优先 + 服务抛错时退回复刻 |
+| S22 | `index.test.mjs`「shortcutPayload：读设置文件里的 superPowerShortcut…」 | config 载荷：缺文件 / 坏值回落默认 |
+| S23 | `index.test.mjs`「apply：pre-step 注入全文，投影接住自己的消息后再开关只发一句」 | pre-step waterfall：首步发 `full`；接住自己消息后没变化不发；关→`stop`、再开→`follow` |
+| S24 | `hotkey.test.mjs`「parseShortcut / formatShortcut / normalizeShortcut / keyNameToCode / codeToKeyName」 | 规范串解析 / 格式化 / 归一幂等；修饰键顺序固定、至少一个；两张表互为逆 |
+| S25 | `hotkey.test.mjs`「matchesShortcut」+ `client.test.mjs`「matchesChord / shortcutState」 | 只比 event.code 与四个修饰键（精确相等）；答复形状不对当「没有快捷键」 |
+| S26 | `hotkey.test.mjs`「readShortcut：合法值如实读；缺文件 / 坏值 / 坏 JSON 回落出厂默认」 | 读设置宽容 |
+| S27 | `client.test.mjs`「bandsOf」×2 | 四条带贴外 6px；贴视口边退回内侧 |
+| S28 | `client.test.mjs`「stateOf / hintFor」+「mount：没有输入框那张卡片就不画」 | 答复形状不对当「不知道」；继承态文案只读；无卡片不画 |
+| S29 | `client.test.mjs`「mount：开着画绿光晕；点一下写关、立刻变灰；悬停出提示」+「子代理会话跟着父…点了不发写」+「拿不到答复就不画」 | 绿→灰、POST `{id,on:false}`；继承态 `data-readonly=1` 不发写；失败不显示错误色、卸载清节点 |
+| S30 | `client.test.mjs`「CSS：关闭态与开启态同形同宽、只换颜色」+「CSS：z-index 高于 composerSeat」 | 关是同形换色灰；z-index > 9 且 < 100 |
+| S31 | `client.test.mjs`「covered」+「被侧边栏抽屉等整块盖住时撤掉、露出后重画」+「抽屉两属性进了 MutationObserver 白名单，回调即撤」 | 卡片正中命中卡片/子孙＝露着；命中别层＝被盖住；判不了当没盖住；抽屉属性变更即撤 |
+| S32 | `client.test.mjs`「按快捷键即切换当前会话」「只读会话按快捷键不发写」「`adg:settings:saved` 触发重取」 | 快捷键等同点光晕；只读不发；保存事件重取 |
+| S33 | `seed.test.mjs`「整份围栏 + 定稿尾句，正文含预算 / 思维框架」 | 首行 `BEGIN`、倒数第三行 `END`、尾句定稿；一级标题恰为 `预算` / `思维规范框架`；框架末节在 |
 
-另有 `node tools/check-subplugin-deploy.mjs`（部署清单）与 `node tools/check-preset.mjs`（preset 静态）两道门，判据是退出码。
+另有 `node tools/check-subplugin-deploy.mjs`（部署清单：含 `lib/projection.mjs`）与 `node tools/check-preset.mjs`（preset 静态）两道门，判据是退出码。
 
 ## 真机闭环（重启 dsh 之后，按顺序走一遍）
 
-前置：装好 `adg-super-power` 并**重启 dsh**（客户端半边随 web 包加载），`$DSH_HOME/adg-super-power.md` 在位。
+前置：装好 `adg-super-power` 并**重启 dsh**（客户端半边随 web 包加载），`$DSH_HOME/adg-super-power.md` 在位（安装每次用种子整份覆盖）。
 
 | # | 做什么 | 期望 |
 |---|---|---|
-| M1 | 新开一个会话（已有会话记录） | **输入框**四周一圈绿色光晕，圆角贴着输入框那张卡片、不是贴窗口边；鼠标贴到任一条边，浮出「超能已开 · 点关」 |
-| M2 | 点一下光晕 | 立刻变成**同形同宽的灰色光晕**（粗细、外发光范围不变，只是颜色换灰，能一眼看出还在）；悬停转绿并浮出「超能已关 · 点开」 |
-| M3 | 在这一轮之后的下一轮问它「你的系统提示词里有「预算」那段吗」 | 说**没有**（就是点关之后的第一轮仍可能背旧提示词，见 design 的「已知边界」） |
-| M4 | 点灰光晕 | 光晕回来；下一轮再看，两段正文都在（预算段在最前、思维框架在最后） |
-| M5 | 点关某一个会话 → **重启 dsh** → 再打开这个会话 | 仍是灰色光晕（状态跨重启保留）；同一时间其他会话仍是绿光晕 |
-| M6 | 在一个**关着**的会话里派一个子代理 | 子代理的系统提示词里没有这两段（父会话实时继承） |
-| M7 | 在同一个会话里点开 → 再派一个子代理 | 子代理有这两段（不需要重启、不需要重开父会话） |
-| M8 | 改 `$DSH_HOME/adg-super-power.md` 里的一行，不重启 | 下一轮请求那段正文就变了 |
-| M9 | 手机上 / IM 端看同一个会话 | 看不到光晕（预期），但状态生效（关着的会话提示词里没有那两段） |
-| M10 | 在**有「任务」面板**（输入框上方那排 ⚙/☰「任务 N 进行中」）的会话里看光晕 | 四周整圈绿光晕仍在（**左右两边也可见**），鼠标贴任一条边浮出「超能已开 · 点关」，点它变灰、可再点回 —— 不再因任务面板盖住上方而消失或点不动 |
-| M11 | 按 `Ctrl+Alt+Shift+S`；再去「Adg 设置 → 超能快捷键」点重新绑定换成别的组合保存、回会话来 | 旧组合/新组合分别按预期切换当前会话；换成新组合后旧的不再触发、新的立即生效（不用刷新页面）；点「恢复默认」回 `Ctrl+Alt+Shift+S` |
-| M12 | 把浏览器窗口拖窄（或手机浏览器打开同一 WEB 版）到左侧边栏收成抽屉，再点开边栏 | 展开边栏的**那一帧内**绿光晕就撤掉，**看不到**它压在侧边栏上、也点不到它（不是等半秒才没）；收起边栏后光晕回到输入框四周 |
+| M1 | 新开一个会话（已有会话记录），发一轮 | **输入框**四周一圈绿色光晕（贴卡片圆角）；悬停浮出「超能已开 · 点关」 |
+| M2 | 点一下光晕 | 立刻变成**同形同宽的灰色光晕**（只换色）；悬停转绿并浮出「超能已关 · 点开」 |
+| M3 | 在开启状态发一轮，看聊天区 | 出现一条「上下文注入 · super-power」行（整份正文不铺开、只显示这一行 opaque 正文），对应 `full` |
+| M4 | 点关，再发一轮 | 出现一条新的「上下文注入 · super-power」行，对应 `stop` 停用句；问模型「现在还遵循 SUPER-POWER INSTRUCTION 吗」应答**不再遵循**（当轮上下文里仍有旧全文，下一轮才干净，见 design「已知边界」） |
+| M5 | 再点开，发一轮 | 只多一条 `follow` 重新激活句（一句、**不重贴整份全文**） |
+| M6 | 在一个**关着**的会话里派一个子代理 | 子代理上下文里**没有** super-power 提醒（父会话实时继承） |
+| M7 | 在同一点开的会话里派一个子代理 | 子代理有整份提醒（不用重启、不用重开父会话） |
+| M8 | 改 `$DSH_HOME/adg-super-power.md` 里的一行，**不重启**，发一轮 | 重发**整份新全文**，且开头一句 `A newer SUPER-POWER INSTRUCTION follows. It replaces earlier versions.`（取代早先版本） |
+| M9 | 开着的会话里触发一次压缩（长会话 / 压缩）：① 整条提醒被遮；② 只遮掉最近那份全文、没遮住后面的 stop（先关过一次再开） | ① 整条被遮 → 下一步**补发整份全文**（首份、不带取代声明）；② 只遮全文 → 保留当前 form、清正文基线，开回来**重发整份全文**（不是只补一句 follow）；若当时关着则不补、之后再开也按首份发整份 |
+| M10 | 点关某会话 → **重启 dsh** → 重开该会话 | 仍是灰光晕（状态跨重启保留）；其他会话仍是绿光晕 |
+| M11 | 在**有「任务」面板**的会话里看光晕 | 四周整圈绿仍在（左右两边也可见），贴任一条边浮出提示、可点关再点回 |
+| M12 | 按 `Ctrl+Alt+Shift+S`；再到「Adg 设置 → 超能快捷键」重绑保存、回会话 | 旧 / 新组合分别切换当前会话；新组合立即生效、旧的不再触发；「恢复默认」回默认 |
+| M13 | 把窗口拖窄（或手机浏览器打开同一 WEB 版）到侧边栏收成抽屉，再点开边栏 | 展开**那一帧内**绿光晕撤掉、不糊边栏也点不到；收起后光晕回输入框四周 |
+| M14 | 手机上 / IM 端看同一会话 | 看不到光晕（预期），但状态生效（关着的会话后续无 super-power 提醒） |
+| M15 | 手改 `$DSH_HOME/adg-super-power.md` 一行 → 重跑 `install.*` | 那行**被种子整份覆盖回去**（每次安装都覆盖），安装摘要写「已用出厂种子覆盖」 |
+| M16 | 压缩摘要里替换掉那条 super-power 提醒后，看聊天区 | 旧的那行「上下文注入 · super-power」不再显示（retained 已置 null 的界面表现），且如 M9 在开着的会话里会补发新全文 |
 
 ## 未观测
 
-**未观测**：`ctx.get('agents')?.get?.(sessionId)` 在本机 dsh 上是否真能按会话 id 取到 agent —— 取不到时子代理会话被单独打开会显示成"开"，而它其实跟着关着的父会话。量法：点关父会话 → 在侧边栏打开一个它派出的子代理会话的页面 → 看那圈是灰光晕（取到了）还是绿光晕（没好），并在 devtools 里看 `GET /api/adg-super-power/session?id=<子会话>` 的 `source` 是不是 `parent`。
+**未观测**：pre-step 追加的 user 提醒在真实 dsh 聊天区是否恰好显示为单独一行「上下文注入 · super-power」、整份正文 opaque 不铺开 —— 本机未在真机 dsh 上跑。量法：M3 / M4，看那行文字与展开行为。
 
-**未观测**：四条命中带贴在 `[data-composer-card]` **外面** 6px 时，上沿那条会不会压到消息区底部可点内容（卡片上沿紧贴消息区）。量法：M1 状态下在输入框正上方 6px 一带点选消息里的文字，确认不会误触关闭；若会误触，把上沿那条改到内侧或收窄（改 `bandsOf` 一处即可）。
+**未观测**：压缩（replacement）遮掉提醒后，真实 dsh 的压缩事件是否带 `surfaceOp` 与 `sourceEventSeqs` 分别命中我记的 `retained.seq`（整条被遮 → null）或 `retained.fullSeq`（只遮最近全文 → 清基线）—— 投影逻辑单测已覆盖（S18），真机时序未跑。量法：M9 / M16。
 
-**未观测**：`install.*` 的 2b 段里那句"种一次出厂正文"在**老机器**（`$DSH_HOME/adg-super-power.md` 已存在）上确实一个字都不覆盖。量法：手改该文件一行 → 重跑 `install.ps1` → 那行还在，且安装摘要写「已在（未覆盖）」。
+**未观测**：改正文后带「取代声明」的整份重发，在真实会话里是否真能压过摘要里的旧全文（模型按新版走）—— 量法：M8，改一处可判读的正文（如预算里的一个数），看模型后续是否按新值。
 
-**未观测**：z-index 取 30/31/32 后，光晕的 6px 命中带在**弹层/下拉菜单贴近输入框上方**时会不会抢走那 6px 边缘的点击（本机菜单 z-index 取 100/1100，理应在上）。量法：在输入框上方打开一个贴近边缘的下拉/「/ 指令」面板，点其最下沿 6px 一带，确认仍作用于面板而不是切超能。
+**未观测**：子代理在真实 dsh 上是否也逐 step 走本插件的 pre-step waterfall 并按父会话开关实时投影 —— 量法：M6 / M7，比对子代理上下文里有无那条提醒。
 
-**未观测**：`adg:settings:saved` 事件在「Adg 设置」与对话分处两个 main 面板/标签时是否都能送到（同一 window 内 `dispatchEvent` 应能送达，但设置页在另一浏览器标签打开则收不到 —— 那种情况需重开页面）。量法：在设置页改绑定保存 → 切回同一页面的对话看是否立即生效；另开标签改绑定 → 回原标签按新键是否生效（预期否，需刷新）。
+**未观测**：`ctx.get('agents')?.get?.(sessionId)` 在本机 dsh 上是否真能按会话 id 取到 agent —— 取不到时子代理会话被单独打开会显示成「开」，而它其实跟着关着的父会话。量法：点关父会话 → 侧边栏打开它派出的子代理会话页面 → 看是灰光晕（取到了）还是绿光晕（没好），并在 devtools 看 `GET /api/adg-super-power/session?id=<子会话>` 的 `source` 是不是 `parent`。
 
-**未观测**：真实 dsh-mobile／手机浏览器上展开左侧边栏时，光晕是否确在抽屉之上、修复后是否不再糊住边栏 —— 本机未装 dsh-mobile，也不便重启正在跑的 dsh，故只在真实 Chromium 里用 390×740 的手机几何 ＋ 真实 `client.js` ＋ 真实抽屉遮罩复现验证（抽屉开→光晕撤、关→光晕回；层叠上下文两种变体都验过），**未在真机 dsh 上跑**。量法：M12。
+**未观测**：四条命中带贴在 `[data-composer-card]` **外面** 6px 时，上沿那条会不会压到消息区底部可点内容。量法：M1 状态下在输入框正上方 6px 一带点选消息里的文字，确认不会误触关闭；若会误触，把上沿那条改到内侧或收窄（改 `bandsOf` 一处即可）。
 
-**未观测**：真实 dsh-mobile 上抽屉开合到光晕撤/回之间的实际时延是否跟手 —— 代码已把抽屉两个 `data-sidebar-*` 属性纳入 MutationObserver（属性一变的那一帧 rAF 内重画；真实 Chromium 时序复现约 1 帧），但仍**未在真机 dsh 上跑**。量法：真机快速开合边栏，确认光晕在展开的同一帧内撤掉、且该帧点不到命中带；若仍滞后，缩短 `client.js` 的 `TICK_MS`。
+**未观测**：z-index 取 30/31/32 后，光晕的 6px 命中带在弹层/下拉菜单贴近输入框上方时会不会抢走那 6px 边缘点击。量法：输入框上方打开贴近边缘的下拉/「/ 指令」面板，点其最下沿 6px 一带，确认仍作用于面板而不是切超能。
+
+**未观测**：`adg:settings:saved` 事件在「Adg 设置」与对话分处两个 main 面板 / 标签时是否都能送到（同 window 内应能送达，另一浏览器标签收不到、需刷新）。量法：设置页改绑定保存 → 切回同页面会话看是否即时生效；另开标签改绑定 → 回原标签按新键是否生效（预期否，需刷新）。
+
+**未观测**：真实 dsh-mobile / 手机浏览器上展开左侧边栏时，光晕是否确在抽屉之上、修复后不再糊边栏，以及抽屉开合到撤 / 回之间的实际时延是否跟手 —— 本机未装 dsh-mobile，只在真实 Chromium 里用 390×740 手机几何 ＋ 真实 `client.js` ＋ 真实抽屉遮罩复现过（抽屉开→撤、关→回，约 1 帧），**未在真机 dsh 上跑**。量法：M13。
+
+**未观测**：`install.*` 每次安装整份覆盖 `$DSH_HOME/adg-super-power.md` 在**老机器**上确实覆盖手改、且提示语为「已用出厂种子覆盖」—— 量法：手改一行 → 重跑 `install.ps1` → 那行消失、摘要写「已用出厂种子覆盖」。
+
+**未观测**：`readInstructionText` 的 mtime + size 缓存在真实文件系统（FAT / 网络盘 mtime 粒度粗）上是否可靠触发重读（同大小、秒级内连改）—— 量法：把正文改成等长不同内容、连续两步发请求，看是否第二步就换新（否则把缓存键换成更细信号）。

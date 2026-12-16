@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Adg 超能开关：按会话注入「预算 + 思维框架」两段提示词；生效的会话在输入框四周显示一圈绿色光晕，点光晕即关（换成同形同宽的灰色光晕，可点回）；也可按快捷键（默认 Ctrl+Alt+Shift+S，可在 Adg 设置里重绑/恢复默认）快捷切换；状态跨 dsh 重启保留，开着的会话其子代理也开。",
+  "description": "Adg 超能开关：按会话把整份超能正文作为一条 user 提醒注入 agent/pre-step；生效的会话在输入框四周显示一圈绿色光晕，点光晕即关（换成同形同宽的灰色光晕，可点回）；也可按快捷键（默认 Ctrl+Alt+Shift+S，可在 Adg 设置里重绑/恢复默认）快捷切换；状态跨 dsh 重启保留，开着的会话其子代理也开。",
   "license": "MIT",
   "main": "./index.mjs",
   "exports": {
@@ -11,6 +11,7 @@
     "./client": "./client.js",
     "./lib/state.mjs": "./lib/state.mjs",
     "./lib/text.mjs": "./lib/text.mjs",
+    "./lib/projection.mjs": "./lib/projection.mjs",
     "./lib/hotkey.mjs": "./lib/hotkey.mjs",
     "./lib/user-settings.mjs": "./lib/user-settings.mjs",
     "./package.json": "./package.json"
@@ -20,6 +21,7 @@
     "client.js",
     "lib/state.mjs",
     "lib/text.mjs",
+    "lib/projection.mjs",
     "lib/hotkey.mjs",
     "lib/user-settings.mjs",
     "cordis.patch.yml",
@@ -39,7 +41,6 @@
     "dsh",
     "dsh-plugin",
     "cordis",
-    "system-prompt",
     "super-power"
   ],
   "dsh": {

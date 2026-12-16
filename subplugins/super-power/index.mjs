@@ -1,29 +1,23 @@
-// adg-super-power —— 「超能」开关：按会话决定要不要注入两段提示词，并给浏览器半边一条
-// 读写"这个会话关了吗"的同源路由。
+// adg-super-power —— 「超能」开关：按会话决定要不要往 agent 的 pre-step 里追加一条用户角色提醒，
+// 并给浏览器半边一条读写"这个会话关了吗"的同源路由。
 //
-// 两段 section（用户定稿：拆成两个 order，保住"预算最前、思维框架最后"的原有形状）：
-//   order 99  = 预算      → 正文读 $DSH_HOME/adg-super-power.md（用户可手改）
-//   order 101 = 思维框架  → 正文读 $DSH_HOME/skills/thinking-framework/SKILL.md（不复制进本包）
-// 两个 section 的 text 都是 provider（每次组装现求值），所以开关 / 改正文在**下一轮请求**就生效。
+// 注入源只有一份：$DSH_HOME/adg-super-power.md（整份原样，包在 system-reminder 外壳里）。
+// 不再挂 systemPrompt section：agent/created 时为每个 agent 建一份内存投影，pre-step 只问投影，
+// 开 / 关与正文改动都在**下一步**以一条新消息体现（见 lib/projection.mjs 的状态机）。
 //
 // 判据见 lib/state.mjs 的 effectiveFor()：自己关 → 关；子代理跟着父会话实时走；其余 → 开。
 // 本插件不注册工具、不写进 preset/agent.cordis.yml（全局层同名注册会拖垮整个 profile）。
-import { effectiveFor, isSessionId, isOff, readOff, stateFile, setOff } from './lib/state.mjs';
-import { sectionTexts } from './lib/text.mjs';
+import { effectiveFor, isSessionId, isOff, readOff, stateFile, setOff, textFile } from './lib/state.mjs';
+import { readInstructionText } from './lib/text.mjs';
+import { SuperPowerProjection } from './lib/projection.mjs';
 import { DEFAULT_SHORTCUT, formatShortcut, parseShortcut } from './lib/hotkey.mjs';
 import { readShortcut } from './lib/user-settings.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-super-power';
 
-/** 只依赖 systemPrompt 服务（路由那一半用 ctx.inject 现问 webServer，没有 HTTP 载体就只少一条路由）。 */
-export const inject = ['systemPrompt'];
-
-/** 两个 section 的名字与次序。order 99 / 101 把 skill-inject 的 100 夹在中间。 */
-export const SECTION_BUDGET = 'adg:super-power:budget';
-export const SECTION_FRAMEWORK = 'adg:super-power:framework';
-export const ORDER_BUDGET = 99;
-export const ORDER_FRAMEWORK = 101;
+/** 宿主半边不依赖任何服务；路由那一半用 ctx.inject 现问 webServer，没有 HTTP 载体就只少一条路由。 */
+export const inject = [];
 
 /** 浏览器半边的同源路由（比 /api 长，webServer 按最长前缀优先派发）。 */
 export const ROUTE_PATH = '/api/adg-super-power';
@@ -51,20 +45,6 @@ export function shortcutPayload(options = {}) {
 
 const MAX_BODY_BYTES = 8 * 1024;
 const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-
-/**
- * 这一次组装该发哪两段正文。
- *
- * @param {object|undefined} header 会话头（SessionHeader：id / parentSession / origin / …）
- * @param {{stateFile?: string, textFile?: string, frameworkFile?: string}} [options]
- * @returns {{on: boolean, source: 'self'|'parent', budget: string, framework: string}}
- */
-export function textsFor(header, options = {}) {
-  const state = effectiveFor(header, readOff(options.stateFile ?? stateFile()));
-  if (!state.on) return { on: false, source: state.source, budget: '', framework: '' };
-  const texts = sectionTexts(options);
-  return { on: true, source: state.source, budget: texts.budget, framework: texts.framework };
-}
 
 /** 一次登录网地址的解析：只要 scheme / hostname / port 三格，用来比 Origin、Referer 与 Host 是否同源。 */
 export function authorityOf(raw) {
@@ -161,49 +141,41 @@ function describe(ctx, id, off) {
 /**
  * 插件入口。
  *
- * section 注册挂在 agent.ctx 上 —— agent 注销时随 scope 自动拆除（与 skill-inject 同一个既定
- * 模式）；本插件自己的清理只负责拆监听器。
+ * 投影与 pre-step 监听挂在 agent.ctx 上 —— agent 注销时随 scope 自动拆除；本插件自己的清理
+ * 只负责拆 agent/created。单个 agent 的失败被吞掉，最坏后果只是这一轮没有提醒。
  */
 export function apply(ctx) {
   ctx.effect(() => {
     const off = ctx.on('agent/created', (payload) => {
       try {
         const agent = payload?.agent;
-        if (agent === void 0) return;
-        const agentCtx = agent.ctx;
-        const prompt = agentCtx?.systemPrompt;
-        if (typeof prompt?.section !== 'function') return;
-        const header = () => agent.session?.header;
-        prompt.section({
-          name: SECTION_BUDGET,
-          order: ORDER_BUDGET,
-          text: () => {
-            try {
-              return textsFor(header()).budget;
-            } catch {
-              return '';
-            }
-          },
+        const session = agent?.session;
+        const agentCtx = agent?.ctx;
+        if (session === undefined || typeof agentCtx?.on !== 'function') return;
+        const projection = new SuperPowerProjection(agentCtx, session);
+        const textCache = {};
+        const offStep = agentCtx.on('agent/pre-step', async ({ signal }, next) => {
+          const decision = await next();
+          if (decision?.kind !== 'enter' || signal?.aborted) return decision;
+          try {
+            const text = readInstructionText(textFile(), textCache);
+            const message = projection.propose({ header: session.header, off: readOff(stateFile()), text });
+            if (message === null) return decision;
+            return { ...decision, messages: [...decision.messages, message] };
+          } catch {
+            // 正文读不出来 / 投影出错时保留原 decision：别让一条提示拖垮整轮。
+            return decision;
+          }
         });
-        prompt.section({
-          name: SECTION_FRAMEWORK,
-          order: ORDER_FRAMEWORK,
-          text: () => {
-            try {
-              return textsFor(header()).framework;
-            } catch {
-              return '';
-            }
-          },
-        });
+        if (typeof agentCtx.effect === 'function') agentCtx.effect(() => () => offStep?.(), 'adg-super-power.pre-step()');
       } catch {
-        // 单个 agent 的注册失败不拖垮其它 agent：最坏后果是这一轮没有这两段。
+        // 单个 agent 的注册失败不拖垮其它 agent。
       }
     });
     return () => {
       if (typeof off === 'function') off();
     };
-  }, 'adg-super-power.sections()');
+  }, 'adg-super-power.injection()');
 
   ctx.inject(['webServer'], (scoped) => {
     scoped.effect(

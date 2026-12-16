@@ -470,15 +470,14 @@ for plan_row in $plan_rows; do
 done
 IFS=$old_ifs
 
-# 唯一的特例：super-power 的出厂正文只种一次。它必须排在拷贝循环**之后** —— 种子读的是稳定副本里的
-# defaults/adg-super-power.txt，拷贝在这一轮刚把它更新。文件已在就一个字都不动（此后归用户改）。
+# 唯一的特例：super-power 的出厂正文每次安装都用稳定副本里的种子无条件覆盖目标。它必须排在拷贝循环
+# **之后** —— 种子读的是稳定副本里的 defaults/adg-super-power.txt，拷贝在这一轮刚把它更新。
+# 每次安装都覆盖，正文不再归用户单独维护；种子源不存在时给出下面的错误提示。
 if [ -f "$root/plugins/adg-super-power/defaults/adg-super-power.txt" ]; then
-  if [ -f "$root/adg-super-power.md" ]; then
-    :
-  else
-    cp "$root/plugins/adg-super-power/defaults/adg-super-power.txt" "$root/adg-super-power.md"
-    echo "  已种 $root/adg-super-power.md（出厂正文；此后整个文件归你改，本脚本不再覆盖）"
-  fi
+  cp -f "$root/plugins/adg-super-power/defaults/adg-super-power.txt" "$root/adg-super-power.md"
+  echo "  已用出厂种子覆盖 $root/adg-super-power.md（每次安装都覆盖）"
+else
+  echo "  种子 $root/plugins/adg-super-power/defaults/adg-super-power.txt 不在（稳定副本里缺 defaults/adg-super-power.txt）"
 fi
 
 # ── 3. preset bundle：每种味道都生成 → 各自落到自己的稳定位置（每 profile 只 link 一份）──
@@ -802,7 +801,7 @@ echo "（preset 走的是一条独立的 patch 层：dsh --profile <name> --dump
 echo "  但只有真的新建一个会话才算挂载成功 —— 静态文件与 --dump-config 都证明不了挂载。）"
 echo "（browser/ 与 desktop/ 工具链又是另一回事：用户根下的普通文件，重新跑本脚本即生效，不用重启 dsh。"
 echo "  desktop 是 Windows 专用，自检：node \"$desktop_dest/cli.mjs\" profile（要真正驱动普通用户窗口，得在完全权限的会话里调它）。）"
-echo "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关或 $root/adg-super-power.md 的正文也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
+echo "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关不用重启，只改 $root/adg-super-power.md 的正文后下一次 pre-step 会补发新版全文并在消息里说明取代早先版本，也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
 if [ "$package_failed" -eq 1 ]; then
   echo ""
   echo "注意：至少有一步 pnpm 没成功，$bundle_name 可能还没装进 profile（上面的 profile 行里写明了）。" >&2

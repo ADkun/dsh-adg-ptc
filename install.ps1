@@ -379,18 +379,16 @@ foreach ($row in $deployPlan) {
   }
 }
 
-# 唯一的特例：super-power 的出厂正文只种一次。它必须排在拷贝循环**之后** —— 种子读的是稳定副本里的
-# defaults\adg-super-power.txt，拷贝在这一轮刚把它更新（"第二遍复核"指的就是这件事：先拷，再按拷完的
-# 副本种）。文件已在就一个字都不动：此后整个文件归用户改，本脚本不再覆盖。
+# 唯一的特例：super-power 的出厂正文每次安装都用稳定副本里的种子无条件覆盖目标。它必须排在拷贝循环
+# **之后** —— 种子读的是稳定副本里的 defaults\adg-super-power.txt，拷贝在这一轮刚把它更新（"第二遍复核"
+# 指的就是这件事：先拷，再按拷完的副本覆盖）。每次安装都覆盖，正文不再归用户单独维护。
 $seedRow = $deployPlan | Where-Object { $_.Pkg -eq 'adg-super-power' }
 if ($null -ne $seedRow -and -not $seedRow.Skipped) {
   $seedSrc = Join-Path $seedRow.Src 'defaults\adg-super-power.txt'
   $seedDest = Join-Path $root 'adg-super-power.md'
-  if (Test-Path -LiteralPath $seedDest) {
-    $seedRow.Note += "；$seedDest 已在（未覆盖）"
-  } elseif (Test-Path -LiteralPath $seedSrc) {
+  if (Test-Path -LiteralPath $seedSrc) {
     Copy-Item -Force -LiteralPath $seedSrc -Destination $seedDest
-    $seedRow.Note += "；已种 $seedDest"
+    $seedRow.Note += "；已用出厂种子覆盖 $seedDest（每次安装都覆盖）"
   } else {
     $seedRow.Note += "；种子 $seedSrc 不在（稳定副本里缺 defaults\adg-super-power.txt）"
   }
@@ -751,7 +749,7 @@ Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC �
 Write-Host "（preset 走的是一条独立的 patch 层：`dsh --profile <name> --dump-config` 能确认它被读到，但只有真的新建一个会话才算挂载成功 —— 静态文件与 --dump-config 都证明不了挂载。）"
 Write-Host "（browser/ 与 desktop/ 工具链又是另一回事：用户根下的普通文件，重新跑本脚本即生效，不用重启 dsh。）"
 Write-Host "  desktop 的自检：node `"$desktopDest\cli.mjs`" profile —— 要真正驱动普通用户窗口，得在完全权限的会话里调它。"
-Write-Host "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关或 $root\adg-super-power.md 的正文也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
+Write-Host "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关不用重启，只改 $root\adg-super-power.md 的正文后下一次 pre-step 会补发新版全文并在消息里说明取代早先版本，也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
 if ($packageFailed) {
   Write-Host ""
   Write-Host "注意：至少有一步 pnpm 没成功，$bundleName 可能还没装进 profile（上面的 profile 行里写明了）。" -ForegroundColor Yellow
