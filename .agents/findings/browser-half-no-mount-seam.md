@@ -7,6 +7,7 @@ sources:
   - subplugins/turn-bookmarks/test/routing.test.mjs（98 处 source.includes + 两段 new Function(source.slice(marker))）
   - subplugins/settings/test/settings.test.mjs（只测 eventToShortcut / isValidKeybinding 两个导出，页面靠文案片段断言）
   - git：16f66e0（先等轨道再消费 pending 的等待顺序）、875b7ed（浮层被弹层盖住）、a185219（markFailed 作用域 ReferenceError）
+topic: test-seam
 ---
 
 # 浏览器半边的「挂载层」没有测试缝，而故障都发生在那儿

@@ -7,6 +7,7 @@ sources:
   - tools/design.md 的「部署计划与部署一致性」（文件集只由 tools/deploy-plan.mjs 推导）
   - tools/vendored.mjs（路线 ② 的现行实现：作者版 + 逐字副本 + 字节哈希门）
   - preset/design.md（装载形状：稳定副本 + file: 依赖 + dsh.profile.bundles）
+topic: subplugin-boundary
 ---
 
 # 子插件包互相独立，是这类重复的许可来源

@@ -158,3 +158,5 @@ node tools/gen-preset-bundle.mjs
 · 改某个文件前：先 dk_get 看 R（连带要看的文件）与新鲜度；卡 stale 就先重读源码再改。
 · 改完：dk_put 写回你改过的文件（F、R 必写；A、S 没有就省）。
 <!-- dk:end -->
+
+> 工作记录（认知 / 发现 / 开放问题）在 `.agents/AGENTS.md`，一行一主题。

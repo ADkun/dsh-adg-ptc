@@ -7,6 +7,7 @@ sources:
   - subplugins/super-power/index.mjs:53–111
   - subplugins/turn-bookmarks/index.mjs:226–268
   - subplugins/turn-bookmarks/AGENTS.md 的 R9（自述「栅栏写法与 subplugins/settings/index.js 同源」）
+topic: duplication
 ---
 
 # 同源栅栏在三个包里各写一份，且已分叉

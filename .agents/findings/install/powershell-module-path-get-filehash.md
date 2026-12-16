@@ -5,6 +5,7 @@ updated: 2026-12-16
 sources:
   - install.ps1 顶部 PSModulePath 兜底段
   - 本机实测：从 pwsh 派生的终端里启动 PS 5.1，Get-FileHash 不存在且不报错
+topic: install
 ---
 
 # pwsh 派生终端里 PS 5.1 会静默没有 Get-FileHash

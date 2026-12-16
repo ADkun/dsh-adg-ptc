@@ -4,6 +4,7 @@ status: confirmed
 updated: 2026-12-16
 sources:
   - 本会话实测：read 的返回里出现「N lines elided」与「… chars elided」；按它拼回整份文件后 settings.test.mjs 从 1390 行变成 1039 行
+topic: tool-limit
 ---
 
 # read 工具对大会省略内容，不能拿它拼整份文件

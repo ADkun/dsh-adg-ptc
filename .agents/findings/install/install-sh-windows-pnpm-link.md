@@ -5,6 +5,7 @@ updated: 2026-12-16
 sources:
   - install.sh 的 4a 段（pnpm add link:…）
   - 实测装置 _tmp/install-smoke（一次性，已清理）：git-bash 下全跑 exit 0，但 4a 生成的链接目标不存在
+topic: install
 ---
 
 # install.sh 在 Windows/git-bash 下会生成坏链接

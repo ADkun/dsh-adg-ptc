@@ -7,6 +7,7 @@ sources:
   - tools/check-subplugin-deploy.mjs（三判据）
   - install.ps1 与 install.sh 的 2b 段（注释头 `── 2b. 18 枚子插件：稳定副本（表驱动…）`）只消费 --list
   - tools/AGENTS.md 红线 7
+topic: deploy
 ---
 
 # 部署文件的唯一推导处是 tools/deploy-plan.mjs

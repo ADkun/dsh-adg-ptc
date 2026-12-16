@@ -5,6 +5,7 @@ updated: 2026-12-16
 sources:
   - node skills/adg-doc-criterion/scripts/check-docs.mjs . 的汇总行（35 条 LAYOUT + 3 条 LINENO）
   - 同一命令在 HEAD 的干净 worktree 上跑：35 条 LAYOUT（其余为 untracked 的 .agents/）
+topic: doc-gate
 ---
 
 # 文档合规门与仓库现行布局有历史偏差

@@ -6,6 +6,7 @@ sources:
   - tools/check-section-order.mjs（BAND / WRITERS 表）
   - tools/check-overlay-layers.mjs（BANDS / LAYERS / LOCALS 表）
   - 契约值来源：subplugins/super-power/index.mjs（ORDER_BUDGET / ORDER_FRAMEWORK）、subplugins/skill-inject/lib/section.mjs（SECTION_ORDER）、subplugins/tool-parallel/index.mjs（order 810）、subplugins/harness-identity/lib/section.mjs（SECTION_TARGETS）、subplugins/maximize/client.js 的 `.mz-dock` 规则（z-index 30）、subplugins/turn-bookmarks/client.js 的 `.atb_mgr_tip`（2147483000）
+topic: prompt-order
 ---
 
 # 两套跨包契约：提示词段次序与覆盖层层号

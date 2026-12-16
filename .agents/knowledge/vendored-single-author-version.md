@@ -6,6 +6,7 @@ sources:
   - tools/vendored/settings-file.mjs（作者版）
   - tools/vendored.mjs（VENDORED 表 + --list / --check / --write）
   - 六份副本：subplugins/{notify,skill-inject,super-power,harness-identity,tool-timeout-mgm,settings}/lib/settings-file.mjs
+topic: vendored-copy
 ---
 
 # 「一份作者版 + 逐字副本 + 字节哈希门」是跨包复用共享代码的现行形态
