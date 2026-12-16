@@ -9,6 +9,10 @@
 // 为什么光晕是**真元素**而不是 CSS outline：outline 那一圈不接点击，点上去会穿过到下面的内容。
 // 所以热闹的部分（1.5px 绿描边 + 外发光）是 pointer-events:none 的装饰层，真正接点击的是贴在
 // 矩形**外面**的 6px 四条命中带 —— 贴在外面是为了不挡滚动条与拖选。
+//
+// 只在输入框确实露在最上面时才画：手机端把左边栏收成抽屉时，抽屉连同遮罩会整块盖住输入框，
+// 那圈固定定位的光晕会浮到抽屉之上、把侧边栏糊住。所以每次重画前先用 elementFromPoint 问「卡片正中
+// 最上面的是谁」，落在卡片外就不画 —— 浏览器自己的命中测试，与任何内部类名 / 层号无关。
 window.__ModuleLoader__.load({
   id: 'adg-super-power',
   factory: () => {
@@ -24,6 +28,10 @@ window.__ModuleLoader__.load({
     const COMPOSER_SEL = '[data-composer-card]';
     const SESSION_SEL = '[data-conversation-session]';
     const SESSION_ATTR = 'data-conversation-session';
+    // 抽屉开合只会改这两个属性（挂在 AppFrame 上）。它们本身**不参与判定**，只用来把重画提前到属性
+    // 一变的那一帧 —— 否则要等 600ms 轮询，展开侧栏的瞬间绿光晕会在侧边栏上残留小半秒、命中带也会
+    // 短暂压在上面吞点击。真被改名也不影响正确性：判定永远走 elementFromPoint，最坏退化成 600ms 轮询。
+    const SIDEBAR_ATTRS = ['data-sidebar-collapsed', 'data-sidebar-drawer'];
     const RING_ATTR = 'data-adg-sp-ring';
     const BAND_ATTR = 'data-adg-sp-band';
     const HINT_ATTR = 'data-adg-sp-hint';
@@ -40,6 +48,8 @@ window.__ModuleLoader__.load({
     // 底座与贴在其上的「任务」面板整块盖住，命中带也被盖住、点不动）。取 30/31/32：在 9（输入框底座）
     // 与 20（AppFrame 的 .overlayLayer，全窗装饰层）之上、又在 100/1100（弹层/菜单/对话框）之下。抬高后整个
     // 矩形边框都在最上层 —— 左右两边自然也可见，即使上方被任务面板盖住，左右两边仍在、仍可点。
+    // 手机端展开边栏抽屉时它是整块盖住输入框的（自带层号比这里高）；那种情况不靠压层号解决，交给
+    // 下面 covered() 的「被盖住就不画」闸门兜住。
     const CSS = [
       '[data-adg-sp-ring]{position:fixed;box-sizing:border-box;border-radius:12px;pointer-events:none;z-index:30;transition:border-color .16s linear,box-shadow .16s linear}',
       '[data-adg-sp-ring][data-on="1"]{border:1.5px solid #22c55e;box-shadow:0 0 18px rgba(34,197,94,.45)}',
@@ -80,6 +90,39 @@ window.__ModuleLoader__.load({
       push('left', left - t >= 0 ? left - t : left, top, t, height);
       push('right', vw === 0 || right + t <= vw ? right : right - t, top, t, height);
       return out;
+    }
+
+    /**
+     * 输入框正中被别的层整块盖住时返回 true（此时不该再画光晕）。
+     * 问浏览器自己：卡片矩形正中那一点，最上层命中的元素是不是卡片或它的子孙。手机端展开
+     * 左/右侧边栏抽屉时，抽屉与遮罩盖住输入框，命中会落到它们身上 → 判为被盖住。
+     * 判不了一律当「没被盖住」保持原样绘制（没有 elementFromPoint / 点在视口外 / 返回空），
+     * 免得因为读不到就凭空把光晕藏掉。
+     */
+    function covered(doc, card, box) {
+      if (!card || !box) return false;
+      if (!doc || typeof doc.elementFromPoint !== 'function') return false;
+      const x = (Number(box.left) || 0) + (Number(box.width) || 0) / 2;
+      const y = (Number(box.top) || 0) + (Number(box.height) || 0) / 2;
+      if (!(x >= 0) || !(y >= 0)) return false;
+      let hit = null;
+      try {
+        hit = doc.elementFromPoint(x, y);
+      } catch (error) {
+        return false;
+      }
+      if (hit === null || typeof hit !== 'object') return false;
+      return !within(hit, card);
+    }
+
+    /** node 是不是 root 自己或 root 的子孙（沿 parentNode 链，真 DOM 与测试替身都能跑）。 */
+    function within(node, root) {
+      let n = node;
+      for (let depth = 0; depth < 200 && n; depth++) {
+        if (n === root) return true;
+        n = n.parentNode;
+      }
+      return false;
     }
 
     /** 路由答复 → 界面要的 { on, inherited }；形状不对就当「不知道」（返回 null，不画）。 */
@@ -305,8 +348,10 @@ window.__ModuleLoader__.load({
             radius = radiusOf(composer);
           }
         }
-        rect = box;
-        if (box === null) {
+        // 被抽屉/弹层整块盖住时和「没有卡片」一样处理：撤掉光晕与命中带，别浮到人家上面。
+        const occluded = box !== null && covered(doc, composer, box);
+        rect = box !== null && !occluded ? box : null;
+        if (box === null || occluded) {
           ring.style.cssText = 'display:none';
           hint.setAttribute('data-show', '0');
           for (const band of bands) band.node.style.cssText = 'display:none';
@@ -419,7 +464,7 @@ window.__ModuleLoader__.load({
       function start() {
         if (typeof win.MutationObserver === 'function' && doc.body) {
           observer = new win.MutationObserver(scheduleRefresh);
-          observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: [SESSION_ATTR] });
+          observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: [SESSION_ATTR].concat(SIDEBAR_ATTRS) });
         }
         // 面板拖拽 / 窗口缩放 / 输入框长高都会挪矩形，单靠 MutationObserver 抓不到几何变化。
         if (typeof win.setInterval === 'function') ticker = win.setInterval(refresh, TICK_MS);
@@ -483,6 +528,7 @@ window.__ModuleLoader__.load({
     exports.mount = mount;
     exports.CSS = CSS;
     exports.bandsOf = bandsOf;
+    exports.covered = covered;
     exports.stateOf = stateOf;
     exports.hintFor = hintFor;
     exports.matchesChord = matchesChord;

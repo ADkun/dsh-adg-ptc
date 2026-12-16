@@ -2,7 +2,7 @@
 title: super-power 模块设计 —— 超能开关（adg-super-power）
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-16
 ---
 
 # design.md — super-power（`adg-super-power`）
@@ -70,8 +70,9 @@ last_reviewed: 2026-12-13
 - **命中带**：四条 6px 真 div，贴在卡片矩形**外面**（不盖住输入框本身与文字），贴到视口边时退回内侧。悬停浮出一行说明并（关闭态）给底色一点绿。
 - **继承态只读**：`source === 'parent'` 时 `data-readonly="1"`，点了不发写请求，提示写「随父会话（只读）」—— 否则那个手势永远是"点了没反应"。
 - **拿不到答复就不画**：路由失败 / 形状不对时 `state = null`，不显示任何颜色。宁可空着，也不要显示一个可能相反的颜色。
-- 几何每 600ms 对一次（`getBoundingClientRect` 两次，可忽略），并监听 `resize` 与 `MutationObserver`（`data-conversation-session` 变化）。矩形小于 80px 就不画（分栏拖拽中的中间态）。
+- 几何每 600ms 对一次（`getBoundingClientRect` 两次，可忽略），并监听 `resize` 与 `MutationObserver`（`data-conversation-session` 变化，外加抽屉开合的两个 `data-sidebar-*` 属性 —— 后者只用来把重画提前到属性一变的那一帧，判定仍只用 `elementFromPoint`，避免展开侧栏瞬间绿光晕在侧边栏上残留小半秒）。矩形小于 80px 就不画（分栏拖拽中的中间态）。
 - **z-index 必须在输入框底座之上**（R12）：光晕/命中带是 append 到 `body` 的 `fixed` 元素；dsh 的 `.composerSeat` 是 `position:sticky; z-index:9`（含它顶部 36px 透明渐变与贴在其上的「任务」面板）。若 z-index 低于 9，就只有底座顶部透明区里那一小段顶边露得出来（用户此前只看到"上方一条绿"），左右/下边被底座与任务面板整块盖住，命中带也被盖住 —— 表现为"有任务面板时绿光晕消失、点不动"。故取 30/31/32（光晕/命中带/提示），在 9（输入框底座）与 20（AppFrame 的 .overlayLayer）之上、100/1100（弹层/菜单）之下。抬高后整个矩形（含**左右两边**）都在最上层，即使上方被任务面板盖住也能看见、点得到。
+- **被盖住就不画**：光晕/命中带是 `fixed` 到 `body` 的，手机窄屏把左/右侧边栏收成抽屉时，抽屉连同遮罩整块压住输入框，那圈光晕会浮到抽屉之上、把侧边栏糊住（用户实测）。所以每次落笔前用 `elementFromPoint` 问「卡片正中那一点最上面的是谁」：命中的不是卡片或其子孙，就当作输入框已被盖住，整圈（光晕＋提示＋四条命中带）撤掉、`rect` 置空，等它重新露出来再画。判不了（没有 `elementFromPoint`、点在视口外、返回空）一律按「没盖住」处理，保持原样，免得读不到就把光晕凭空藏掉。抽屉层号（≈70＋）高过光晕（30），靠 z 号在两种层叠结构下都对不齐；命中测试是浏览器自己判「谁在最上面」，与层号、类名都无关。
 
 ## 快捷键（keyboard shortcut）
 

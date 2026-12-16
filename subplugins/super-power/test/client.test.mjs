@@ -124,7 +124,12 @@ class Win {
     this._intervals = new Map();
     this._tid = 0;
     this._listeners = new Map();
-    this.MutationObserver = class { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} };
+    const winSelf = this;
+    this.MutationObserver = class {
+      constructor(cb) { this.cb = cb; winSelf._observer = this; this.opts = {}; }
+      observe(target, opts) { this.opts = opts || {}; }
+      disconnect() {}
+    };
   }
   setTimeout(fn) { const id = ++this._tid; this._timers.set(id, fn); return id; }
   clearTimeout(id) { this._timers.delete(id); }
@@ -210,6 +215,23 @@ test('bandsOf：贴到视口边时退回内侧（否则根本点不到），视�
   const loose = c.bandsOf({ left: 300, top: 300, right: 900, bottom: 700, width: 600, height: 400 }, {}, 6);
   assert.equal(loose.length, 4);
   assert.equal(loose[0].top, 294);
+});
+
+test('covered：卡片正中命中卡片（或其子孙）就算露着；命中别的东西就算被盖住；判不了一律当没盖住', () => {
+  const card = new El('div', null);
+  const child = new El('span', null);
+  card.appendChild(child);
+  const outside = new El('div', null);
+  const box = { left: 0, top: 0, width: 100, height: 40 };
+  // 判不了：没有 elementFromPoint / 返回空 / 点在视口外 —— 一律不判为被盖住（保持原样绘制）。
+  assert.equal(c.covered({}, card, box), false);
+  assert.equal(c.covered({ elementFromPoint: () => null }, card, box), false);
+  assert.equal(c.covered({ elementFromPoint: () => outside }, card, { left: -200, top: 0, width: 100, height: 40 }), false);
+  // 命中卡片自己、或卡片子孙 → 露着。
+  assert.equal(c.covered({ elementFromPoint: () => card }, card, box), false);
+  assert.equal(c.covered({ elementFromPoint: () => child }, card, box), false);
+  // 命中卡片外的某个层（抽屉 / 遮罩 / 弹层）→ 被盖住。
+  assert.equal(c.covered({ elementFromPoint: () => outside }, card, box), true);
 });
 
 test('mount：没有输入框那张卡片就不画（比如非对话视图）', async () => {
@@ -319,6 +341,51 @@ test('mount：拿不到答复就不画（不显示可能相反的颜色）；卸
   assert.equal(s.doc.body.childNodes.length, 2, '卸载后只剩页面自己的内容节点与输入框');
   assert.equal(s.doc.body.childNodes[0], s.content);
   assert.equal(s.doc.body.childNodes[1], s.seat);
+});
+
+test('mount：输入框被侧边栏抽屉等整块盖住时撤掉光晕，撤掉后重新画出来（不糊在别人上面）', async () => {
+  const s = scene();
+  const win = new Win();
+  const fake = fakeFetch({ ok: true, on: true, source: 'self' });
+  const m = c.mount({ doc: s.doc, win: win, fetchImpl: fake.fetchImpl });
+  await tick();
+  // 初始没有 elementFromPoint（判不了）→ 照常画。
+  assert.equal(m.dom().ring.getAttribute('data-on'), '1');
+  assert.equal(m.dom().ring.style.cssText.includes('display:none'), false);
+
+  // 抽屉展开：卡片正中命中的是遮罩（卡片外的东西）→ 判为被盖住 → 光晕与命中带全撤。
+  const mask = s.doc.createElement('div');
+  s.doc.elementFromPoint = () => mask;
+  m.refresh();
+  assert.equal(m.dom().ring.style.cssText.includes('display:none'), true, '被盖住时不再画光晕');
+  for (const band of m.dom().bands) assert.equal(band.node.style.cssText.includes('display:none'), true);
+
+  // 抽屉收起：卡片重新露在最上面 → 光晕与命中带回来。
+  s.doc.elementFromPoint = () => s.card;
+  m.refresh();
+  assert.equal(m.dom().ring.style.cssText.includes('display:none'), false, '重新露出后光晕回来');
+  assert.equal(m.dom().ring.getAttribute('data-on'), '1');
+  for (const band of m.dom().bands) assert.equal(band.node.style.cssText.includes('display:none'), false);
+  m.dispose();
+});
+test('mount：抽屉开合的两个属性进了 MutationObserver 白名单，且观察器回调即撤（展开侧栏不残留半秒）', async () => {
+  const s = scene();
+  const win = new Win();
+  const fake = fakeFetch({ ok: true, on: true, source: 'self' });
+  const m = c.mount({ doc: s.doc, win: win, fetchImpl: fake.fetchImpl });
+  await tick();
+  const opts = (win._observer && win._observer.opts) || {};
+  const filter = opts.attributeFilter || [];
+  assert.ok(filter.includes('data-conversation-session'), '会话切换要触发重取');
+  assert.ok(filter.includes('data-sidebar-collapsed'), '抽屉收起/展开要能触发重画（否则要等 600ms 才撤）');
+  assert.ok(filter.includes('data-sidebar-drawer'), '抽屉出现要能触发重画');
+  assert.equal(opts.subtree, true);
+
+  // 抽屉展开：只让观察器回调（不手动 refresh），rAF 内就应把光晕撤掉。
+  s.doc.elementFromPoint = () => s.doc.createElement('div'); // 命中卡片外的层
+  win._observer.cb();
+  assert.equal(m.dom().ring.style.cssText.includes('display:none'), true, '观察器回调即撤，不等 600ms tick');
+  m.dispose();
 });
 
 // ── 快捷键 ──────────────────────────────────────────────────────────────────
