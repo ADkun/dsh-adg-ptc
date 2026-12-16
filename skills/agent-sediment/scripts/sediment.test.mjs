@@ -1,4 +1,4 @@
-// 21 个 test()（夹具编号 1–26）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 23 个 test()（夹具编号 1–28）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -228,6 +228,35 @@ test('夹具26：被杀进程留下的陈旧锁不挡路（死 pid 立即摘除�
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(existsSync(join(root, '.agents/.index.lock')), false, '锁要摘掉');
   assert.equal(run(['check'], root).status, 0);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具27：旧结构（有记录但零 topic + 旧的三层索引）必须变红，index 会删掉旧索引', () => {
+  const root = ledger({
+    '.agents/knowledge/a.md': '---\nkind: knowledge\nstatus: confirmed\n---\n\n**结论**：甲\n',
+    '.agents/knowledge/AGENTS.md': '# knowledge 索引\n\n- 旧的每本大表\n',
+  });
+  const before = run(['check'], root);
+  assert.equal(before.status, 1);
+  assert.match(before.stdout, /都没有 topic（旧结构）/);
+  assert.match(before.stdout, /旧的三层索引/);
+  const idx = run(['index'], root);
+  assert.equal(idx.status, 0, idx.stdout + idx.stderr);
+  assert.match(idx.stdout, /删掉旧的三层索引/);
+  assert.equal(existsSync(join(root, '.agents/knowledge/AGENTS.md')), false, '旧索引要删掉');
+  assert.equal(run(['check'], root).status, 1, '还没补 topic，仍应红');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具28：有记录零 topic 时 dedupe 说「旧结构」，不是「空账本」', () => {
+  const root = ledger({
+    '.agents/knowledge/a.md': '---\nkind: knowledge\nstatus: confirmed\n---\n\n**结论**：甲\n',
+  });
+  const d = run(['dedupe', 'new-one', '--topic', 'deploy'], root);
+  assert.equal(d.status, 0, d.stdout);
+  assert.match(d.stdout, /旧结构/);
+  assert.match(d.stdout, /migrate --dry-run/);
+  assert.ok(!d.stdout.includes('空账本'), '不许把非空旧账本说成空账本');
   rmSync(root, { recursive: true, force: true });
 });
 

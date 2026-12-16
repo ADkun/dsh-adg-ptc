@@ -355,7 +355,15 @@ export function applyIndexes(root, entries, opts) {
       writeFileSync(p, text, 'utf8');
     }
   }
-  return [...writes.keys()].map((p) => relative(root, p).split(sep).join('/'));
+  // 旧的三层索引（<账本>/AGENTS.md）内容已被顶层索引与主题索引覆盖，留着就会与新索引打架。
+  const pruned = [];
+  for (const book of BOOKS) {
+    const p = join(agDir, book, 'AGENTS.md');
+    if (!existsSync(p)) continue;
+    if (!dryRun) rmSync(p);
+    pruned.push(relative(root, p).split(sep).join('/'));
+  }
+  return { written: [...writes.keys()].map((p) => relative(root, p).split(sep).join('/')), pruned };
 }
 
 export function rehome(root, opts) {
@@ -395,9 +403,9 @@ export function rehome(root, opts) {
     done.push(rel(from) + ' → ' + rel(to));
   }
   // 有冲突就不动索引：宁可让 check 红着等人来改名，也不留「索引说搬好、磁盘没搬」的假象。
-  if (conflicts.length) return { moved: done.length, moves: done, conflicts, written: [] };
-  const written = applyIndexes(root, dryRun ? entries : load(root), { dryRun });
-  return { moved: done.length, moves: done, conflicts, written };
+  if (conflicts.length) return { moved: done.length, moves: done, conflicts, written: [], pruned: [] };
+  const res = applyIndexes(root, dryRun ? entries : load(root), { dryRun });
+  return { moved: done.length, moves: done, conflicts, written: res.written, pruned: res.pruned };
 }
 
 /* 写操作互斥：多 agent 共用同一工作区时，index 必须串行。超出等待时间就明确报错，而不是让两个进程互相踩。 */
@@ -482,10 +490,17 @@ export function check(root) {
     if (seen.has(k)) dupSlug.push(e.rel + '（与 ' + seen.get(k) + ' 同名）');
     else seen.set(k, e.rel);
   }
+  const legacyBookIndex = [];
+  for (const book of BOOKS) {
+    const p = join(agDir, book, 'AGENTS.md');
+    if (existsSync(p)) legacyBookIndex.push(rel(p));
+  }
   const topFile = join(agDir, 'AGENTS.md');
   return {
     entries,
     groups,
+    topicsUsed: groups.filter((g) => g.topic).length,
+    legacyBookIndex,
     topChars: existsSync(topFile) ? readFileSync(topFile, 'utf8').length : 0,
     staleIndex,
     misplaced,
@@ -525,7 +540,12 @@ function cmdDedupe(root, slug, opts) {
   if (rawTopic && topicProblem(rawTopic)) { say('ERROR ' + topicProblem(rawTopic)); return 1; }
   const asked = normSlug(rawTopic);
   if (asked && topics.length === 0) {
-    say('空账本：\u0060' + asked + '\u0060 作为首个主题建表（bootstrap，不需要 --new-topic）。');
+    if (!entries.length) {
+      say('空账本：\u0060' + asked + '\u0060 作为首个主题建表（bootstrap，不需要 --new-topic）。');
+      return 0;
+    }
+    say('账本有 ' + entries.length + ' 条，但没有一条带 topic（旧结构）：这次先按 \u0060' + asked + '\u0060 落，分桶与查重都还没生效。');
+    say('迁到新结构：migrate --dry-run 出主题表 → 确认 → migrate --apply --map <json> → index。');
     return 0;
   }
   if (asked && !topics.includes(asked)) {
@@ -578,9 +598,12 @@ function cmdCheck(root) {
   err('落位不对（该进桶没进 / 该回顶层没回）', r.misplaced);
   err('同书内 slug 重复（会互相覆盖）', r.dupSlug);
   err('topic 非法', r.badTopic);
+  const allUntopiced = r.entries.length > 0 && r.topicsUsed === 0;
+  if (allUntopiced) { bad++; say('ERROR 存量 ' + r.entries.length + ' 条都没有 topic（旧结构）：按主题补齐（migrate --dry-run → --apply --map）后跑 index。'); }
+  err('旧的三层索引（跑 index 会删掉）', r.legacyBookIndex);
   err('缺正文/结论行', r.noConclusion);
   err('缺 frontmatter', r.noFront);
-  if (r.noTopic.length) say('WARN 缺 topic（写前闸会拦新写；存量可等 migrate）：' + r.noTopic.length + ' 条');
+  if (!allUntopiced && r.noTopic.length) say('WARN 部分条目缺 topic（写前闸会拦新写）：' + r.noTopic.length + ' 条');
   if (r.heading.length) say('WARN 结论行是标题形态（建议写成 \u0060**结论**：\u0060 一句）：' + r.heading.length + ' 条');
   if (r.rootPointer === 'noptr') say('WARN 根 AGENTS.md 缺 \u0060.agents/AGENTS.md\u0060 指针（跑 index 会追加一行）');
   if (r.rootPointer === 'absent' && r.entries.length) say('WARN 这个工作区没有根 AGENTS.md：账本只有进入 \u0060.agents/\u0060 才会被注入（不替你建根文件）');
@@ -672,6 +695,10 @@ export function main(argv) {
       const r = rehome(root, { dryRun: opts.dryRun });
       say((opts.dryRun ? '[dry-run] ' : '') + '对齐形状：移动 ' + r.moved + ' 个文件，写 ' + r.written.length + ' 份索引。');
       for (const m of r.moves) say('  ' + m);
+      if (r.pruned.length) say('删掉旧的三层索引：' + r.pruned.join(' ') + '（内容已由顶层索引与主题索引覆盖）');
+      if (entries.length && !entries.some((e) => e.topic)) {
+        say('注意：' + entries.length + ' 条都没有 topic（旧结构），本次索引只能按文件逐条列；按主题补 topic 后再跑 index 才会成桶。');
+      }
       const ptr = ensureRootPointer(root, opts.dryRun);
       if (ptr === 'appended') say('根 AGENTS.md：补了一行指针。');
       if (r.conflicts.length) {
