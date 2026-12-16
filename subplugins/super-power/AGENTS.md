@@ -1,6 +1,6 @@
 # AGENTS.md — super-power（`adg-super-power` 超能开关）
 
-本模块是仓库的第十三枚第一方子插件：包名 `adg-super-power`，`cordis.patch.yml` 的行 id 与它同名。它把「超能」做成**逐会话**的开关 —— 开着的会话在系统提示词里多两段（`## 预算` 与思考框架正文），并在浏览器里于**输入框（composer 卡片）**四周显示一圈绿色光晕；点光晕即关，关掉的会话**换成同形同宽的灰色光晕**（可点回）。另有**键盘快捷键**（默认 `Ctrl+Alt+Shift+S`，可在「Adg 设置」里重新绑定 / 恢复默认）直接开关当前会话。状态只记「关」，因此跨 dsh 重启、跨机器导入的会话默认都是开的；开着的会话其子代理**实时**跟着开。设计细节在 [design.md](design.md)，判据在 [testing-guide.md](testing-guide.md)。
+本模块是仓库的第十三枚第一方子插件：包名 `adg-super-power`，`cordis.patch.yml` 的行 id 与它同名。它把「超能」做成**逐会话**的开关 —— 开着的会话在系统提示词里多两段（预算段与思考框架正文），并在浏览器里于**输入框（composer 卡片）**四周显示一圈绿色光晕；点光晕即关，关掉的会话**换成同形同宽的灰色光晕**（可点回）。另有**键盘快捷键**（默认 `Ctrl+Alt+Shift+S`，可在「Adg 设置」里重新绑定 / 恢复默认）直接开关当前会话。状态只记「关」，因此跨 dsh 重启、跨机器导入的会话默认都是开的；开着的会话其子代理**实时**跟着开。设计细节在 [design.md](design.md)，判据在 [testing-guide.md](testing-guide.md)。
 
 它由两个半边组成：
 - **宿主半边** `index.mjs`：`agent/created` 时给每个 agent 挂两段 `systemPrompt` section（order 99 / 101），每次组装现读状态文件与两份正文；另开同源路由 `/api/adg-super-power/session`（读写某会话的开关）与 `/api/adg-super-power/config`（`GET` 当前快捷键的结构化载荷，见 `shortcutPayload()`）。

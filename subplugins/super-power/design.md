@@ -9,7 +9,7 @@ last_reviewed: 2026-12-16
 
 ## 一句话
 
-「超能」= 两段随系统提示词注入的文本（`## 预算` + 思考框架正文）+ 输入框四周一圈绿光晕；两者都按**会话**开关，开关状态只记「关」，跨重启保留，开会话的子代理实时跟着开。
+「超能」= 两段随系统提示词注入的文本（预算段 + 思考框架正文）+ 输入框四周一圈绿光晕；两者都按**会话**开关，开关状态只记「关」，跨重启保留，开会话的子代理实时跟着开。
 
 范围：只管「这两段发不发」和「界面显示开还是关」。**不管**技能注入本身（那是 `adg-skill-inject` 的事，它出厂给调度者注入的 `agsi-elegance`、`agent-sediment` 等正文不受本插件影响，关超能也不动它；出厂统一组为空，子代理默认无技能）、不管模型行为、不注册工具。
 
@@ -110,6 +110,7 @@ last_reviewed: 2026-12-16
 2. thinking-framework 归本插件在超能打开时注入，不放进 `adg-skill-inject` 的出厂清单。旧版曾把设置项 `skillInjectSkills` 收窄为 `["agsi-elegance"]`；该键现已退役硬切，这一角色现由仅调度者组 `skillInjectSkillsMainOnly` 的出厂默认 `["agsi-elegance", "agent-sediment"]` 承担（`agsi-elegance` 排第一；统一组 `skillInjectSkillsShared` 出厂为空，子代理默认不收技能；两组的注入均与本插件无关）。用户若把 `thinking-framework` 手动加回 skill-inject 任一清单，打开超能时同一份正文会出现两遍，关掉超能时 skill-inject 那份仍保留。
    - 代价：调度者默认所见的 `agsi-elegance` 现在只由 `adg-skill-inject` 注入，**本插件关掉时不减它**（用户定稿：关闭只压掉 super-power 的两段）。
 3. 部署由 `install.*` 的 2b / 4c 段承担（文件集从 `package.json` 推导，加文件只需进 `files`）；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
+4. 2026-12-16：`skills/agsi-elegance/SKILL.md` 的 `## 执行框架`（含 `### 验证子代理`）与 `## 用户暗号` 两节**删掉**，正文并进超能正文（order 99 那段，`defaults/adg-super-power.txt` 同步）；三份技能（agsi-elegance / agent-sediment / thinking-framework）同日加 `disable-model-invocation: true`（用户主动执行；两处注入都直接读文件，不受影响）。两处代价：① 这两节原先只在**仅调度者组**里（子代理读不到），进了超能正文后**子代理也读得到**（两段对每个 agent 都挂）—— 而「（必须）子代理独立对抗检查」是它们没有 `delegate` 就办不到的事；② 种子只在目标文件不存在时种一次，**已有装机**的 `$DSH_HOME/adg-super-power.md` 仍是旧文（没有这两节），跑完 `install.*` 之后这两节会整段消失 —— 要生效就手把新种子（35 行）覆盖上去。种子只承载 order 99 那段正文；思维框架正文不进种子（order 101 现读技能文件，复制进来就是同一段话发两遍，`test/seed.test.mjs` 钉住种子的一级标题清单）。
 
 ## 已知边界
 

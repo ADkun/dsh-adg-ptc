@@ -21,6 +21,7 @@
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `install` | 2 | 2026-12-16 | `findings/install/` |
+| `prompt-audience` | 1 | 2026-12-16 | `findings/super-power-text-audience.md` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `test-seam` | 1 | 2026-12-16 | `findings/browser-half-no-mount-seam.md` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
