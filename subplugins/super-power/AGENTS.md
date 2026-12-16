@@ -26,7 +26,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | # | 红线 | 理由 | 载体 |
 |---|---|---|---|
 | R1 | 两段必须**是两个** section（`ORDER_BUDGET = 99` / `ORDER_FRAMEWORK = 101`），禁止合成一段、禁止改序。 | 原来这两段的位置就是「预算最前（order 99）、思维框架最后（order 100/101）」，中间是 `adg-skill-inject` 的 order 100 段（出厂调度者依次收 `agsi-elegance`、`agent-sediment`；子代理默认没有该段正文）。合成一段就必然把框架挤到预算旁边，模型读到的次第就变了。 | `index.mjs` 的常量 + `test/index.test.mjs` |
-| R2 | **禁止把正文复制进本包**：预算正文从 `$DSH_HOME/adg-super-power.md` 现读，框架正文从 `$DSH_HOME/skills/thinking-framework/SKILL.md` 现读。包里的 `defaults/adg-super-power.txt` 只是**首装种子**，安装脚本只在目标文件不存在时拷一次。 | 两份同文必然漂移：技能更新后包里那份就是旧话；用户改了 `adg-super-power.md` 后包里那份就是废纸。 | `lib/text.mjs` 的 `readBudgetText` / `readFrameworkText`；`test/text.test.mjs` |
+| R2 | **禁止把正文复制进本包**：预算正文从 `$DSH_HOME/adg-super-power.md` 现读，框架正文从 `$DSH_HOME/skills/thinking-framework/SKILL.md` 现读。包里的 `defaults/adg-super-power.txt` 只是**首装种子**，安装脚本只在目标文件不存在时拷一次。种子内只放 order 99 那一段的正文（现行的「预算 / 执行框架 / 用户暗号」三节）；**思维框架正文一个字都不许进种子** —— order 101 已经从技能文件现读，种里再放一遍等于同一段话发两遍，且两处末句会各自漂移。 | 两份同文必然漂移：技能更新后包里那份就是旧话；用户改了 `adg-super-power.md` 后包里那份就是废纸。 | `lib/text.mjs` 的 `readBudgetText` / `readFrameworkText`；`test/text.test.mjs`、`test/seed.test.mjs`（种子的一级标题清单：多一个标题就说明别处正文被复制进来） |
 | R3 | **禁止把本插件行写进 `preset/agent.cordis.yml`**。 | preset 里的 scoped 注册会随 `composeFrom` 落到每个子代理 scope，等于每个 agent 重复挂一遍；而"给谁开"必须按会话逐个判。 | `cordis.patch.yml` 顶注；`node tools/check-preset.mjs`（preset 里没有它就是对的） |
 | R4 | 状态文件**只记「关」**（`{"v":1,"off":{"<sessionId>":<ms>}}`），上限 500 条按时刻淘汰；禁止改成"记开"。 | 记「开」会让表随使用无界增长（每个新会话一行），而「关」是明确动作、量级天然有限；默认开也是用户定稿的口径（历史会话一起生效，不搞装机扫目录）。 | `lib/state.mjs` 的 `toggleOff` / `trimOff`；`test/state.test.mjs` |
 | R5 | 子代理判据**只走一层且实时求值**：`origin === 'subagent'` 且 `parentSession` 存在 → 取父会话**此刻**的开关。禁止缓存成"出生快照"。 | 父会话中途关掉超能，正在跑的子代理应当立刻跟着停发这两段；缓存会让它继续背着。 | `lib/state.mjs` 的 `effectiveFor`；`test/state.test.mjs` 的「父会话开回来，下一次求值就跟着开」用例 |
@@ -50,7 +50,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 改快捷键（默认值 / 匹配规则 / 规范串 Grammar） | [design.md](design.md) 的「快捷键」 | `lib/hotkey.mjs` + `lib/user-settings.mjs` + `index.mjs` 的 `shortcutPayload` + `client.js` 的 `matchesChord` |
 | 改快捷键在设置页的绑定项 | `subplugins/settings/lib/schema.mjs` 的 `superPowerShortcut` 登记 | `subplugins/settings/client.js` 的 `KeybindingControl` / DICT |
 | 改装载形状 | `install.*` 的 2b / 4c 段 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
-| 改「预算」正文本身 | `$DSH_HOME/adg-super-power.md`（用户文件，本仓库不存） | 出厂种子在 `defaults/adg-super-power.txt` |
+| 改「预算」正文本身（现含预算 / 执行框架 / 用户暗号三节） | `$DSH_HOME/adg-super-power.md`（用户文件，本仓库不存） | 出厂种子 `defaults/adg-super-power.txt`（只种一次：改它只影响新装机器） |
 | 改思维框架正文 | `skills/thinking-framework/SKILL.md`（与 `adg-skill-inject` 同一份，改它两边一起变） | [design.md](design.md) 的「迁移账」 |
 
 **`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取（开关与快捷键）在 `lib/user-settings.mjs`。
@@ -64,6 +64,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 改了什么 | 怎么生效 | 怎么复核 |
 |---|---|---|
 | `subplugins/super-power/` 任何文件 | 重装子插件（`install.*` 的 2b / 4c 段）+ **重启 dsh** + 新会话（section 在 agent 创建那一刻注册；`client.js` 随 web 包加载） | `cd subplugins/super-power && node --test test`；再按 [testing-guide.md](testing-guide.md) 的「真机闭环」逐条走 |
+| **只**改 `defaults/adg-super-power.txt`（出厂种子） | **只对新装机器生效**：`install.*` 仅在 `$DSH_HOME/adg-super-power.md` **不存在**时种一次，已存在的文件一个字都不覆盖；已装的机器要生效就手改那个用户文件（它每轮现读，改完下一轮即生效、不用重启） | `diff` 新机器首装后的用户文件与仓库里的种子；已有机器上看该文件有没有被改过 |
 | 只改 `$DSH_HOME/adg-super-power.md` 的正文 | **下一轮请求就生效，不用重启**（两个 section 的 text 都是 provider） | 改一行 → 下一条消息里看系统提示词那段是否变了 |
 | 只改设置页里的「超能快捷键」 | **保存即生效、不用重启**：`/config` 每次现读 `adg-settings.json`；已打开会话靠 `adg:settings:saved` 事件重取 | 改绑定 → 回到会话按新组合键看光晕切换 |
 | 只改某个会话的开关（点光晕 / 快捷键） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕变同形灰光 → 再点回来 → 重启 dsh 后该会话仍是关的 |

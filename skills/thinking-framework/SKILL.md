@@ -1,6 +1,7 @@
 ---
 name: "thinking-framework"
-description: "Provides a comprehensive thinking framework for deep, natural reasoning. Invoke when handling complex queries, multi-dimensional analysis, or requiring systematic thinking processes. 当用户提及“思考”、“思维”、“思考框架”时，必须调用遵循此技能。"
+description: "思维规范框架：一套「怎么想」的规范 —— 自适应分析深度与风格、核心思考序列、验证与质量控制、高级技巧、进度追踪与递归思考、回应准备。超能开启时由 adg-super-power 读本文件、把正文注入系统提示词末尾。"
+disable-model-invocation: true
 ---
 
 # 思维规范框架

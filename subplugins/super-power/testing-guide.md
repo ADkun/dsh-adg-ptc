@@ -33,6 +33,7 @@ last_reviewed: 2026-12-16
 | S20 | `client.test.mjs`「CSS：z-index 高于 composerSeat」 | 光晕/命中带 z-index > 9（否则被输入框/任务面板盖住），且 < 100（不盖弹层） |
 | S21 | `client.test.mjs`「covered」+「输入框被侧边栏抽屉等整块盖住时撤掉光晕，撤掉后重新画出来」 | 卡片正中命中卡片/子孙＝露着；命中别的层（抽屉/遮罩/弹层）＝被盖住；判不了（无 elementFromPoint／返回空／点在视口外）一律当没盖住、照常画；mount 在盖住时整圈撤掉、露出后恢复 |
 | S22 | `client.test.mjs`「抽屉开合的两个属性进了 MutationObserver 白名单，且观察器回调即撤」 | attributeFilter 含 `data-sidebar-collapsed` / `data-sidebar-drawer`（否则展开侧栏要等 600ms 才撤、命中带短暂吞点击）；响应观察器回调(不手动 refresh)即把光晕撤掉 |
+| S23 | `seed.test.mjs`「种子的一级标题正好是 order 99 那几节」 | 出厂种子只承载 order 99 那段正文（现行 `预算` / `执行框架`，`## 用户暗号` 也在其中）；把别处正文（思维框架）复制进来即变红 —— 那样新装机器上同一段话会发两遍 |
 
 另有 `node tools/check-subplugin-deploy.mjs`（部署清单）与 `node tools/check-preset.mjs`（preset 静态）两道门，判据是退出码。
 
