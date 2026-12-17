@@ -20,6 +20,7 @@
     "lib/skills.mjs",
     "lib/presets.mjs",
     "lib/sections.mjs",
+    "lib/settings-file.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

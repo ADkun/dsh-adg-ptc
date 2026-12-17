@@ -16,6 +16,7 @@
     "index.mjs",
     "lib/section.mjs",
     "lib/user-settings.mjs",
+    "lib/settings-file.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

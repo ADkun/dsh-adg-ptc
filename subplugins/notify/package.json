@@ -16,6 +16,7 @@
     "index.mjs",
     "lib/toast.mjs",
     "lib/user-settings.mjs",
+    "lib/settings-file.mjs",
     "scripts/toast.ps1",
     "cordis.patch.yml",
     "AGENTS.md",

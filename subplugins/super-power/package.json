@@ -24,6 +24,7 @@
     "lib/projection.mjs",
     "lib/hotkey.mjs",
     "lib/user-settings.mjs",
+    "lib/settings-file.mjs",
     "cordis.patch.yml",
     "defaults/adg-super-power.txt",
     "AGENTS.md",
