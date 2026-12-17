@@ -73,6 +73,13 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 6 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `send_message`） | I19 | C4 |
 | C5 | `toolsNote` 的 N=0 | 没补入（相关插件都没装 / 调用方已点名全部上下文工具 / 省略了 `tools`）⇒ 一个字都不加；空清单先写「空清单：本次不下发任何任务能力」，再报补入的那几个 | I19 | C5 |
 | C6 | `delegate` 端到端（假 subagents + 假 services） | `restrict` 收到的 `allow`、回报的 `tools`、`tools_note` 里那句说的是**同一份**清单；空清单只留机制件；省略 `tools` 时不下发 `allow`；瘦 profile 与改造前逐字一致 | I19 / I16 | C6 |
+| MS1–MS8 | 纯函数：路由读取与校验 | 空串当没传；关了却传 ⇒ `MODEL_SELECTION_DISABLED`；成对规则 ⇒ `INVALID_MODEL_REQUEST`；命中白名单叠加、未命中 `MODEL_ROUTE_NOT_ALLOWED`；无白名单只放行父路由 | I20 | MS1–MS8 |
+| MS9 | `parentOptionsForDelegation` | 合并 `parent.options` 与 `parent.model.current()`、去掉创建期路由键；缺模型对象不炸 | I20 | MS9 |
+| MS10–MS15 | `resolveChildAgentOptions` | 关且没传 ⇒ undefined；关却传 ⇒ DISABLED；开+命中 ⇒ agentOptions；开+默认路由 ⇒ 用默认；开+平台未配白名单 ⇒ 选父放行/选别拒绝；白名单空/非法 ⇒ 冒泡 `INVALID_MODEL_SELECTION_SETTINGS` | I20 | MS10–MS15 |
+| MS16–MS20 | `delegateModelCatalog` / `listDelegateModels` | 关闭报未开启；平台未开启/空白名单/抛错各给可操作提示；有路由+默认如实列出；读开关+服务 | I20 | MS16–MS20 |
+| MS21–MS24 | `delegate()` 集成 | 开+显式选模型 ⇒ `spec.agentOptions` 带 provider/model、无选择时不含该键；关+传 ⇒ `MODEL_SELECTION_DISABLED` 且零 `startActivation`；白名单拒绝 ⇒ `MODEL_ROUTE_NOT_ALLOWED` 且零 `startActivation` | I20 / I10 | MS21–MS24 |
+
+**模型选择用例在 `test/model-selection.test.mjs`（MS 系列）**：证明本插件这一侧写对（纯函数语义 + `agentOptions` 摊进 spec），**不证明**真机 provider 真的按所选路由起子代理 —— 后者见「验证 ≠ 装载」与「人工 review 项」。
 
 **测试纪律**：造工具定义一律用**真的** `defineTool`（作者侧 schema 方言与 `output` 硬要求只有真实现判得了）；假件只替换服务、调用方与子代理运行时，**不**替换 schema 编译器。假 `subagents` 只实现 `startActivation`（平台唯一入口）并记录 `dispose`，它的 `onCreate` 回调模拟平台"装配子代理 → `agent/created` → 投递首条 prompt → 返回"的**建立窗口**；假子代理用 ledger 记下 `restrict` / `section` / `registered` 的每次调用 —— persona / toolFilter / 影子注册都在建立窗口贴，测试就在这个窗口的**接收端**断言；假子代理的 `ctx.tools` 要成对给出 `get` / `register`（缺省让 `get` 一律回 `undefined`，老用例自然走影子注册的 `'absent'` 分支）。要造「带平台标记」的假 `send_message`，用真的 `defineTool` 再用 `Object.defineProperty(definition, Symbol.for('dsh.subagent.adjacentAgentSendMessageTool'), { value: true })` 补标记（缺省 `enumerable: false` 正是被测的那一点）—— 测试自己拼这个 Symbol，**不 import** 平台内部符号。用例之间不共享可变状态，所以可以任意顺序、并发跑。D 系列夹具的 `KNOWN` **刻意不含任何上下文工具**（放进来的话每条 allow 断言都会跟着目录表漂）；"补了谁、补在哪儿"由 C 系列用自带的最小夹具覆盖（那边复用 `createChildFaces`，不复制 D 系列那套完整夹具）。
 

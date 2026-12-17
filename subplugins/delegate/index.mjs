@@ -10,7 +10,18 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
 
-import { ASK_TOOL_NAME, SUBAGENT_KINDS, TOOL_NAME, askUser, createChildFaces, createOwnerIndex, delegate } from './lib/delegate.mjs';
+import {
+  ASK_TOOL_NAME,
+  LIST_MODELS_TOOL_NAME,
+  SUBAGENT_KINDS,
+  TOOL_NAME,
+  askUser,
+  createChildFaces,
+  createOwnerIndex,
+  delegate,
+  listDelegateModels,
+} from './lib/delegate.mjs';
+import { readDelegateModelSelection } from './lib/user-settings.mjs';
 
 /** 插件名：必须等于 cordis.patch.yml 里 insert 行的 `id`。 */
 export const name = 'adg-delegate';
@@ -30,6 +41,7 @@ const DESCRIPTION = [
   '`tools` 省略 = 不过滤（子代理拿到它继承到的全部）；给了 = 只保留这些；空数组 = 一个任务能力都不给。',
   '你指定的之外，上下文工具（折叠 / 回读 / 预算那类）会自动补入，不必自己写。',
   '`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 恒不给子代理；`notify_user`（单向提醒）与 `ask_user`（子代理向用户提问的通道）可以给。',
+  '可用 `provider` / `model` / `reasoning_effort` 指定子模型（需 Adg 设置开启「允许 delegate 选择子模型」；先看 `list_delegate_models`）。',
 ].join(' ');
 
 /** 输出 schema：工具结果就是这六个字段。 */
@@ -99,6 +111,19 @@ export function createDelegateTool(deps = {}) {
         type: 'boolean',
         description:
           'true（缺省）= 后台可续子代理。false 当前不可用（本机 dsh 的 SubagentRuntime 没有 start，spawn provider 一律可续），给了会当场报错。',
+      },
+      provider: {
+        type: 'string',
+        description:
+          '子模型的 LLM provider id；要和 model 一起给。仅在 Adg 设置开启「允许 delegate 选择子模型」时可用。',
+      },
+      model: {
+        type: 'string',
+        description: '该 provider 下的模型 id；需要 provider。',
+      },
+      reasoning_effort: {
+        type: 'string',
+        description: '推理档 id；需要 provider 与 model。省略则用所选模型的默认档。',
       },
     },
     output: {
@@ -219,8 +244,69 @@ export function createAskUserTool(deps = {}) {
   });
 }
 
+/** `list_delegate_models` 的输出 schema：开关状态 + 允许路由 + 默认项 + 一句说明。 */
+const LIST_MODELS_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    enabled: { type: 'boolean', required: true, description: 'Adg 开关是否开启' },
+    routes: {
+      type: 'array',
+      required: true,
+      description: "平台允许选择的子模型路由（provider/model）",
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          provider: { type: 'string', required: true },
+          model: { type: 'string', required: true },
+        },
+      },
+    },
+    default: {
+      type: 'object',
+      additionalProperties: false,
+      description: "未指定模型时用的默认路由（平台配置了才有）",
+      properties: {
+        provider: { type: 'string', required: true },
+        model: { type: 'string', required: true },
+      },
+    },
+    note: { type: 'string', required: true, description: '给模型看的一句说明' },
+  },
+};
+
 /**
- * 注册 `delegate` 与 `ask_user`。
+ * 造出 `list_delegate_models` 的工具定义。常驻注册（开关关着也注册、如实回报“未开启”），
+ * 与 delegate「参数常驻」同一纪律（见 design.md I20）。单独导出让自测用真 `defineTool` 编一遍。
+ *
+ * @param {{defineTool?: Function, services?: () => object, readModelSelectionEnabled?: () => boolean}} [deps]
+ * @returns {object} dsh-tools 的 ToolDefinition
+ */
+export function createListDelegateModelsTool(deps = {}) {
+  const compile = deps.defineTool ?? defineTool;
+  return compile({
+    name: LIST_MODELS_TOOL_NAME,
+    description:
+      '列出 delegate 允许选择的子模型路由：先报 Adg 开关是否开启；开启时列出平台白名单里的 provider/model 与默认项。想给子代理指定模型时先看这里。',
+    parameters: {},
+    output: {
+      schema: LIST_MODELS_OUTPUT_SCHEMA,
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.enabled
+          ? `delegate 子模型可选（${value.routes.length}）：${value.routes.map((r) => `${r.provider}/${r.model}`).join('、') || '无'}${value.default ? `；默认 ${value.default.provider}/${value.default.model}` : ''}。${value.note}`
+          : value.note,
+      }],
+    },
+    isConcurrencySafe: () => true,
+    async execute(_args, _exec) {
+      return listDelegateModels(deps);
+    },
+  });
+}
+/**
+ * 注册 `delegate`、`ask_user` 与 `list_delegate_models`。
  * 服务在**每次调用**时现取：注册顺序、以及某些服务是否挂载，都不该由 apply 时机决定。
  * `jobs` 故意不解析 —— 本插件的后台一律走 continuable（见 design.md 的 I4）。
  *
@@ -235,6 +321,7 @@ export function apply(ctx) {
     subagents: ctx.get('subagents'),
     agents: ctx.get('agents'),
     userQuestions: ctx.get('userQuestions'),
+    subagentModelSelection: ctx.get('subagentModelSelection'),
   });
 
   // 建立窗口监听：`delegate` 派出的子代理一被 announce 就贴能力面。平台在
@@ -254,6 +341,7 @@ export function apply(ctx) {
   ctx.tools.register(
     createDelegateTool({
       services,
+      readModelSelectionEnabled: () => readDelegateModelSelection(),
       rememberChild: (childId, parent) => owners.remember(childId, parent),
       rememberFace: (childId, face) => faces.remember(childId, face),
       takeFace: (childId) => faces.take(childId),
@@ -265,5 +353,11 @@ export function apply(ctx) {
       ownerIdOf: (childId) => owners.ownerIdOf(childId),
     }),
   );
-  ctx.logger?.debug?.(`[${name}] 已注册 ${TOOL_NAME} 与 ${ASK_TOOL_NAME}`);
+  ctx.tools.register(
+    createListDelegateModelsTool({
+      services,
+      readModelSelectionEnabled: () => readDelegateModelSelection(),
+    }),
+  );
+  ctx.logger?.debug?.(`[${name}] 已注册 ${TOOL_NAME}、${ASK_TOOL_NAME} 与 ${LIST_MODELS_TOOL_NAME}`);
 }

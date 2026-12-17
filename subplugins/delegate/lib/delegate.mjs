@@ -14,6 +14,9 @@ import { contextToolNames } from './context-tools.mjs';
 /** 工具名：全 DSH 内唯一；调度 persona 里写的就是这个字符串。 */
 export const TOOL_NAME = 'delegate';
 
+/** 发现工具名：列出 delegate 允许选择的子模型路由（常驻注册，开关关着也注册、如实回报“未开启”）。 */
+export const LIST_MODELS_TOOL_NAME = 'list_delegate_models';
+
 /**
  * 工具名：**子代理**的提问通道。平台自带的 `ask_user_question` 只认 live runtime root
  * （子代理调它拿 `DELEGATED_CALLER`），本工具补的就是这一格：子代理调它，问题以
@@ -308,6 +311,173 @@ export function toolsNote(plan) {
   return parts.join('；');
 }
 
+// ── 子模型选择（adg）：把平台的 model-selection 纯函数抄成本地版 ─────────────────
+// 平台那套住在 @deepseek-ai/dsh-tool-subagent 的 src/*.ts（TS 源码，普通 Node 跑不了、包根也没导出），
+// 这里按契约逐条镜像成纯函数，行为与平台一致：成对规则 / 关时只放行父路由 / allowlist 命中 / 默认路由。
+// 开关来自 Adg 设置文件（index.mjs 注入 reader，保持本文件不碰 fs）；白名单与默认路由来自平台
+// `subagentModelSelection` 服务（`allowedRoutes` / `defaultRoute`）。
+
+/** 带错误码的错误（对齐平台的 SubagentError code，便于定位）。 */
+function modelSelectionError(message, code) {
+  const error = new Error(`${TOOL_NAME}: ${message}`);
+  error.code = code;
+  return error;
+}
+
+/** 可选字符串是否有值（模型常把未设的可选字段写成空串）。 */
+export function hasText(value) {
+  return value !== undefined && value !== '';
+}
+
+/** 从工具实参里读出模型路由字段（空串当没传）。 */
+export function delegationModelRequest(args = {}) {
+  return {
+    ...(hasText(args.provider) ? { provider: args.provider } : {}),
+    ...(hasText(args.model) ? { model: args.model } : {}),
+    ...(hasText(args.reasoning_effort) ? { reasoning_effort: args.reasoning_effort } : {}),
+  };
+}
+
+/** 这次调用是否显式选了模型（任一字段有值）。 */
+export function hasDelegationModelRequest(request = {}) {
+  return request.provider !== undefined || request.model !== undefined || request.reasoning_effort !== undefined;
+}
+
+/**
+ * 单条路由是否被授权：有白名单时必须命中；没有白名单（平台开关关）时只允许父路由。
+ * @throws code MODEL_ROUTE_NOT_ALLOWED
+ */
+export function assertAllowedModelSelection(policy, parentOptions, route) {
+  const { provider, model } = route;
+  const allowed = policy === undefined
+    ? provider === parentOptions?.provider && model === parentOptions?.model
+    : policy.routes.some((item) => item.provider === provider && item.model === model);
+  if (allowed) return;
+  const suffix = policy === undefined ? '；子模型选择关闭时，显式选择只允许父 Agent 当前那条路由' : '';
+  const hint = '。可调 list_delegate_models 查看当前允许的子模型路由。';
+  throw modelSelectionError(
+    `子模型路由 "${provider}/${model}" 不被当前「子智能体模型选择」设置允许${suffix}${hint}`,
+    'MODEL_ROUTE_NOT_ALLOWED',
+  );
+}
+
+/**
+ * 把显式选择校验后叠加到 configured 上（镜像平台 requestedAgentOptions）。
+ * - 没显式选择 → 原样返回 configured。
+ * - 关了却仍传模型 → MODEL_SELECTION_DISABLED（Q2：关闭时报错）。
+ * - provider/model 必须成对，reasoning_effort 需要两者都在。
+ * @throws MODEL_SELECTION_DISABLED / INVALID_MODEL_REQUEST / MODEL_ROUTE_NOT_ALLOWED
+ */
+export function requestedAgentOptions(configured, request, enabled, policy, parentOptions) {
+  if (!hasDelegationModelRequest(request)) return configured;
+  if (!enabled) {
+    throw modelSelectionError('delegate 的子模型选择未开启（Adg 设置里的「允许 delegate 选择子模型」是关的）', 'MODEL_SELECTION_DISABLED');
+  }
+  if (request.provider === undefined || request.model === undefined) {
+    throw modelSelectionError(
+      request.reasoning_effort === undefined
+        ? '子模型 provider 与 model 必须一起给（只给其一无效）'
+        : 'reasoning_effort 需要同时给 provider 与 model；三个要么都给、要么都不给',
+      'INVALID_MODEL_REQUEST',
+    );
+  }
+  assertAllowedModelSelection(policy, parentOptions, { provider: request.provider, model: request.model });
+  return {
+    ...configured,
+    provider: request.provider,
+    model: request.model,
+    // 显式选择但没给 effort：显式置 undefined 会清掉继承来的 effort，交给所选模型用它自己的默认。
+    reasoningEffort: request.reasoning_effort === undefined ? undefined : request.reasoning_effort,
+  };
+}
+
+/** 取父 Agent 的当前路由与输出选项（镜像平台 parentAgentOptionsForDelegation）。 */
+export function parentOptionsForDelegation(parent) {
+  const { provider: _provider, model: _model, reasoningEffort: _effort, ...rest } = parent?.options ?? {};
+  const current = typeof parent?.model?.current === 'function' ? parent.model.current() : undefined;
+  return { ...rest, ...(current ?? {}) };
+}
+
+/**
+ * 本次委派该给子代理的 agentOptions（镜像平台 execute 里的那段编排）。
+ * @returns {object|undefined} 有模型改动时返回 AgentOptions；否则 undefined（继承父）。
+ * @throws 同 requestedAgentOptions，另有 allowedRoutes() 可能抛 INVALID_MODEL_SELECTION_SETTINGS。
+ */
+export function resolveChildAgentOptions({ args = {}, enabled = false, service, provider, parentOptions = {} } = {}) {
+  const request = delegationModelRequest(args);
+  const hasRequest = hasDelegationModelRequest(request);
+  const providerRouteDefaults = provider?.agentRouteDefaults;
+  const settingsRoute = hasRequest
+    ? undefined
+    : (enabled && providerRouteDefaults === undefined ? detachRoute(service?.defaultRoute?.()) : undefined);
+  // 只有显式选择才需要（也可能触发）白名单校验；关着时不读，避免平台 enabled=false 时无谓抛错。
+  const routes = enabled && hasRequest ? service?.allowedRoutes?.() : undefined;
+  const policy = routes === undefined ? undefined : { routes };
+  const requiresPreflight = hasRequest || settingsRoute !== undefined;
+  let configured;
+  if (settingsRoute !== undefined) {
+    configured = { provider: settingsRoute.provider, model: settingsRoute.model, reasoningEffort: undefined };
+  } else if (requiresPreflight && providerRouteDefaults !== undefined) {
+    configured = { ...providerRouteDefaults };
+  } else {
+    configured = undefined;
+  }
+  return requestedAgentOptions(configured, request, enabled, policy, parentOptions);
+}
+
+/** 只保留 route 的 provider/model 两键（脱拷贝）。 */
+function detachRoute(route) {
+  return route === undefined ? undefined : { provider: route.provider, model: route.model };
+}
+
+/**
+ * `list_delegate_models` 的纯数据：开关状态 + 平台允许的路由 + 默认项。
+ * 关闭 → 说明未开启；平台 enabled 但白名单空/非法 → 给可操作的提示（discovery 工具不该抛错）。
+ */
+export function delegateModelCatalog({ enabled = false, service } = {}) {
+  if (!enabled) {
+    return {
+      enabled: false,
+      routes: [],
+      note: '功能未开启：请在 Adg 设置里打开「允许 delegate 选择子模型」。',
+    };
+  }
+  let routes;
+  try {
+    routes = service?.allowedRoutes?.();
+  } catch (error) {
+    return {
+      enabled: true,
+      routes: [],
+      note: `平台白名单不可用（${error?.message ?? error}）：去「子智能体」设置里配置可选模型。`,
+    };
+  }
+  const def = detachRoute(service?.defaultRoute?.());
+  const list = (routes ?? []).map((route) => ({ provider: route.provider, model: route.model }));
+  let note;
+  if (routes === undefined) {
+    note = '平台未开启「允许 Agent 为子智能体选择模型」：当前只能沿用父模型，去「子智能体」设置里开启并配置白名单。';
+  } else if (list.length === 0) {
+    note = '平台白名单为空：去「子智能体」设置里添加可选模型。';
+  } else {
+    note = `可选 ${list.length} 条路由。`;
+  }
+  return {
+    enabled: true,
+    routes: list,
+    note,
+    ...(def === undefined ? {} : { default: def }),
+  };
+}
+
+/**
+ * `list_delegate_models` 的执行体：读开关 + 平台服务，返回 catalog。
+ */
+export async function listDelegateModels(deps = {}) {
+  const enabled = deps.readModelSelectionEnabled ? deps.readModelSelectionEnabled() : false;
+  const service = deps.services?.()?.subagentModelSelection;
+  return delegateModelCatalog({ enabled, service });
+}
 /**
  * 装配子代理委派请求。**永远不设 `maxDepth`**：平台默认 1，一跳可达由「内置 deny `delegate`」
  * 与这个默认值共同保证（preset 侧红线 6 是同一口径）。
@@ -324,10 +494,11 @@ export function toolsNote(plan) {
  * @param {object} parent 调用方 Agent
  * @returns {{prompt: object[], parent: object}} 摊进 `SubagentActivationSpec` 的 `prompt` / `parent` 顶层字段
  */
-export function buildRequest(args, parent) {
+export function buildRequest(args, parent, agentOptions) {
   return {
     prompt: [{ type: 'text', text: args.prompt }],
     parent,
+    ...(agentOptions === undefined ? {} : { agentOptions }),
   };
 }
 
@@ -551,7 +722,7 @@ export function createChildFaces() {
 /**
  * 跑一次委派。抽出来是为了自测能直接喂假服务与假调用方（不起 cordis、不碰真会话）。
  *
- * @param {{description: string, prompt: string, tools?: string[], persona?: string, background?: boolean}} args
+ * @param {{description: string, prompt: string, tools?: string[], persona?: string, background?: boolean, provider?: string, model?: string, reasoning_effort?: string}} args
  * @param {{agent?: object, signal?: AbortSignal}} exec 工具执行上下文
  * @param {{services?: () => object, rememberChild?: (childId: string, parent: object) => void, rememberFace?: (childId: string, face: object) => void, takeFace?: (childId: string) => object|undefined}} [deps]
  * @returns {Promise<{description: string, subagent_id: string, kind: string, tools: string[], tools_note: string, persona: 'set'|'unset'}>}
@@ -573,7 +744,22 @@ export async function delegate(args, exec, deps = {}) {
   }
 
   const subagents = requireSubagents(deps);
-  const request = buildRequest(args, parent);
+  // 子模型选择（adg）：开关与白名单都在**调用时**现读/现算（Q2 实时、Q6 与平台一致）。
+  // 开关来自 Adg 设置文件（index.mjs 注入 reader，本文件不碰 fs）；白名单/默认路由来自平台
+  // `subagentModelSelection` 服务（Q1 单一真相）。关闭且没传模型参数 → undefined（继承父）。
+  const modelSelectionEnabled = deps.readModelSelectionEnabled ? deps.readModelSelectionEnabled() : false;
+  const subagentModelSelection = deps.services?.()?.subagentModelSelection;
+  const subagentProvider = typeof subagents.getProvider === 'function'
+    ? subagents.getProvider(SUBAGENT_PROVIDER)
+    : undefined;
+  const agentOptions = resolveChildAgentOptions({
+    args,
+    enabled: modelSelectionEnabled,
+    service: subagentModelSelection,
+    provider: subagentProvider,
+    parentOptions: parentOptionsForDelegation(parent),
+  });
+  const request = buildRequest(args, parent, agentOptions);
   const face = buildFace(args, plan);
 
   // 预留 childId：能力面要在子代理**建立窗口**里贴上（首轮装配之前），而那个窗口拿不到

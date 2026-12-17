@@ -27,3 +27,4 @@
         harnessIdentitySectionExempt: []
         harnessIdentityWordScrub: true
         superPowerShortcut: 'Ctrl+Alt+Shift+S'
+        delegateModelSelection: false

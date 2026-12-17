@@ -10,12 +10,16 @@
     ".": "./index.mjs",
     "./lib/delegate.mjs": "./lib/delegate.mjs",
     "./lib/context-tools.mjs": "./lib/context-tools.mjs",
+    "./lib/user-settings.mjs": "./lib/user-settings.mjs",
+    "./lib/settings-file.mjs": "./lib/settings-file.mjs",
     "./package.json": "./package.json"
   },
   "files": [
     "index.mjs",
     "lib/delegate.mjs",
     "lib/context-tools.mjs",
+    "lib/user-settings.mjs",
+    "lib/settings-file.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
     "design.md",

@@ -51,8 +51,8 @@ node tools/gen-preset-bundle.mjs
 
 11. **段次序与覆盖层层号都是跨包契约。** 提示词里 `skill-inject` 的 100、`tool-parallel` 的 810（落在平台工具段 800 之后）；`super-power` 已不占 section，改由 `agent/pre-step` 追加一条 user 消息（`source.kind = super-power`），不要再把旧 99 / 101 加回 `systemPrompt`。`<style>` 的层号是十九个子插件共用的命名空间（四带 30 / 100 / 1199 / 2147483000）。两者改错都不报错、也没有日志，只有人读提示词或看界面才发现。
     来源：这两类数字此前只活在各自的注释里、没有主人；载体：[机检] `node tools/check-section-order.mjs` + `node tools/check-overlay-layers.mjs`（新增 section 写者 / 新增 `z-index` 必须先在各自的表里登记）。
-12. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 六个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏 —— 改作者版再 `node tools/vendored.mjs --write`，`--check` 用字节判等。
-    来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在六个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
+12. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 七个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏 —— 改作者版再 `node tools/vendored.mjs --write`，`--check` 用字节判等。
+    来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在七个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
 
 ## 子插件的装法（18 枚两个循环，没有手写清单）
 
@@ -116,7 +116,7 @@ node tools/gen-preset-bundle.mjs
 | 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |
-| vendored 副本没漂移 | 机检：`node tools/vendored.mjs --check` | exit 0。六份 `lib/settings-file.mjs` 与 `tools/vendored/settings-file.mjs` 逐字节相同 |
+| vendored 副本没漂移 | 机检：`node tools/vendored.mjs --check` | exit 0。七份 `lib/settings-file.mjs` 与 `tools/vendored/settings-file.mjs` 逐字节相同 |
 | 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |

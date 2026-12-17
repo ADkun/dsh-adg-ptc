@@ -1,9 +1,9 @@
 // 「设置文件读法」的唯一作者版（vendored source）。
 //
-// 为什么要有这一份：adg-settings 写一份 adg-settings.json，另有五个插件包各自按**文件契约**
+// 为什么要有这一份：adg-settings 写一份 adg-settings.json，另有六个插件包各自按**文件契约**
 // 读它 —— 它们不 import adg-settings 那个包（profile 里可能只装了其中一个，import 一个解析
 // 不到的包会在挂载期把整个插件炸掉）。于是「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」
-// 这段一字不差的东西在六个包里各有一份，改一处漏一处就静默分叉。
+// 这段一字不差的东西在七个包里各有一份，改一处漏一处就静默分叉。
 //
 // 现在它只在这里写一次：`node tools/vendored.mjs --write` 把本文件**逐字**拷到各消费方的
 // `lib/settings-file.mjs`，`--check` 用字节哈希门钉住（漂移就报错并指名）。**禁止直接改
@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** 设置文件名（文件契约：六个包各自核一次）。 */
+/** 设置文件名（文件契约：七个包各自核一次）。 */
 export const STORE_NAME = 'adg-settings.json';
 
 /**

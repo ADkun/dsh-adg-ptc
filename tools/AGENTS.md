@@ -1,6 +1,6 @@
 # AGENTS.md — tools
 
-`tools/` 有十一个脚本，外加一份作者版文件：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署一致性校验器：计划自证 + `install.ps1` / `install.sh` 都只消费部署计划、脚本里没有第二份手写「拷哪些文件」清单）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）、`deploy-plan.mjs`（**子插件部署计划的唯一推导处**：从每个模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 与相对 import 闭包算出「装它要带哪些文件」，18 枚一张表）、`check-section-order.mjs`（系统提示词的段次序契约：100 < 810、shadow 段号、`.section(` 写者登记；super-power 已不占 section）、`check-overlay-layers.mjs`（覆盖层层号的跨包契约：四带 30 / 100 / 1199 / 2147483000）、`vendored.mjs`（一份作者版 → 六份逐字副本的字节哈希门；作者版住 `vendored/settings-file.mjs`）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有十一个脚本，外加一份作者版文件：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署一致性校验器：计划自证 + `install.ps1` / `install.sh` 都只消费部署计划、脚本里没有第二份手写「拷哪些文件」清单）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）、`deploy-plan.mjs`（**子插件部署计划的唯一推导处**：从每个模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 与相对 import 闭包算出「装它要带哪些文件」，18 枚一张表）、`check-section-order.mjs`（系统提示词的段次序契约：100 < 810、shadow 段号、`.section(` 写者登记；super-power 已不占 section）、`check-overlay-layers.mjs`（覆盖层层号的跨包契约：四带 30 / 100 / 1199 / 2147483000）、`vendored.mjs`（一份作者版 → 七份逐字副本的字节哈希门；作者版住 `vendored/settings-file.mjs`）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
@@ -17,7 +17,7 @@ node tools/check-section-order.mjs      # 段次序契约：100 < 810、shadow �
 # 每处 .section( 都在 WRITERS 表里登记过（登记数变了也报）、delegate 的 persona 次序不许写死数字
 node tools/check-overlay-layers.mjs     # 覆盖层层号契约：四带 30 / 100 / 1199 / 2147483000，未登记的 z-index 即 ERROR；
 # 跨包同号只给 WARN（同层靠 DOM 顺序是允许的），局部叠放（-1 / 1 之类）登记在 LOCALS 且不许落进任何一带
-node tools/vendored.mjs --check         # 六份 lib/settings-file.mjs 逐字节等于作者版；漂移即 ERROR 并报第一处不同的行
+node tools/vendored.mjs --check         # 七份 lib/settings-file.mjs 逐字节等于作者版；漂移即 ERROR 并报第一处不同的行
 node tools/vendored.mjs --write         # 改完作者版用它覆盖全部副本；node tools/vendored.mjs --list 看登记表
 node tools/gen-preset-bundle.mjs   # 不带旗标 = plain；不传位置参数时才落到缺省出海目录 bundle/adg-ptc/（在 .gitignore 里，不手改）；install.* 每次安装都重跑生成器，且每次都显式传位置参数
 # 改过生成器、flavors.mjs 或 agent.cordis.yml → **清单里每个味道都要生成并各自验一遍**。
@@ -67,8 +67,8 @@ node tools/resolve-flavor.mjs --list                                            
    来源：「落在 800 之后」与 shadow 段号此前只写在各自注释里、没有主人；super-power 已于 2026-12-17 退出 section、改走 pre-step，载体：[机检] `node tools/check-section-order.mjs`。
 9. **覆盖层层号是跨包契约：四带 `30` 页内装饰 / `100` 浮层 / `1199` 控件弹层 / `2147483000` 置顶。** 十九个子插件把 `<style>` 注入同一个 `document`，层号是共用的命名空间；新增 `z-index` 必须在 `LAYERS`（跨包层）或 `LOCALS`（容器内部叠放）里登记，**跨包同号只给 WARN** —— 同层靠 DOM 顺序是允许的（`super-power` 的 30 与 `maximize` 的 `.mz-dock` 30、`pinned-sessions` 的 100 与 `subagent-mgm` 的 `.smgm-menu` 100 都是这种有意的同层）。
    来源：改一个不报错，只会让某个浮层悄悄钻到别人下面或压住别人；载体：[机检] `node tools/check-overlay-layers.mjs`。
-10. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 六个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏；改作者版、跑 `node tools/vendored.mjs --write`，`--check` 用字节哈希判等。各消费方**自己的业务读取**（读哪几个键、缺项回落什么）仍住各自的 `lib/user-settings.mjs` —— 那是刻意分叉该住的地方（`harness-identity` 的「读不出就开」、`tool-timeout-mgm` 的「trim 后接受」）。
-   来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在六个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
+10. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 七个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏；改作者版、跑 `node tools/vendored.mjs --write`，`--check` 用字节哈希判等。各消费方**自己的业务读取**（读哪几个键、缺项回落什么）仍住各自的 `lib/user-settings.mjs` —— 那是刻意分叉该住的地方（`harness-identity` 的「读不出就开」、`tool-timeout-mgm` 的「trim 后接受」）。
+   来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在七个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
 
 ## 上下文工具组（运行期补入，唯一映射表）
 
@@ -84,6 +84,6 @@ node tools/resolve-flavor.mjs --list                                            
 
 ## 生效方式
 
-十一个脚本都**无常驻状态、也没有安装步骤**：改完存盘，下一次运行就是新版本（`node tools/check-preset.mjs` 直接读仓库里的 `preset/`）。三处例外：① 已经生成的 `bundle/` 产物**不会自动跟随**脚本改动，要重跑 `node tools/gen-preset-bundle.mjs`（或重跑 `install.ps1` / `install.sh`，它们每次安装都重跑生成器）；② 改 `KNOWN_TOOLS` / `FACTORY_DEFAULTS` / `EXPECTED_ROWS` 之后必须重跑 `node tools/check-preset.mjs`，复核委派行清单与旋钮生效值，且 **ERROR 必须为 0**；③ 改 `vendored/settings-file.mjs`（作者版）之后必须跑一次 `node tools/vendored.mjs --write`，否则六份副本当场漂移、`--check` 报 ERROR。
+十一个脚本都**无常驻状态、也没有安装步骤**：改完存盘，下一次运行就是新版本（`node tools/check-preset.mjs` 直接读仓库里的 `preset/`）。三处例外：① 已经生成的 `bundle/` 产物**不会自动跟随**脚本改动，要重跑 `node tools/gen-preset-bundle.mjs`（或重跑 `install.ps1` / `install.sh`，它们每次安装都重跑生成器）；② 改 `KNOWN_TOOLS` / `FACTORY_DEFAULTS` / `EXPECTED_ROWS` 之后必须重跑 `node tools/check-preset.mjs`，复核委派行清单与旋钮生效值，且 **ERROR 必须为 0**；③ 改 `vendored/settings-file.mjs`（作者版）之后必须跑一次 `node tools/vendored.mjs --write`，否则七份副本当场漂移、`--check` 报 ERROR。
 
 脚本本身不参与运行期，所以改它们不需要重启 dsh；要让新的生成物在会话里真正生效，走 `preset/AGENTS.md`「生效方式」的口径：重装 bundle → 重启 dsh → 新对话验收。

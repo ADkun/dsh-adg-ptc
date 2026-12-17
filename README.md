@@ -7,7 +7,7 @@
 - **`browser/`** —— 默认无头的 Chromium 系浏览器驱动（Chrome / Brave / Edge 探测）+ 最小 CDP 驱动，零第三方依赖，是**拿到浏览器工具链的那次委派**实际用的工具链；
 - **`desktop/`** —— 零依赖的 **Windows 桌面操控 CLI**（唯一入口 `cli.mjs` + 随附桥 `scripts/bridge.ps1`）：截屏 / 窗口与 UIA 枚举 / `SendInput` 合成输入 / 元素自带 UIA pattern 的语义操作 / 动作前后的可观测差异复核，是**拿到桌面工具链的那次委派**那条"真能点按钮"的路；**Windows 专用**，而且**要驱动普通用户窗口，调用它的那一次会话必须是完全权限** —— 受限会话的 Low 完整性级别会被 UIPI 拦下、且是**静默**丢事件，所以注入类命令只认可观测差异（`CHANGED=` / `CURSOR_LANDED=`）、不认 `SendInput` 的返回值；
 - **`subplugins/notify/`** —— 仓库内部第一方子插件 `adg-notify`，注册工具 `notify_user`（Windows 桌面提醒，**单向不阻塞**；默认存活时间 **0 ＝ 常驻**，toast 走 `scenario="reminder"`，不再自己消失）；
-- **`subplugins/settings/`** —— 仓库内部第一方子插件 `adg-settings`：在左侧边栏「扩展」区与「更多 → 设置」各注册一个入口 **Adg 设置**（两处共用同一个页面），把 `adg-notify` 的**三项行为**（**通知默认标题** / **响提示音** / **通知常驻**）、`adg-super-power` 的**超能快捷键**（一项，可重绑/恢复默认）与 `adg-skill-inject` 的**五个内容设置**（**启用注入** 总开关（默认开）/ **统一注入（调度者＋子代理）** 有序技能清单（默认为空，子代理默认不收任何技能；加入本组的技能两组都收）/ **仅调度者注入** 有序技能清单（默认依次为 `agsi-elegance`、`agent-sediment`，只给调度者，任何子代理都收不到）/ **注入正文**（永远排在所有技能之后，空＝不追加）/ **正文也注入子代理** 开关（默认关，只决定子代理是否也收自定义正文；子代理是否收到统一组技能与本开关无关））做成可配置项，改动写进 `${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（优先当前 profile 目录；本机实际就是 `<profile>\adg-settings.json`），**保存后立即生效、不用重启**（没有这项设置时通知走出厂默认）。它同时是一套**登记表驱动的框架**：加一项配置只需在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS` 加一条登记 + 在 `subplugins/settings/client.js` 的 DICT 补两条文案（zh/en），宿主与客户端逻辑都不用改 —— 详见下方「设置页（Adg 设置）」一节；
+- **`subplugins/settings/`** —— 仓库内部第一方子插件 `adg-settings`：在左侧边栏「扩展」区与「更多 → 设置」各注册一个入口 **Adg 设置**（两处共用同一个页面），把 `adg-notify` 的**三项行为**（**通知默认标题** / **响提示音** / **通知常驻**）、`adg-super-power` 的**超能快捷键**（一项，可重绑/恢复默认）、`adg-delegate` 的**子模型选择开关**（一项，默认关）与 `adg-skill-inject` 的**五个内容设置**（**启用注入** 总开关（默认开）/ **统一注入（调度者＋子代理）** 有序技能清单（默认为空，子代理默认不收任何技能；加入本组的技能两组都收）/ **仅调度者注入** 有序技能清单（默认依次为 `agsi-elegance`、`agent-sediment`，只给调度者，任何子代理都收不到）/ **注入正文**（永远排在所有技能之后，空＝不追加）/ **正文也注入子代理** 开关（默认关，只决定子代理是否也收自定义正文；子代理是否收到统一组技能与本开关无关））做成可配置项，改动写进 `${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（优先当前 profile 目录；本机实际就是 `<profile>\adg-settings.json`），**保存后立即生效、不用重启**（没有这项设置时通知走出厂默认）。它同时是一套**登记表驱动的框架**：加一项配置只需在 `subplugins/settings/lib/schema.mjs` 的 `FIELDS` 加一条登记 + 在 `subplugins/settings/client.js` 的 DICT 补两条文案（zh/en），宿主与客户端逻辑都不用改 —— 详见下方「设置页（Adg 设置）」一节；
 - **`subplugins/skill-inject/`** —— 仓库内部第一方子插件 `adg-skill-inject`：把选中的技能正文与自定义正文注入**白名单 preset（出厂只含 Adg PTC 模式）**的系统提示词，不依赖模型自觉 read；系统提示词不参与会话历史折叠。正文按两组有序技能清单现读 `skills/<技能>/SKILL.md`（剥 frontmatter）：出厂**统一组** `skillInjectSkillsShared=[]`，默认为空，所以子代理默认不收任何技能；加入本组的技能同时给调度者和全部子代理。**仅调度者组** `skillInjectSkillsMainOnly=['agsi-elegance', 'agent-sediment']` 按此顺序只给调度者，因此调度者默认依次收到优雅准则、沉淀准则两份正文。调度者顺序是统一组列表顺序 → 仅调度者组列表顺序（与统一组同名的项忽略，只收一次）→ 非空自定义正文。子代理只收统一组（出厂为空），自定义正文仅当 `skillInjectTextSubagent===true` 时追加在最后；总开关 `skillInjectEnabled=false` 整段为空。旧 `skillInjectSkills` / `skillInjectSkillsSubagent` 已硬切退役，不迁移旧列表（`thinking-framework` 文件保留但不再出厂注入）。设置页可从当前可用技能里增删排序两组清单；不注册任何工具；
 - **`subplugins/turn-bookmarks/`** —— 仓库内部第一方子插件 `adg-turn-bookmarks`：**不注册任何工具**，在每一轮回答末尾放一颗星标 —— 点一下把这一轮收藏，已收藏的轮次在**右侧目录栏的轨道条**上染成粉色、正文里该轮提问行左侧加一道粉线；再点一下取消（也可以直接在**轨道条上右键**切换收藏/取消，左键仍是 dsh 原生跳转，插件不拦）。最终仍借 dsh 原生轨道按钮跳转；目标刻度被虚拟化时按公开 DOM 契约探测 `scrollTop` 让它进窗口后补一次 `click`（不改目录栏组件、不接管 `click`）。书签存在**每个会话自己目录**下的 sidecar `adg-turn-bookmarks.json`（宿主半边一条同源栅栏路由读写它），所以删会话时书签跟着一起删；另在**左侧边栏「扩展」区**与**「更多 → 设置」**各有一个**「书签管理」**入口（共用同一个页面），按会话汇总所有已收藏的轮次：书签**按工作区分组**（组名可折叠/展开，工具栏一键折叠全部）、卡上只留会话标题、按**「活跃 / 已归档」分页**、用**一个「编辑」按钮**统一切换全页可删（防误触）、点会话标题或轮次 chip 可**跳到该会话并自动定位到该书签轮次**（借 dsh 原生轨道按钮；目标刻度被虚拟化时探测 `scrollTop` 让它进窗口后补一次 `click`，不另造跳转、不接管 `click`），并可用**「维护」**一键清掉已删除会话的书签（跨会话总览）；细节与边界见 `subplugins/turn-bookmarks/design.md`；
 - **`subplugins/tool-parallel/`** —— 仓库内部第一方子插件 `adg-tool-parallel`：**不注册任何工具**，给**每个** agent（调度者与子代理都算，不按 preset、不按呈现模式设门槛）注入一段「并行执行（一次输出里多做）」的系统提示词 —— 讲清无依赖的调用该在**一次输出里一次全发**、有依赖的串行接、平台按每个工具自己的并发安全声明调度（声明了并发的并行跑，没声明的一律独占形成 barrier）；**PTC 呈现只是特例**：那种会话里正文多一句「所谓一次输出里多发，就是在同一次 `run_code` 程序里并发 `await tools.x()`」；末尾那份**可并发 / 独占清单每次组装提示词时现算**（按该 agent 当前可见的工具），不写死工具名；
@@ -301,7 +301,7 @@ node tools/check-subplugin-deploy.mjs   # 子插件的部署清单是否覆盖�
 
 ## 设置页（Adg 设置）
 
-装好 `subplugins/settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区与「更多 → 设置」都会出现 **Adg 设置** 入口，点开是同一个页面（它只承载本仓库第一方子插件的行为开关）。当前它承载五组配置：
+装好 `subplugins/settings/` 子插件并**重启 dsh** 之后，左侧边栏「扩展」区与「更多 → 设置」都会出现 **Adg 设置** 入口，点开是同一个页面（它只承载本仓库第一方子插件的行为开关）。当前它承载六组配置：
 
 **技能注入（`adg-skill-inject`，五个内容设置）**
 
@@ -341,6 +341,12 @@ node tools/check-subplugin-deploy.mjs   # 子插件的部署清单是否覆盖�
 | 配置项 | 默认 | 改掉之后 |
 |---|---|---|
 | 超能快捷键 | `Ctrl+Alt+Shift+S` | 一条键盘快捷键，用来**快捷开关当前会话的「超能」**（等同于点输入框四周那圈光晕）。点「重新绑定」后按下新的组合键即可（至少含一个修饰键）、点「恢复默认」回出厂值；保存即生效、不用重启（已打开会话下一次按键就用新绑定）。候选键名支持字母 / 数字 / `F1`–`F24` / `Enter` / `Escape` / `Space` / `Tab` / `Backspace` / `Delete` / `Insert` / `Home` / `End` / `PageUp` / `PageDown` / `↑↓←→`。 |
+
+**子模型选择（`adg-delegate`，一项）**
+
+| 配置项 | 默认 | 改掉 / 打开之后 |
+|---|---|---|
+| 允许 delegate 选择子模型 | 关 | 打开后，调度者用 `delegate` 派子代理时可现选子模型（`provider` / `model` / `reasoning_effort`）；可选模型来自「子智能体」设置里的「允许 Agent 为子智能体选择模型」白名单（本页不放白名单，避免两处维护）。关闭时 `delegate` 只继承父模型、传了模型参数会报错。保存后下一次委派即生效、不用重启。派发前 agent 想知道能选哪些，可调 `list_delegate_models`。 |
 
 **存在哪**：`${DSH_PROFILE_DIR:-${DSH_HOME:-~/.dsh}}/adg-settings.json`（**优先 profile 目录**；本机实际就是 `<profile>\adg-settings.json`，不是用户根那份。原子写；删掉它就回到出厂默认）。页面「当前生效」区逐项标出**这个值从哪来** —— 设置文件 / 插件 Config（行 `config:` 兜底）/ 内置默认，三层优先。**保存即生效、不用重启**：消费方每次调用都重新读那份文件（注入插件在每次组装系统提示词时重读，所以下一轮就换）。
 

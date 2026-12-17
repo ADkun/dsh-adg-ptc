@@ -186,12 +186,19 @@ last_reviewed: 2026-10-23
 载体：C1–C6；`subplugins/delegate/lib/context-tools.mjs` 的 `CONTEXT_TOOL_GROUPS` / `contextToolNames`，`planToolFilter` 的合并段，`toolsNote` 的自动补入句。
 **未观测**：真机上"装了谁就补谁"的完整闭环 —— 单元测试喂的是假对照表；量法：重启 dsh 后在新会话里派一个子代理，核对 `tools_note` 里那几个名字与子代理自报的工具面逐个相同；再换一个没装相关插件的 profile，那句整个不出现。
 
+**I20 子模型选择（`delegate` 可选 `provider` / `model` / `reasoning_effort`）：开关在 Adg 设置、白名单用平台的、参数常驻、调用时校验。**
+`delegate` 的三参数**无条件**出现在 schema 里（不随开关变，避免「关→开要重启」）；开关是 Adg 设置里的 `delegateModelSelection`（布尔，默认关，由 `lib/user-settings.mjs` 每次调用现读文件），白名单/默认模型来自平台 `subagentModelSelection` 服务（`allowedRoutes` / `defaultRoute`，Q1 单一真相）。行为按契约镜像平台 `model-selection.ts` 的纯函数：关了却传模型 → `MODEL_SELECTION_DISABLED`；`provider`/`model` 必须成对、`reasoning_effort` 需两者都在；有白名单时路由必须命中（否则 `MODEL_ROUTE_NOT_ALLOWED`），平台 `enabled=false`（`allowedRoutes` 返回 undefined）时只放行父路由；平台 `enabled` 但白名单空/非法 → 抛 `INVALID_MODEL_SELECTION_SETTINGS`。没显式选择且平台配了 `defaultModel` → 用默认路由，否则继承父。选中路由以 `agentOptions` 摊进 `startActivation` 的 spec（provider capability `agentOptions`，`spawn` 支持；continuable provider 跳过 llm preflight）。发现工具 `list_delegate_models` **常驻注册**：先报开关状态，开启再列平台允许路由与默认项，关着如实说「未开启」。
+理由：DSH 平台本来就有「模型选择」（工具实例静态 `modelSelection` 决定 schema、volatile 的 host setting 实时放行）。本插件既要「开关默认关、可随时开」又要「不重启即生效」—— 只能学官方：参数常驻 + 开关实时读 + 调用时校验；把「能选哪些」交给平台，一处维护不漂。
+边界：依赖平台 `subagentModelSelection.allowedRoutes()` / `defaultRoute()`（dsh 0.3.x）；0.2.2 只有 `current()`、没有这两个方法，届时本功能会静默退化为「只允许父路由」（开关开了也选不了别的）。
+载体：`lib/delegate.mjs` 的 `delegationModelRequest` / `requestedAgentOptions` / `assertAllowedModelSelection` / `parentOptionsForDelegation` / `resolveChildAgentOptions` / `delegateModelCatalog` / `listDelegateModels`；`lib/user-settings.mjs`；`test/model-selection.test.mjs` 的 MS1–MS24。
+**未观测**：真机 `spawn` provider 上带 `reasoning_effort` 的路由是否被所选模型接受（个别模型会报 `UNSUPPORTED_REASONING_EFFORT`）；量法：重启后在 Adg 设置开启、平台白名单配一条支持 effort 的模型，派一次带 `reasoning_effort` 的 delegate 看子代理是否起得来。
+
 **模型面（工具契约）**
 
 | 项 | 值 |
 |---|---|
 | 名字 | `delegate`（全 DSH 唯一；模板里的工具名必须是它） |
-| 参数 | `description` ✱ / `prompt` ✱ / `tools?`（string[]）/ `persona?` / `background?`（`false` 当前不可用，给了当场报错；缺省即唯一路径） |
+| 参数 | `description` ✱ / `prompt` ✱ / `tools?`（string[]）/ `persona?` / `background?`（`false` 当前不可用，给了当场报错；缺省即唯一路径）/ `provider?` / `model?` / `reasoning_effort?`（子模型选择，见 I20；常驻、需 Adg 开关开启） |
 | 输出 | `description` / `subagent_id` / `kind`（`continuable`）/ `tools` / `tools_note` / `persona`（`set` \| `unset`） |
 | render | 一行：`<description> → <kind> 子代理 <subagent_id>（<tools_note>）` |
 | 并发 | `isConcurrencySafe: () => true` —— 只建立会话并投递，不改既有状态（实参不成立时平台那层包装会保守地回 `false`） |
@@ -208,10 +215,10 @@ last_reviewed: 2026-10-23
 | 并发 | `isConcurrencySafe: false` —— 它问的就是"这一次调用有没有拿到答复" |
 | 超时 | **不设** `timeoutMs`（I15）：等的是人 |
 
-**库接口（`subplugins/delegate/lib/delegate.mjs`，唯一 import 是同目录的 `context-tools.mjs`）**
+**库接口（`subplugins/delegate/lib/delegate.mjs`，只 import 同目录的 `context-tools.mjs`；子模型选择的纯函数见 I20）**
 
 常量：`TOOL_NAME` / `ASK_TOOL_NAME` / `SUBAGENT_PROVIDER`（`'spawn'`）/ `SUBAGENT_KINDS`（只含 `'continuable'`）/ `BUILTIN_DENY` / `RESERVED_PTC_NAME`（`'run_code'`）/ `PERSONA_SECTION`（`'deployment:persona-prefix'`）。
-函数：`assertCallerAgent(exec)` / `readRestrictableNames(parent)` / `planToolFilter(requested, knownNames)` / `toolsNote(plan)` / `buildRequest(args, parent)` / `continuableChildId(started)` / `buildFace(args, plan)`（persona 恒为字符串）/ `newChildId()`（预留 id）/ `createChildFaces()`（建立窗口的待贴表：`remember` / `applyFor` / `take`）/ `applyChildFace(child, face)` / `shadowSendMessage(child)`（在子代理 scope 层注册不带平台标记的 `send_message` 克隆，返回 `'shadowed'` / `'absent'`；同 scope 重复注册按幂等处理）/ `delegate(args, exec, deps)`；提问通道另有 `createOwnerIndex()` / `resolveAskOwner(caller, ownerId, agents)` / `questionRequest(questions, agent, signal)` / `answerResult(result)` / `askUser(questions, exec, deps)`。
+函数：`assertCallerAgent(exec)` / `readRestrictableNames(parent)` / `planToolFilter(requested, knownNames)` / `toolsNote(plan)` / `buildRequest(args, parent)` / `continuableChildId(started)` / `buildFace(args, plan)`（persona 恒为字符串）/ `newChildId()`（预留 id）/ `createChildFaces()`（建立窗口的待贴表：`remember` / `applyFor` / `take`）/ `applyChildFace(child, face)` / `shadowSendMessage(child)`（在子代理 scope 层注册不带平台标记的 `send_message` 克隆，返回 `'shadowed'` / `'absent'`；同 scope 重复注册按幂等处理）/ `delegate(args, exec, deps)`；提问通道另有 `createOwnerIndex()` / `resolveAskOwner(caller, ownerId, agents)` / `questionRequest(questions, agent, signal)` / `answerResult(result)` / `askUser(questions, exec, deps)`；子模型选择另有 `delegationModelRequest` / `hasDelegationModelRequest` / `requestedAgentOptions` / `assertAllowedModelSelection` / `parentOptionsForDelegation` / `resolveChildAgentOptions` / `delegateModelCatalog` / `listDelegateModels`。
 
 **目录表（`subplugins/delegate/lib/context-tools.mjs`，零 import、纯数据 + 纯函数）**
 
@@ -219,7 +226,7 @@ last_reviewed: 2026-10-23
 
 **装配接口（`subplugins/delegate/index.mjs`）**
 
-`name` / `inject` / `TOOL_NAME` / `ASK_TOOL_NAME` / `createDelegateTool(deps)` / `createAskUserTool(deps)` / `apply(ctx)`；`createDelegateTool` 的 `deps = {defineTool?, services?, rememberChild?, rememberFace?, takeFace?}`，`createAskUserTool` 的 `deps = {defineTool?, services?, ownerIdOf?}` —— `services()` 回 `{subagents, agents, userQuestions}`（都在**调用那一刻**才取），`rememberChild` / `ownerIdOf` 由 `apply` 接到同一个 `createOwnerIndex()` 上，`rememberFace` / `takeFace` 接到同一个 `createChildFaces()` 上（后者同时被 `apply` 里的 `agent/created` 监听使用，这就是 persona 抢在首轮之前的那一格）。
+`name` / `inject` / `TOOL_NAME` / `ASK_TOOL_NAME` / `createDelegateTool(deps)` / `createAskUserTool(deps)` / `createListDelegateModelsTool(deps)` / `apply(ctx)`；`createDelegateTool` 与 `createListDelegateModelsTool` 的 deps 都带 `readModelSelectionEnabled?`（读 Adg 设置文件），`createDelegateTool` 的 deps 还带 `rememberChild?` / `rememberFace?` / `takeFace?`，`createAskUserTool` 的 deps 带 `ownerIdOf?` —— `services()` 回 `{subagents, agents, userQuestions, subagentModelSelection}`（都在**调用那一刻**才取）；`rememberChild` / `ownerIdOf` 由 `apply` 接到同一个 `createOwnerIndex()` 上，`rememberFace` / `takeFace` 接到同一个 `createChildFaces()` 上（后者同时被 `apply` 里的 `agent/created` 监听使用，这就是 persona 抢在首轮之前的那一格）。
 
 ## 非功能红线
 

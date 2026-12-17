@@ -193,6 +193,9 @@ test('D1 工具定义能用真的 defineTool 编出来（作者侧方言与 outp
     'tools',
     'persona',
     'background',
+    'provider',
+    'model',
+    'reasoning_effort',
   ]);
   assert.deepEqual(definition.parameters.required, ['description', 'prompt']);
   assert.deepEqual(definition.parameters.properties.tools.items, { type: 'string' });

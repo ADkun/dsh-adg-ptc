@@ -32,6 +32,7 @@ export const VENDORED = Object.freeze([
       'subplugins/harness-identity/lib/settings-file.mjs',
       'subplugins/tool-timeout-mgm/lib/settings-file.mjs',
       'subplugins/settings/lib/settings-file.mjs',
+      'subplugins/delegate/lib/settings-file.mjs',
     ]),
   }),
 ]);

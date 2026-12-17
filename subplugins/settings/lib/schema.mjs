@@ -395,6 +395,15 @@ export const FIELDS = Object.freeze([
     labelKey: 'field.superPowerShortcut.label',
     hintKey: 'field.superPowerShortcut.hint',
   }),
+  Object.freeze({
+    key: 'delegateModelSelection',
+    kind: 'boolean',
+    group: 'delegate',
+    default: false,
+    consumer: 'adg-delegate',
+    labelKey: 'field.delegateModelSelection.label',
+    hintKey: 'field.delegateModelSelection.hint',
+  }),
 ]);
 
 /** 内置默认值（I2：每一条都必须能通过 `validValue`）。 */

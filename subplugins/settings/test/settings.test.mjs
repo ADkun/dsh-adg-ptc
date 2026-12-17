@@ -71,6 +71,12 @@ import {
   readShortcut as superReadShortcut,
 } from '../../super-power/lib/user-settings.mjs';
 import {
+  DELEGATE_SETTING_KEY,
+  STORE_NAME as DELEGATE_STORE_NAME,
+  USER_DEFAULTS as DELEGATE_DEFAULTS,
+  readDelegateModelSelection,
+} from '../../delegate/lib/user-settings.mjs';
+import {
   SECTION_CATALOG,
   COMPLETE_PROTECTED as CATALOG_COMPLETE_PROTECTED,
   collectSectionOptions,
@@ -211,8 +217,8 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
   assert.deepEqual(KINDS, ['boolean', 'string', 'integer', 'enum', 'skill', 'skillList', 'presetList', 'sectionList', 'keybinding']);
   const keys = FIELDS.map((field) => field.key);
   assert.equal(new Set(keys).size, keys.length, '键不能重名');
-  // 键集合就是那十四项（注入六项 —— 注入目标白名单 + 总开关 + 统一组 + 仅调度者组 + 自定义正文 + 正文子代理开关；
-  // 外加通知三项、run_code 超时一项、去除固定段三项、超能快捷键一项）。顺序即页面顺序（技能注入 → 通知 → 工具超时 → 去除固定段 → 超能）。
+  // 键集合就是那十五项（注入六项 —— 注入目标白名单 + 总开关 + 统一组 + 仅调度者组 + 自定义正文 + 正文子代理开关；
+  // 外加通知三项、run_code 超时一项、去除固定段三项、超能快捷键一项、delegate 子模型开关一项）。顺序即页面顺序（技能注入 → 通知 → 工具超时 → 去除固定段 → 超能 → 子模型选择）。
   assert.deepEqual(keys, [
     'skillInjectPresets',
     'skillInjectEnabled',
@@ -228,6 +234,7 @@ test('I1: 登记表自洽 —— 键唯一、kind 合法、必备字段齐全、
     'harnessIdentitySectionExempt',
     'harnessIdentityWordScrub',
     'superPowerShortcut',
+    'delegateModelSelection',
   ]);
   for (const retired of ['skillInjectSkills', 'skillInjectSkillsSubagent']) {
     assert.equal(keys.includes(retired), false, retired + ' 已退役，不得留在登记表');
@@ -1354,10 +1361,30 @@ test('漂移: 设置页登记的 harnessIdentityPresets 与 adg-harness-identity
   });
 });
 
-test('漂移: 六份 vendored settings-file 副本与作者版逐字相同（tools/vendored.mjs 的哈希门）', () => {
+test('漂移: 设置页登记的 delegateModelSelection 与 adg-delegate 的键/默认值一致', () => {
+  const field = fieldFor('delegateModelSelection');
+  assert.equal(field.consumer, 'adg-delegate');
+  assert.equal(field.kind, 'boolean');
+  assert.equal(DELEGATE_SETTING_KEY, field.key, '键名两边要一致');
+  assert.deepEqual(Object.keys(DELEGATE_DEFAULTS), [field.key], 'adg-delegate 读的键必须与登记表逐项对上');
+  assert.equal(DELEGATE_DEFAULTS[field.key], field.default, '默认值两边一致');
+  assert.equal(DELEGATE_STORE_NAME, STORE_NAME, '设置文件名是两个模块之间的契约');
+  return withTempDir((dir) => {
+    const file = path.join(dir, STORE_NAME);
+    assert.equal(readDelegateModelSelection(file), false, '缺文件回落关');
+    fs.writeFileSync(file, JSON.stringify({ [DELEGATE_SETTING_KEY]: true }));
+    assert.equal(readDelegateModelSelection(file), true, '合法 true 如实读出');
+    fs.writeFileSync(file, JSON.stringify({ [DELEGATE_SETTING_KEY]: 'false' }));
+    assert.equal(readDelegateModelSelection(file), false, '字符串 false 也认');
+    fs.writeFileSync(file, JSON.stringify({ [DELEGATE_SETTING_KEY]: 42 }));
+    assert.equal(readDelegateModelSelection(file), false, '非法值回落关');
+  });
+});
+
+test('漂移: 七份 vendored settings-file 副本与作者版逐字相同（tools/vendored.mjs 的哈希门）', () => {
   const report = checkVendored();
   assert.deepEqual(report.problems, [], '副本与作者版不一致：改作者版后跑 node tools/vendored.mjs --write');
-  assert.equal(report.checked, 6, '六个消费方各一份副本');
+  assert.equal(report.checked, 7, '七个消费方各一份副本');
 });
 test('漂移: 抹词开关 boolean 的键/默认与 adg-harness-identity 一致', () => {
   const field = fieldFor('harnessIdentityWordScrub');

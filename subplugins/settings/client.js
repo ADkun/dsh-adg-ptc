@@ -83,6 +83,10 @@ window.__ModuleLoader__.load({
         'field.superPowerShortcut.label': '超能快捷键',
         'field.superPowerShortcut.hint':
           '按这个组合键快捷开关当前会话的「超能」，等同于点输入框四周那圈光晕。默认 Ctrl+Alt+Shift+S；点「重新绑定」后按下新组合即可，点「恢复默认」回出厂值。保存后立即生效，不需要重启 dsh（已打开的会话下一次按键就用新绑定）。',
+        'group.delegate': '子模型选择',
+        'field.delegateModelSelection.label': '允许 delegate 选择子模型',
+        'field.delegateModelSelection.hint':
+          '开启后，调度者用 delegate 派子代理时可现选子模型（provider / model / reasoning_effort），可选范围来自「子智能体」设置里的「允许 Agent 为子智能体选择模型」白名单。出厂关闭：关闭时 delegate 只继承父模型，传了模型参数会报错。保存后下一次委派即生效，不需要重启 dsh。',
         shortcutRecord: '重新绑定',
         shortcutRecording: '按下新的组合键…（Esc 取消）',
         shortcutCancel: '取消录制',
@@ -201,6 +205,10 @@ window.__ModuleLoader__.load({
         'field.superPowerShortcut.label': 'Super-power shortcut',
         'field.superPowerShortcut.hint':
           'Press this combination to toggle “super power” for the current conversation — the same as clicking the ring around the composer. Default Ctrl+Alt+Shift+S; click “Re-bind” then press a new combination, or “Restore default”. Applies immediately after saving, no dsh restart (open conversations pick up the new binding on the next keypress).',
+        'group.delegate': 'Subagent model selection',
+        'field.delegateModelSelection.label': 'Let delegate choose a subagent model',
+        'field.delegateModelSelection.hint':
+          'When on, the scheduler can pick a submodel (provider / model / reasoning_effort) when it calls delegate; the allowed routes come from the “Allow Agents to select a subagent model” allowlist in the Subagent settings. Off by default: when off, delegate just inherits the parent model and passing model fields errors. Applies from the next delegation without restarting dsh.',
         shortcutRecord: 'Re-bind',
         shortcutRecording: 'Press the new combination… (Esc to cancel)',
         shortcutCancel: 'Stop recording',

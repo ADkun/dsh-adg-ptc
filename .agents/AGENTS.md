@@ -10,6 +10,7 @@
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 1 | 2026-12-16 | `knowledge/agent-sediment-two-level-ledger.md` |
+| `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `vendored-copy` | 1 | 2026-12-16 | `knowledge/vendored-single-author-version.md` |
 
