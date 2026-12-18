@@ -2,7 +2,7 @@
 title: preset — Adg preset 的定义
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-18
 ---
 
 # preset 设计
@@ -21,7 +21,7 @@ last_reviewed: 2026-10-15
 - 不负责 dsh 平台的 composition/realm 机制本身（`@deepseek-ai/*` 的插件语义），只按其契约使用。
 - 不负责成本审计脚本：本模块只规定"改动前后各量一次"的口径。
 - 不负责给人看的安装与使用说明：那是根 `README.md`。
-- 不负责文档写作规范：规范来源按名字引用 `adg-doc-criterion` 技能（`editing-cordis-compositions` 同属这类按名字引用的技能，但它随 `@deepseek-ai/dsh-agent-preset` 包出货，不在本仓库里）。
+- 不负责文档写作规范：本仓库的写得按名字引用 `adg-doc-criterion` 技能；**改 dsh composition 的那套规范是 dsh 自带的**，在 `dsh-doc` 技能的 `references/compositions.md`（改 preset、选 Host 还是 preset 放）与 `composition-reference.md`（loader 的 patch 方言）里 —— 这个技能由本 preset 的 `skill-filesystem` 挂上（见「对外接口」的技能面）。
 - 不定义任何固定岗位：子代理每次能干什么，由那条委派行的 `toolFilter.allow`（本 preset 不写它）与 `delegate` 当次给的 `tools` 共同界定，本模块不改平台默认值。
 
 ## 依赖关系
@@ -122,6 +122,10 @@ stateDiagram-v2
 - **委派入口与工具面**：全局工具 `delegate`（由第一方子插件 `adg-delegate` 注册，**只有调度智能体拿得到**）+ `delegation` 组那条唯一委派行 `agent`（`@deepseek-ai/dsh-tool-subagent`）。调度者能派谁**不是一个固定名单**：它每次现给 `tools` 与可选 `persona`，不另建契约副本；`delegate` 的参数与 deny 名单以 `subplugins/delegate/design.md` 为准。
 - **自动化任务（scheduled tasks）**：`preset/agent.cordis.yml` 挂 `- id: tool-schedule`（`@deepseek-ai/dsh-tool-schedule`），它在 preset scope 注册四个模型面工具 `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit`；`schedule` 服务由 host 组合（`dsh-web-app/cordis.patch.yml`）在 root scope 提供（与 standard / cordis / ptc 内置 preset 的挂法同形）。**这四个工具是调度者专用**：`runForCaller` 对 `delegationDepthOf(agent) > 0` 的子代理返回 `subagent_session`（"A delegated subagent cannot use scheduled tasks."）—— 所以永远不要把它们写进任何一次委派的 `tools`。host 未提供 `schedule` 服务时该行经 `ctx.inject(['schedule'], …)` 保持惰性（不注册、不报错）。
 
+- **时间**：`- id: time-context`（`@deepseek-ai/dsh-time-context`）每 10 分钟往对话里注入一条持久（durable）user 消息：时间戳 + 时区 + 距上一条消息的间隔（时区浏览器优先、缺省回进程）。不写 `config`（`refreshIntervalMs` 出厂 600000ms；`0` 才是每步注入，那会灌满上下文）。**它是什么**：模型唯一的「此刻几点」来源；**它不是什么**：不是定时任务，不驱动任何行为，也不保证每一步都有新的时间。
+- **文档**：`- id: tool-document`（`@deepseek-ai/dsh-tool-document`）提供 `document_render` / `document_convert` / `document_recalculate`，三者在 `office` 技能被加载前**不注册**（`activationSkills` 出厂 `['office']`、`maxImages` 20，都不覆盖），所以不占常驻工具 schema；代价是调用方得先加载那个技能，否则只会拿到 `UNKNOWN_TOOL`。依赖 host 的 office-kit 与 `office` 技能（都在 `dsh-web-app/cordis.patch.yml` 里挂着）—— 缺 `office` 技能，工具不注册（等于没有）；缺 office-kit，工具照样注册、每次调用报 `The document converter is unavailable.`。
+- **技能面**：`skill-filesystem` 的 `config.customSkillDirs` 追加 `@deepseek-ai/dsh-agent-preset` 包里的 `skills/` 目录（dsh 自带技能的落点，不在任何默认根下；追加式，不动默认根），锚点见 R28；`tool-skill` 的 `config.excludedSkills` 只排一个名字 `dsh-upgrade-plugin` —— 它的急救链第一步要靠本 preset 没挂的 `plugin_manager`，留着只会让模型点进去发现工具不全。**合成口径**：技能目录里能看见的 dsh 自带技能恰好是 `dsh-doc`。
+
 ## 非功能红线
 
 每条一行结论 + 来源 + 理由 + 载体（`[机检]`＝脚本可判 / `[评]`＝需人读文本判断 / `[人]`＝需真实运行或人操作）。编号在本表内连续、没有空号。「禁止给三行体积旋钮写回覆盖值」与「禁止把交付侧证据落点判据简化成让子代理自报」这两项判据同属一行结论，在本表里叫 R3、在 `preset/AGENTS.md` 的「红线」表里叫红线 3 —— 两处指同一条，载体不同，见该行右列（那边是同一批结论的模块内清单，别按编号把两处的条数对上）。
@@ -155,6 +159,7 @@ stateDiagram-v2
 | R25 | 子代理的工具面不写 `skill`（见 I15）：技能按**渐进式披露**放在 `skills/` 里，需要技能的委派由调度者给出技能文件的**绝对路径** +「先 read 该文件再动手」，不内联、不复述技能正文（技能面只归调度智能体）。理由：写 `skill` 是已注册名、不会让委派失败，但会让子代理拿一份它读不到的技能面。 | 本文件「DelegationRow 与动态工具面」（I15） | `[机检]` `tools/check-preset.mjs` 的 WARN |
 | R26 | `preset/agent.cordis.yml` 是 **UTF-8 无 BOM**：用按 ANSI 猜测编码的文本工具（Windows PowerShell 的 `Get-Content` / `Set-Content`）读写会乱码并改变行数。理由：乱码会让逐行静态扫描的判据失真，而那个判据本身看不出来。 | 本 preset 的组合文本（它要能被逐行扫描） | `[评]` + 改完跑 `node tools/check-preset.mjs` 并复核行数与内容 |
 | R27 | `plan-mode` 不由本 preset 挂载（`preset/agent.cordis.yml` 里没有 `planning` 组、没有 `@deepseek-ai/dsh-plan-mode` 行，摘掉处留一段中文注释写明理由与加回方法），plan mode 归 host 组合。理由：① 插件自带的 section 末段要求 "Make exit_plan_mode the only and final tool call in that assistant response"，而本 preset 是 PTC 呈现（模型只看得见 `run_code`，只能在程序里 `await tools.exit_plan_mode(...)`）—— 那条约束在本 preset 下不可满足，留着就是一条注定被违反的指令；② 成本形态与"减少固定上下文"不符：section 只在 plan mode 激活时注入（`active ? this.section : ""`），但 `exit_plan_mode` 工具与 `/plan` 斜杠命令**常驻注册**，非激活时仍占一条工具 schema 与一段工具说明。**摘掉不等于会话里没有 plan mode**：host 组合（`@deepseek-ai/dsh-base` 的 `cordis.patch.yml`）自己就挂着一行 `- id: plan-mode` / `name: '@deepseek-ai/dsh-plan-mode'`，`/plan` 与 `exit_plan_mode` 由那一份提供，section 换成 deployment 版本文本。 | `@deepseek-ai/dsh-plan-mode` 的 `lib/index.js`（`EXIT_PLAN_MODE`、section 末段、`active ? this.section : ""`）+ host 组合的 `cordis.patch.yml` | `[评]`（`tools/check-preset.mjs` 不管这条） |
+| R28 | 技能根的锚点只能是 `profileContext.installAnchor`（禁止用 `baseUrl`），解析失败必须**软降级**成绝不存在的目录、不许抛错。理由：preset 的 `baseUrl` 是 profile 根（`~/.dsh/profiles/<名字>/`），从那里解析 `@deepseek-ai/*` 必得 MODULE_NOT_FOUND，而 `!!js` 抛错在机制上会让 registry 判整份 preset `broken`（`baseUrl` 那半个必得 `MODULE_NOT_FOUND` 是 2026-12-18 实测；「抛错即整份 broken」未造坏样本复现）；反过来硬失败也换不来任何东西 —— 少一条 dsh 自带技能，远好过整个模式不可用。 | `preset/agent.cordis.yml` 的 `skill-filesystem` 行（`customSkillDirs`） | `[机检]` `tools/check-preset.mjs`（锚点形状与关键词）+ `tools/check-skill-root.mjs`（真求值：目录里有 `dsh-doc`、假 ctx 下不抛且指不到真实目录） |
 
 **未观测**：调度者是否真的每次都执行浏览器任务的权限闸门（**当前无载体**：调度者侧只有本文与 `README.md` 的写法，persona 已无这一段；子代理侧由 `skills/adg-browser-use/SKILL.md` 的「权限前提」承担）；量法：抽若干浏览器任务，转写里看 `ask_user_question` 是否出现在任何浏览器委派之前，并核对当时的文件策略行。
 

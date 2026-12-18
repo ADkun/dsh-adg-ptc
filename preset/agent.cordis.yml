@@ -62,6 +62,19 @@
   config:
     maxBytes: 65536
 
+# ── 时间 ────────────────────────────────────────────────────────────────────
+#
+# 模型默认完全不知道此刻是几点：系统提示词是静态的，一条长会话里它连「今天几号」都答不上来，
+# 也不知道距用户上一条消息过了多久。这一行每 10 分钟往对话里补一条持久（durable）user 消息：
+# 时间戳 + 时区 + 距上一条消息的间隔；时区取浏览器时区的第一优先，缺省回进程时区。
+#
+# 不写 config：出厂 600000ms 正好（`refreshIntervalMs: 0` 才是每步注入，那会让每一步都多一条
+# 消息、把上下文灌满）。行在不在、包名对不对、有没有被写回 config，判据都在 `tools/check-preset.mjs`。
+#
+# 位置：紧跟 `agent-instructions`（同为「往对话里补事实」的注入行），排在呈现模式之前。
+- id: time-context
+  name: '@deepseek-ai/dsh-time-context'
+
 
 # ── 呈现模式：PTC ───────────────────────────────────────────────────────────
 #
@@ -146,11 +159,34 @@
 # `skill-filesystem` contributes local-root discovery for agents on this preset, and
 # `tool-skill` gives them the catalog and loader; the merged catalog also
 # carries whatever the deployment registered globally (repository plugins).
+#
+# 技能面只留一条：dsh 自带的 `dsh-doc`。它住在 `@deepseek-ai/dsh-agent-preset` 包里的 `skills/`
+# 目录（与 `dsh-upgrade-plugin` 同级兄弟），不在任何默认技能根下，所以必须把那个目录追加进来
+# （`customSkillDirs` 是追加式，不动默认根）。
+#
+# **锚点不能照抄标准模式的 `baseUrl`**：preset 的 `baseUrl` 是 profile 根
+# （`~/.dsh/profiles/<名字>/`），从那里解析任何 `@deepseek-ai/*` 都是 MODULE_NOT_FOUND，
+# 表达式一抛错整份 preset 就被判成 broken（`baseUrl` 解析不到包必抛 `MODULE_NOT_FOUND` 是 2026-12-18 实测；「抛错即整份 broken」是机制结论，未造坏样本复现）。这里用 dsh 启动时给出的
+# `profileContext.installAnchor`：它指向正在跑的这一版安装，dsh 升级后自动跟新版。
+#
+# 兜底是**软降级**：锚点拿不到（被别处单独挂载、加载顺序变了）就回一个绝不存在的目录 ——
+# 新会话里少一条技能，而不是整份 preset 不可用。两条判据由 `tools/check-skill-root.mjs` 真求值验：
+# 真锚点解析出的目录里必须有 `dsh-doc`，假 ctx 下不许抛、也不许指回一个真实存在的目录。
 - id: skill-filesystem
   name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "(() => { const p = process.getBuiltinModule('node:path'), m = process.getBuiltinModule('node:module'); try { return p.join(p.dirname(m.createRequire(ctx.get('profileContext').installAnchor).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills') } catch { return p.join(process.cwd(), '.dsh-agent-preset-skills-absent') } })()"
 
 - id: tool-skill
   name: '@deepseek-ai/dsh-tool-skill'
+  config:
+    # 只挂 `dsh-doc`：同一个目录里还有 `dsh-upgrade-plugin`，它的急救链第一步要靠
+    # `plugin_manager`（本 preset 刻意没挂那一行，省一条常驻工具 schema），挂进目录只会让模型
+    # 点进去发现工具不全。按名字排除 = 文件留在盘上、会话里看不见（目录、点名加载、用户调用三处一并隐去）。
+    # 将来若挂了 `plugin_manager`，把这条从名单里去掉即可。
+    excludedSkills:
+      - dsh-upgrade-plugin
 
 # ── goals（整段摘掉）───────────────────────────────────────────────────────
 
@@ -365,3 +401,17 @@
 
 - id: present
   name: '@deepseek-ai/dsh-tool-present'
+
+# ── 文档 ────────────────────────────────────────────────────────────────────
+#
+# 产出 Word / PowerPoint / Excel 与读、校、转、重算 PDF 的那三个工具（document_render /
+# document_convert / document_recalculate）由这一行提供。它们**平时不在工具目录里**：
+# 只有 `office` 技能被加载那一刻才注册，所以它不占常驻 schema，也不影响 PTC 的每轮固定开销。
+#
+# 两个依赖都已就位：host 侧的 office-kit（`dsh-web-app/cordis.patch.yml` 挂着）提供渲染/转换引擎，
+# `office` 技能（同一份 patch 里挂着）提供加载入口 —— 缺 `office` 技能，工具不注册（等于没有）；缺 office-kit，工具照样注册，只是每次调用报 `The document converter is unavailable.`。
+#
+# 不写 config：出厂 `activationSkills: ['office']` 与 `maxImages: 20` 正好（换激活技能名会让
+# 加载 `office` 之后工具仍不出现）。
+- id: tool-document
+  name: '@deepseek-ai/dsh-tool-document'

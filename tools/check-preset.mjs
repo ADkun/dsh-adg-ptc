@@ -116,6 +116,13 @@ const KNOWN_TOOLS = new Set([
   'web_search',
   'web_fetch',
   'present',
+  // tool-document（document_render / document_convert / document_recalculate）：**平时不注册**，
+  // 只有 `office` 技能被加载那一刻才出现。写进某次委派的 `tools` 时，若子代理没加载那个技能，
+  // 这一次委派会抛 `names unknown global tool` —— 所以它们是合法名字，但属于条件性注册，
+  // 与 `bash` / `read_image` 同一类（见 CONDITIONAL_TOOLS）。
+  'document_render',
+  'document_convert',
+  'document_recalculate',
   // adg-notify（本仓库的第一方插件包，profile 级安装）
   'notify_user',
 ])
@@ -129,6 +136,9 @@ const CONDITIONAL_TOOLS = new Map([
   ['read_image', '依赖 attachments 服务（base 组合里恒有），服务缺失时不注册'],
   ['subagent_codex', '对应的 disabled 行没启用时不注册'],
   ['subagent_claude_code', '对应的 disabled 行没启用时不注册'],
+  ['document_render', 'tool-document 只在 `office` 技能被加载那一刻注册（默认 activationSkills 就是它）'],
+  ['document_convert', '同上：`office` 技能加载前调用得 UNKNOWN_TOOL'],
+  ['document_recalculate', '同上：`office` 技能加载前调用得 UNKNOWN_TOOL'],
 ])
 
 /**
@@ -786,6 +796,146 @@ if (prunerRow !== undefined) {
     const emitted = headChars + PRUNER_MARKER_CHARS + tailChars
     if (emitted > thresholdChars) {
       fail(`第 ${prunerRow.line} 行 ${prunerRow.id}：headChars + 标记(${PRUNER_MARKER_CHARS}) + tailChars = ${emitted} 超过 thresholdChars ${thresholdChars}——插件加载时会抛 headChars + marker + tailChars (...) must be at most thresholdChars`)
+    }
+  }
+}
+
+// ── 7c. 后补的三样东西：time-context / tool-document / dsh-doc 的技能根 ──────────
+// 这三条的共同点是**删掉之后运行期一声不响**：time-context 缺了模型只是不知道今天几号、
+// 也不知道距上一条消息过了多久；tool-document 缺了 office 技能照样加载，只是 document_*
+// 永远不出现（技能在、工具不在）；技能根缺了只是技能目录少一条。没有一条会在启动时报错，
+// 所以只能在这里守。判据只到「行在不在、包名对不对、锚点长什么样」—— 锚点真能不能解析由
+// `tools/check-skill-root.mjs` 判（那要跑真实的 dsh 安装；本文件不联网、也不 eval）。
+const REQUIRED_ROWS = [
+  {
+    id: 'time-context',
+    name: '@deepseek-ai/dsh-time-context',
+    why: '缺了它整个会话拿不到任何时间读数：模型不知道今天几号，也不知道距上一条消息过了多久',
+  },
+  {
+    id: 'tool-document',
+    name: '@deepseek-ai/dsh-tool-document',
+    why: '缺了它 office 技能加载后 document_render / document_convert / document_recalculate 永远不会出现 —— 技能加载了，工具永远不注册',
+  },
+]
+for (const spec of REQUIRED_ROWS) {
+  const matched = rowsOf(spec.id)
+  if (matched.length === 0) {
+    fail(`找不到「${spec.id}」行：${spec.why}`)
+    continue
+  }
+  if (matched.length > 1) {
+    fail(`「${spec.id}」行命中 ${matched.length} 条（第 ${matched.map((item) => item.line).join(' / ')} 行）：同一个 id 只允许一条，重复行让「哪一行生效」不可判定`)
+  }
+  const row = matched[0]
+  const rowName = row.rootScalars.get('name')
+  if (rowName !== spec.name) {
+    fail(`第 ${row.line} 行 ${row.id}：name 应为 ${spec.name}，实际 ${rowName ?? '（缺失）'} —— 包名会随 dsh 升级改名，改错时整份 preset 变 broken`)
+  }
+  if (row.rootScalars.get('disabled') === 'true') {
+    fail(`第 ${row.line} 行 ${row.id}：这一行被 disabled: true 关掉了 —— 该插件不挂载，能力整块消失`)
+  }
+  // 两行都**不写 config**：一律用插件出厂默认值（time-context 的 10 分钟间隔与浏览器时区、
+  // tool-document 的 activationSkills=['office'] 与 20 张上限）。要覆盖就得先能说清代价。
+  for (const path of row.paths.keys()) {
+    if (path !== 'config' && !path.startsWith('config > ')) continue
+    fail(`第 ${row.line} 行 ${row.id}：本行不写 config（一律用插件出厂默认值），实际写了 ${path}`)
+  }
+}
+
+/**
+ * 读一条 `- id:` 行块的**原始行**（含 `- item` 列表项）：`readRowBlock` 碰到列表项就停，
+ * 够不到 customSkillDirs 里的那行 `!!js`，所以技能根与 excludedSkills 只能按原文扫。
+ */
+function blockLinesOf(id) {
+  const start = lines.findIndex((line) => line.trim() === '- id: ' + id)
+  if (start < 0) return undefined
+  const rowIndent = indentOf(lines[start])
+  const block = []
+  for (let cursor = start + 1; cursor < lines.length; cursor += 1) {
+    const line = lines[cursor]
+    if (line.trim() !== '' && indentOf(line) <= rowIndent) break
+    block.push({ number: cursor + 1, text: line })
+  }
+  return block
+}
+
+/** 读 `key:` 下面那串 `- 名字`：键必须自成一行为条件，遇到第一个非列表项就停。 */
+function listUnder(block, key) {
+  const at = block.findIndex((line) => line.text.trim() === key + ':')
+  if (at < 0) return undefined
+  const names = []
+  for (let index = at + 1; index < block.length; index += 1) {
+    const text = block[index].text.trimStart()
+    if (!text.startsWith('- ')) break
+    names.push(text.slice(2).trim())
+  }
+  return names
+}
+
+// 技能根：`customSkillDirs` 必须**恰好一项**，且那一项是按「正在运行的这版 dsh」解析的 `!!js`。
+// **不能照抄 standard 的写法**：那里拿 `baseUrl` 当锚点，而 preset 的 baseUrl 是 profile 根
+// （`~/.dsh/profiles/<名字>/`），从那里解析 `@deepseek-ai/dsh-agent-preset` 必然 MODULE_NOT_FOUND，
+// （`baseUrl` 解析不到包必抛 MODULE_NOT_FOUND 是 2026-12-18 实测；「抛错即整份 broken」是机制结论）。
+// 本 preset 用 `profileContext.installAnchor`
+// —— dsh 启动时给出的安装锚点，指向正在跑的这一版，dsh 升级后自动跟新版。
+// 解析失败要**软降级**（回一个不存在的目录）：宁可在新会话里少一条技能，也不要整份 preset 不可用。
+const skillBlock = blockLinesOf('skill-filesystem')
+if (skillBlock === undefined) {
+  fail('找不到 `skill-filesystem` 行：会话里看不到任何本地技能根')
+} else {
+  const dirsAt = skillBlock.findIndex((line) => line.text.trim() === 'customSkillDirs:')
+  if (dirsAt < 0) {
+    fail('`skill-filesystem` 行没有 `customSkillDirs:` —— dsh 自带的 dsh-doc 不在任何默认技能根里，技能目录里一条都不会有')
+  } else {
+    const items = []
+    for (let index = dirsAt + 1; index < skillBlock.length; index += 1) {
+      const text = skillBlock[index].text.trimStart()
+      if (!text.startsWith('- ')) break
+      items.push({ number: skillBlock[index].number, text: text.slice(2).trim() })
+    }
+    if (items.length !== 1) {
+      fail(`「customSkillDirs」下应恰好一项（dsh 自带的 skills 目录），实际 ${items.length} 项 —— 多出来的根会让别处的技能混进这份 preset 的技能目录`)
+    }
+    for (const item of items) {
+      const expr = item.text.startsWith('!!js ') ? item.text.slice(5) : undefined
+      if (expr === undefined) {
+        fail(`第 ${item.number} 行：「customSkillDirs」的每一项都必须是「- !!js <表达式>」（路径要现算，写死绝对路径换台机器就断）`)
+        continue
+      }
+      if (!expr.includes('installAnchor')) {
+        fail(`第 ${item.number} 行：技能根的锚点必须是 profileContext.installAnchor（正在运行的这版 dsh 的安装位置），实际表达式里没有它`)
+      }
+      if (!expr.includes('dsh-agent-preset/package.json')) {
+        fail(`第 ${item.number} 行：技能根必须从 @deepseek-ai/dsh-agent-preset 取（dsh 自带的 skills 目录挂在那个包下面），实际表达式里没有它`)
+      }
+      if (expr.includes('baseUrl')) {
+        fail(`第 ${item.number} 行：技能根用了 baseUrl 当锚点 —— preset 的 baseUrl 是 profile 根，那里解析不到任何 @deepseek-ai 包（实测 MODULE_NOT_FOUND，整份 preset 会变 broken）。改用 profileContext.installAnchor`)
+      }
+      if (!expr.includes('catch')) {
+        fail(`第 ${item.number} 行：技能根没有兜底分支 —— 锚点拿不到时该软降级成不存在的目录（少一条技能），而不是抛错（整份 preset broken）`)
+      }
+    }
+  }
+}
+
+// 只挂 dsh-doc：dsh 自带的 skills 目录里还有 dsh-upgrade-plugin，而它急救链的第一步要靠
+// plugin_manager（本 preset 刻意没挂那行，省一条常驻工具 schema），所以按名字在 tool-skill 上排除：
+// 目录里留着文件、会话里看不见（`excludedSkills` 同时从目录、点名加载、用户调用三处隐去）。
+const toolSkillBlock = blockLinesOf('tool-skill')
+if (toolSkillBlock === undefined) {
+  fail('找不到 `tool-skill` 行：技能目录与 `skill` 工具都没有落点')
+} else {
+  const excluded = listUnder(toolSkillBlock, 'excludedSkills')
+  if (excluded === undefined) {
+    fail('`tool-skill` 行没有 `excludedSkills:` —— dsh 自带的 dsh-upgrade-plugin 会一起进技能目录（它依赖本 preset 没挂的 plugin_manager）')
+  } else {
+    if (!excluded.includes('dsh-upgrade-plugin')) {
+      fail('`tool-skill` 的 `excludedSkills` 里没有 dsh-upgrade-plugin：它的急救链要靠 plugin_manager 分清「被拒」与「用户关掉」，本 preset 没挂那个工具')
+    }
+    for (const name of excluded) {
+      if (name === 'dsh-upgrade-plugin') continue
+      fail(`\`tool-skill\` 的 \`excludedSkills\` 里多了「${name}」：这份清单只该有 dsh-upgrade-plugin，多排一个就是悄悄丢掉一条技能`)
     }
   }
 }

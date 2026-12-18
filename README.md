@@ -172,6 +172,12 @@ powershell -ExecutionPolicy Bypass -File $HOME\dsh-adg-ptc\install.ps1   # Windo
 - `agentPresets.list()` 里能看到 `adg-ptc`。
 - `compositionInventory()` 里**恰好一条**启用委派行（`agent`），且**没有** `tool-subagent-fork` 行。判据要写准：它报的是**模块名**，所以 `@deepseek-ai/dsh-tool-subagent` 出现的次数 = **1 条启用委派行 + 两条 `disabled: true` 的 codex / claude-code 行 = 3**，按"出现次数 = 委派行数（1）"去断言会误报失败。
 
+后补的三样能力各自怎么算「到位」：
+
+- `time-context` 那条注入**出现**：对话里每 10 分钟左右多一条带时间戳与「距上一条消息」的 user 消息（它是持久消息，不是提示词里的说明）。
+- `document_*` 那条**按需出现**：让调度者先加载 `office` 技能，`document_render` / `document_convert` / `document_recalculate` 才进工具目录；加载前直接调用会得 `UNKNOWN_TOOL`。**它们只对调度者生效** —— 子代理手上没有 `skill` 工具、加载不了那个技能，所以别把这三个名字写进某次委派的 `tools`（那一次委派会抛 `names unknown global tool`）。
+- 技能目录里**只有** `dsh-doc`（`SKILL.md` 在），没有 `dsh-upgrade-plugin`。
+
 ## 子代理与能力带
 
 **没有固定名册。** 调度者每次委派都用 `delegate` 现给 `description` / `prompt` / `tools` / 可选 `persona` / `background`：`description` 是给用户看的一行；`prompt` 是子代理唯一的上下文（它看不到本会话）；`persona` 只在需要专门视角时才给，平台语义是**遮蔽**该子代理的部署 persona；`background` 缺省 `true`，也就是 continuable 可续跑 —— 能被接续、能被你 steer、能被调度者把后续任务接给同一个它。

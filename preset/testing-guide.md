@@ -2,7 +2,7 @@
 title: preset — 测试与验证
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-18
 ---
 
 # preset 模块测试指南
@@ -24,6 +24,8 @@ last_reviewed: 2026-10-15
 | PV7 | 味道判定的反例 | 把 bili 产物按 plain 断言、把 plain 产物按 save-token 或 weave 断言都 ⇒ 退出 1；味道键写错（如 `bili-save-token`）⇒ 退出 2「未知的味道键」 | `validated → deployed` | `[机检]` |
 | PV8 | 落点味道 | `install.*` 第 4b-1 步断言的是**实际链接到的那一份**的味道（`node_modules/dsh-adg-ptc` 指向哪个稳定目录），判据不能是"包在不在" | `deployed → mounted` | `[机检]` |
 | PV9 | 包名核对 | composition 里每个 `@deepseek-ai/*` 包名都对着当前安装存在；用旧名会让 `agentPresets.resolve('adg-ptc').broken` 非空（报 `… never started`） | I7 | `[人]` 真实挂载 |
+| PV10 | 后补三行的在位性 | 删掉或改坏 `- id: time-context`、`- id: tool-document`、`skill-filesystem` 的 `customSkillDirs`、`tool-skill` 的 `excludedSkills` 任一处 ⇒ `node tools/check-preset.mjs` 退出 1 并逐条指名。这四条**都不会**在运行期报错（删了只是能力静默消失：模型不知道几点 / 文档工具永不出现 / 技能目录少一条 / 多出一条依赖未挂工具的技能），所以只有它能守 | R28 / 「对外接口」 | `[机检]` |
+| PV11 | 技能根锚点真能解析 | `node tools/check-skill-root.mjs` 退出 0：真实解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也为 `dsh-doc`）、目录里其余技能都在 `excludedSkills` 里、拿不到 `profileContext` 时表达式不抛且落点不存在。反例：把锚点换成 `baseUrl` ⇒ 由 `node tools/check-preset.mjs` 拦下（退出 1、逐条指名）；`check-skill-root.mjs` 的假 ctx 不提供 `baseUrl`，表达式走 `ReferenceError` 进 catch，报的是「解析出的目录不存在」而不是 `MODULE_NOT_FOUND` | R28 | `[机检]` |
 | EV1 | 委派行的 `config.toolName` | 全文件唯一；active 行里恰好一条 `toolName: agent`（唯一委派入口，`provider: spawn` + `backgroundMode: continuable` 对它是硬要求）；重复报 `toolName "X" 重复…每个委派工具名必须全局唯一`，缺失报 `缺少 toolName` | I8 | `[机检]` |
 | EV2 | 工具面的合法名 | 委派行 `allow` 里的未注册名报 `allow 里的 "X" 不是本组合注册过的工具名——restrict() 会抛 "names unknown global tool"`；合法集来自脚本内 `KNOWN_TOOLS`，条件性注册名与调度者专属名只给 WARN；经 `delegate` 的 `tools` 点名的未知名由插件剔除后逐条写进 `tools_note`，`run_code` 当场抛错 | I9 / R8 | `[机检]` + `[人]` |
 | EV3 | 工具面语义 | 把 `agent` / `delegate` 写进委派行 `allow` ⇒ WARN（策略越界）；把 `workflow` / `ralph` 写进 `allow` ⇒ ERROR（这两个名字不在 composition 的注册面里 ⇒ `names unknown global tool ...`）；在 `delegate` 的 `tools` 里点名 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` ⇒ 都不进子代理工具面（`BUILTIN_DENY`）；点名 `ask_user` ⇒ 进（它是子代理唯一的提问通道，出现在 `BUILTIN_DENY` 里即 ERROR）；点名 `notify_user` ⇒ 进 | I10 / I16 / I17 / R5 / R12 | `[机检]` + `[评]` |
@@ -57,6 +59,16 @@ last_reviewed: 2026-10-15
 
 **未观测**：`delegate` 的动态工具面是否真的落成子代理那次的可见工具目录（DV1 / DV2 的判据都还没量过）；量法：派一次子代理，在 `tools` 里混入一个未注册名与 `agent`，读返回的 `tools` / `tools_note`，再让子代理报一次它自己的工具目录。
 
+**已观测**（2026-12-18，本机 web profile，重装并重启 dsh 后的新会话）：`time-context` 在 turn 10 step 1 注入了一条 `source.kind = "time-context"`、`form: "snapshot"` 的持久 user 消息，正文为 `Time sampled while preparing turn 10, step 1: 2026-12-18T03:27:25+08:00[Asia/Shanghai]` / `Browser time zone for this request: Asia/Shanghai. …` / `Elapsed since the preceding model-visible message: 2m 29s.` —— 即 ISO 形状带偏移与 IANA 区、时区取浏览器（Asia/Shanghai）。同会话随后在 turn 12 step 27 又注入一条 `2026-12-18T03:37:31+08:00[Asia/Shanghai]`（距上一条约 10m 6s），10 分钟节流在本会话直接可见；更早的历史会话转写里也一直如此（`Elapsed since the preceding step context: 10m 0s` 一类；源：`~/.dsh/sessions/--D-dsh-plugins-dsh-adg-ptc--/*/session.v4.jsonl.zstd`，2026-11/12）。
+
+**未观测**：换浏览器时区后注入是否跟着变（时间戳里的区名应同步改变）；量法：切换浏览器时区后继续一轮，读下一条注入里的 `Browser time zone for this request` 与时间戳 `[区名]`。
+
+**已观测**（2026-12-18，同上会话）：加载 `office` 技能前本会话工具面里没有 `document_*`；调用 `skill({ name: "office" })` 之后，`document_render` / `document_convert` / `document_recalculate` 三件出现在**下一个 run_code 程序 / 后续轮次**的工具声明里（含完整 schema）—— 即"只在 `office` 技能加载后按 agent 注册"成立。注意 PTC 的 `tools` 是程序起始快照：同一个程序里 `document_render in tools` 恒为 false（本会话实测过这个假阴性），探测必须放到下一个程序里做。
+
+**未观测**：不加载就直接调用时具体返回的错误码与文案（应含 `UNKNOWN_TOOL`）；量法：在未加载 `office` 的新会话里直接调 `document_render`，读返回的错误码与文案。
+
+**已观测**（2026-12-18，同上会话）：技能目录里有 `dsh-doc`、没有 `dsh-upgrade-plugin`；`$DSH_HOME/skills/` 下 46 份用户技能照旧都在，且其中没有 `dsh-doc` / `dsh-upgrade-plugin` —— 故 `dsh-doc` 只能来自 `customSkillDirs` 指向的包内目录，`excludedSkills` 也确实隐去了 `dsh-upgrade-plugin`。
+
 ## 迁移矩阵
 
 行＝当前状态，列＝事件，格＝迁移后的状态（「—」＝不动，「非法」＝不允许，括号里是拒绝理由）。状态与判据见 [`design.md`](design.md) 的「PresetRevision」。
@@ -83,6 +95,7 @@ last_reviewed: 2026-10-15
 | `install.ps1` / `install.sh` 与 `dsh.profile.bundles` | 稳定落点目录名（每种味道一个，由 `tools/flavors.mjs` 的 `dirNameFor(key)` 推导、可用 `node tools/resolve-flavor.mjs --list` 现取，**不要写死**）与注册行里的 preset id `adg`；外加 `adg-delegate` 的三格（node_modules 真目录 + dependencies + `dsh.profile.bundles`） | 装上了但 profile 拿不到（光有依赖不算选中）；只装了 bundle 却没装 `adg-delegate` ⇒ 调度者手上没有任何委派工具 | 跑 PV8；再看该 profile 的 `dsh.profile.bundles` 是否含两个包名，并核对 `install.*` 2b / 4c 段 的断言 |
 | `subplugins/delegate/` 子插件 | `delegate` 的工具名与参数（`description` / `prompt` / `tools` / `persona` / `background`）、`ask_user` 的工具名与它的提问语义（owner＝派它的调度者）、`BUILTIN_DENY`（含"`ask_user` 不在里面"这条 `MUST_BE_AVAILABLE_TO_CHILDREN` 断言）、`tools_note` 的形状 | 调度 persona 教出插件不认的用法，或点名的工具静默失效 | `cd subplugins/delegate && node --test test` + 一次真实委派（DV1 / DV2） |
 | `subplugins/notify/` 子插件 | 委派时经 `delegate` 的 `tools` 给子代理的 `notify_user`（人工介入的**单向补充**；默认那条问人通道是 `adg-delegate` 的 `ask_user`，见上一行） | 插件没同时装 ⇒ 每次委派抛 `names unknown global tool "notify_user"` | `cd subplugins/notify && node --test test` + 一次真实委派让子代理调它 |
+| `tools/check-skill-root.mjs` | `skill-filesystem` 的 `customSkillDirs` 必须是「`- !!js <表达式>`」一项、`tool-skill` 的 `excludedSkills` 是纯名字列表 | 它退出 2（读不到形状）或把锚点错误报成解析失败 | 改这两个键后跑 PV10 / PV11 |
 
 
 ## 人工 review 项
@@ -100,6 +113,7 @@ last_reviewed: 2026-10-15
 | 非标准位置的同名 id | 只认「4 空格 + `- id: agent…`」，别处出现的同名行不被扫 |
 | 委派行内部空行后写的内容 | 块边界被切断，后半段不受检 |
 | `preset/preset.yml` 完全不看 | 兜底在生成器 exit 1 |
+| `customSkillDirs` 的列表项（`- !!js …`）与 `excludedSkills` 的名字 | 块扫描遇到 `- ` 列表项就停 ⇒ 这两处只被「行首形状 + 关键词」扫到；表达式到底解析出什么，只有 `tools/check-skill-root.mjs` 真求值才看得见 |
 
 **不许由"自检绿"单独支撑的结论**：preset 能挂载 / 已生效 / 子代理真的能调某工具 / 成本真的降了 / persona 语义正确 / 味道注入正确 / 老会话也换了组合。它唯一能单独支撑的结论是：**源文本里没有被发现"必然抛错"的形状**。
 

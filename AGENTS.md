@@ -12,6 +12,9 @@ Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派�
 # preset 静态自检（零依赖，逐行文本扫描）：exit 0 通过 / 1 有 ERROR / 2 读不到目标文件。
 # 它读的就是仓库里的 preset/agent.cordis.yml —— 那是唯一真相源，没有"已安装的第二份"可以传路径。
 node tools/check-preset.mjs
+# 技能根求值：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍（exit 0 / 1 / 2）。
+# 为什么非跑不可：check-preset 只扫形状，表达式到底解析出什么只有它看得见 —— 照抄 standard 的 baseUrl 写法会让整份 preset 变 broken。
+node tools/check-skill-root.mjs
 # 部署计划（子插件装哪些文件的唯一推导处）：给模块加删文件、改入口或 dsh.deploy.extra 之后跑 --verify。
 node tools/deploy-plan.mjs --verify
 node tools/deploy-plan.mjs --list
@@ -113,6 +116,7 @@ node tools/gen-preset-bundle.mjs
 |---|---|---|
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
 | 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。三件：`deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）、`install.ps1` 与 `install.sh` 都调用它、两份脚本里没有第二份手写清单。ERROR = 那份计划或脚本漏了文件（装进 profile 必然启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何 install.* 或给模块加删文件之后必跑** |
+| 技能根真能解析 | 机检：`node tools/check-skill-root.mjs` | exit 0。真实安装位置解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也对）、目录里其余技能都在 `tool-skill` 的 `excludedSkills` 里、拿不到 `profileContext` 时兜底不抛且指不到真实目录。`check-preset.mjs` 只扫形状，**这条表达式真解析出什么只有它看得见**（照抄 standard 的 `baseUrl` 会让整份 preset 变 broken） |
 | 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |

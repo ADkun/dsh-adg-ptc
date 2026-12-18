@@ -8,6 +8,7 @@
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
+| `preset-coverage` | 3 | 2026-12-18 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 1 | 2026-12-16 | `knowledge/agent-sediment-two-level-ledger.md` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
@@ -22,6 +23,7 @@
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `install` | 2 | 2026-12-16 | `findings/install/` |
+| `preset-coverage` | 2 | 2026-12-18 | `findings/preset-coverage/` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `test-seam` | 1 | 2026-12-16 | `findings/browser-half-no-mount-seam.md` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
