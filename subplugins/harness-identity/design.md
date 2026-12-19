@@ -23,6 +23,8 @@ last_reviewed: 2026-12-15
 
 - **三段固定段是"删除"，不是"替换"。** 这三段正文是空串，不是另一句话，渲染时整段被丢弃 —— 既不出现旧话，也不出现新话，也不留空行（见 3.3）。要给 Adg 会话加自定义开场白/提示，请另开一个自有 section 名的模块。（"删三段"与下面的"抹词"是两档能力，互不改写。）
 - **另有一档独立的"抹词"（保留但改词，见 3.6）。** 设置键 `harnessIdentityWordScrub`（默认开）：对被**保留**的提示词文本里的品牌指纹词逐词替换（不是删段），并把 `harness:source` / `app:web-surface` 那对 **`systemPrompt.context()` 值行**（`Current … checkout: "<路径>"` / `Current … Web GUI URL: "<url>"`，另一套机制见 3.4）整条删掉 —— 真实安装路径 / URL / checkout 本身就是指纹。抹词**关**时这两行走原样（与旧行为一致）。
+- **complete-persona 预设另走 sanitized shadow（见 3.7）。** `chat` / `minimal` 的 persona 段带 `complete:true`，平台在 waterfall 后按注册快照整条还原，普通抹词改不到它。本插件只在只读 `assemble` 探测到出厂锚点、且抹词开启时，按 agent scope 注册同名 `complete:true` 影子，正文为抹词后的原 persona。
+- **预设可在 agent 创建后切换**：DSH 先以默认 preset 建 agent，随后发 `agent-preset/selected`（实测新会话 seq 0 agentPreset=adg-ptc，seq 3 才 selected chat）。覆盖不能只在 `agent/created` 判一次：必须同时监听 `agent-preset/selected`，并按事件后的 preset 重新判定 complete persona。
 - **不改任何工具、不加任何能力。** 本插件不注册工具、不改写工具入参/结果，它只影响系统提示词里的几段。
 - **不碰非 `adg-ptc` 的会话。** 按 preset 身份逐 agent 判定（拿不到就不覆盖，见 3.1）；别的 preset / 别的 profile 的 agent 一个字都不动。
 
@@ -87,7 +89,7 @@ return presetId === 'adg-ptc';
 ### 3.5 段级豁免与 complete 保护（设置键 `harnessIdentitySectionExempt`）
 
 - **段级豁免**：`user-settings.mjs` 的 `readSectionExempt()` 每次 `agent/created` 现读设置文件的 `harnessIdentitySectionExempt`（与白名单同一份文件、同一种宽容读法）。值是「不过滤（豁免）」的段名数组；缺键 / 读不出 / 非数组 => `[]` ＝全部过滤（保持现状）。`shadowSections(exempt)` 跳过名单里的段 ⇒ 那些段保留（fail-open，不遮蔽）。插件升级后新增的段若不在名单里，默认仍被过滤。
-- **complete 保护（安全红线）**：`complete:true` 的段一旦被同名空段遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts` 不再走「只呈现该 complete 段」的分支（`sections: [completeSection]` 那一支），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。
+- **complete 保护（安全红线）**：`complete:true` 的段一旦被同名**空段**遮蔽，scoped 同名整条替换（`dsh-scope` 的 `src/store.ts`：按 name 整条覆盖，值就是整个 section 对象）会把那条 section 连同它的 `complete` 标志一并丢掉，于是 `dsh-system-prompt` 的 `src/index.ts` 不再走「只呈现该 complete 段」的分支（`sections: [completeSection]` 那一支），而是早返回 `{...transformed}`＝其余所有非空段；系统提示词因此变成「其余段拼起来」，**并不是空串**（空串只在 complete 段自身 `text` 本为空时出现，如 persona `prefix=''`）。而 `assemble()` 的输出（`AssembledSection`）不带 `complete` 标志，运行时无法判定。故 `section.mjs` 用静态名单 `COMPLETE_PROTECTED`（当前为空，属未来防御）硬性排除：`shadowSections` 永不遮蔽名单里的段，无论设置怎么写。设置页对名单里的段显示「受保护·不可过滤」并禁用复选框，并对「无法运行时判定 complete」统一给出警告。**唯一例外**是 3.7 的 sanitized complete shadow：它保留 `complete:true` 与 `interpolate:false`，正文是抹词后的原 persona，绝不变空段。
 - 生效方式不变：豁免名单在 `agent/created` 判定一次，**只对新建会话生效**，已在跑的旧会话不补挂。
 
 ### 3.6 抹词：保留但改词（设置键 `harnessIdentityWordScrub`，默认开）
@@ -97,13 +99,22 @@ return presetId === 'adg-ptc';
 - **词表（单点常量 `SCRUB_RULES`，顺序即语义）**：E1–E4 精确串 → E5–E7 英文正则 → C1–C4 中文正则。出处：上游 `yexi-by/dsh-unrestricted@v0.2.19`（commit `6380eea`）`src/rules.js` 的 `sanitizeSectionBrandText`；本仓自持副本、不 import 上游（两包各自发布）。**顺序不能乱**：E1–E4 必须在 E7（`\bDSH\b`）前，否则 `The DSH file sandbox` 会被拆成 `The the host runtime …`；C1（整句）必须在 C2/C3 前，否则被碎片规则拆碎；C4 用 `(?<![A-Za-z0-9_-])…(?![A-Za-z0-9_-])` 边界护住 `deepseek-chat` / `DeepSeek-V3` 之类模型 id。
 - **挂载点**：`agent/created` 判定为 adg-ptc 后，在 `agent.ctx` 上 `agentCtx.on('system-prompt/assemble', …)` 注册一个 **scoped** waterfall 监听器。该事件 `@mode waterfall`、scope-filtered（`scopeTarget`）：监听器只收到本 agent scope 的组装 ⇒ 与"删三段"同一条 fail-closed 白名单、同样逐 agent、随 scope 自动拆除。handler：`const original = await next()`（next 在 try 外）；`readWordScrub()` 为真则 `return scrubPresentation(original)`，否则原样返回；`scrubPresentation` 抛错则回退 `original`。
 - **`scrubPresentation`（纯函数）对一次 `PromptPresentation` 做两件事**：
-  - `sections`：逐条 `text = scrub(text)`，保留 order/name/complete/replacement/retire/interpolate 等一切其它字段（I12：complete 段**只可能被动词、绝不丢 complete 标志**；而平台在 waterfall 后会用注册时的 complete 快照把该段整条还原，所以对 complete 段的改写不会落地——见第 5 节，属平台保护，不是本插件越权）。
+  - `sections`：逐条 `text = scrub(text)`，保留 order/name/complete/replacement/retire/interpolate 等一切其它字段（I12：complete 段**只可能被动词、绝不丢 complete 标志**；而平台在 waterfall 后会用注册时的 complete 快照把该段整条还原，所以普通抹词对 complete 段不会落地——见第 5 节；要改 complete persona 必须走 3.7 的 sanitized shadow）。
   - `contexts`：先整条删掉 `HOST_IDENTITY_CONTEXTS`（`harness:source` / `app:web-surface` 两条值行——真实安装路径、URL、checkout 记号本身就是指纹）。其余把 `text = scrub(text)`；**命中则改名加 `:sanitized`**（`SANITIZED_SUFFIX`）。
 - **为什么 context 必须改名（关键坑）**：每步 `step()` 都会 `refreshContext(assembly)` 重新解析 contexts（`dsh-system-prompt` 的 `refreshContext`：对每条 `accepted`，`providers.get(accepted.name)` 命中就用 provider 的**原文**覆盖）。若只把 `sandbox:policy` 的 text 抹词、不改名，下一步它会被按原名 `sandbox:policy` 重新解析回带 "DSH" 的原文（brand 复现）；改名成 `sandbox:policy:sanitized` 后 `providers.get` 落空 ⇒ 保留已抹词的 accepted 值。sections 不受 refreshContext 影响（"Sections… retain the accepted assembly"，waterfall 不重跑），故不需要改名。**复核点（升级 dsh 时）**：这套改名只在「带品牌词的 context 非 `required:true`」时成立 —— 若平台把 `sandbox:policy` 改成 `required:true`，`refreshContext` 会对 required 未消费项按原名把 provider 原文补回来、brand 复现；升级后按第 5 节重核这条前提。
 - **开关**：`readWordScrub()` 每次组装现读设置文件（默认开；缺键/读不出/非布尔都回落到开）。改开关对**下一次组装**即生效（不需要重启、也不需要新会话）——因为 handler 在每次 assemble 现读现判。
 - **幂等与透传**：`scrub(scrub(x)) === scrub(x)`；非字符串 / 空串原样返回；不新增/不留空行（只替换既有文本里的子串）。
 - **不做**：不改 `sandbox:policy` 等 context 里的**工作目录根路径**（那是模型判断可写范围所需的功能信息，且不在本档范围——本档只中和两条值行）；不抹模型 id；不碰工具名/入参/结果。
 
+### 3.7 complete-persona shadow（chat / minimal）
+
+平台在 `assemble()` 最后把 complete 段按注册快照还原，因此 3.6 的 waterfall 抹词对 `chat` / `minimal` 的 persona 段无效。本插件用另一条路径处理它：
+
+- **识别**：`lib/complete-persona.mjs` 只登记两个出厂锚点：`chat` = `该助手为DeepSeek，由深度求索公司创造。`；`minimal` = `You are a helpful software engineer assistant.`。从只读 `ctx.systemPrompt.assemble({ scope: agent })` 探测 `deployment:persona-prefix`；`scope` 必须是 **agent scope key（agent 本身）**，不是 `agent.ctx`，否则只会拿到 global 默认 persona（实测 `You are a coding agent powered by the {{model}} model.`）。文本（可能是函数）必须以对应锚点开头；自定义子代理 persona 一律跳过。预设切换早期 assemble 可能仍返回旧 composition，探测不匹配时不得缓存失败，下一次组装必须重试。
+- **安装**：抹词开启时才做。把探测到的原 persona 用同一个 `scrub()` 抹词；若确实产生变化，就在 agent 自己的 scope 注册同名 section：`{ name: 'deployment:persona-prefix', order: 0, complete: true, interpolate: false, text: sanitized }`。同名 scoped 覆盖会替换平台 original，而 `complete:true` 让平台继续只呈现这一段；空文本遮蔽仍被 R11 禁止。
+- **开关与幂等**：`agentCtx -> undefined | null | { dispose } | { kind: 'transform', handle }` 的 WeakMap 记录探针状态；`undefined` 表示可探测，`null` 表示已探测但不装。每次 assemble 只在抹词开时触发一次 `ensure`，不会重复注册；抹词关时删除条目并递增 generation（挡住仍在飞的探针回写），同时卸载影子/清空 transform，恢复平台原 persona。重新开启会重新探测，因此同一会话关→开仍生效。探针失败、同 scope 重名、自定义 persona 都 fail-closed 不安装。
+- **与 dsh-unrestricted 共存**：`agent/created` 与 waterfall 中的 `ensure` 都经 `setImmediate` 延后一拍，让同批 listener 先跑完；dsh-unrestricted 在异步探测前就挂出共享 provisional 句柄，因此即使本插件的 listener 先注册，也会在延期后看到句柄并让出所有权。若用户在本插件已装静态影子后才打开 dsh-unrestricted 的逐会话开关，本插件会在 `agent[Symbol.for('adg.complete-persona.owner')]` 留下 `release()`，让对端先释放静态影子再注册；waterfall 也会在看到新句柄时主动让出并改写 transform。若 `agent[Symbol.for('adg.complete-persona.transform')]` 存在，则把 `scrub` 写进它的 `setTextTransform`，**不注册第二处同名 section**；抹词关时写 `undefined`。只有确认无对端句柄时才走自建影子路径。抹词规则仍只在本插件实现一份。
+- **不越界**：不 import `@deepseek-ai/*`，不注册工具，不改平台代码；只处理白名单内 `chat` / `minimal` 的 stock persona，不碰标准段的空文本遮蔽。
 ## 4. 不变量
 
 | # | 不变量 | 载体 |
@@ -119,9 +130,10 @@ return presetId === 'adg-ptc';
 | I9 | 零第三方依赖；Node `>= 22`；不 import 任何 `@deepseek-ai/*` | C4；`package.json` 无 `dependencies` |
 | I10 | 运行中的旧 agent 不补挂 —— section 只在 agent 创建那一刻注册一次 | [AGENTS.md](AGENTS.md) 的「生效方式」 |
 | I11 | 插件名 / 行 id / 包名三者一致（`adg-harness-identity`） | C1 / C3 |
-| I12 | `complete` 段绝不被遮蔽：`shadowSections` 跳过 `COMPLETE_PROTECTED`（静态名单，当前为空）；段级豁免只能减少遮蔽、不能增加 | S6 / W10 + [评] 读 `shadowSections` |
+| I12 | `complete` 段绝不被**空文本**遮蔽：`shadowSections` 跳过 `COMPLETE_PROTECTED`（静态名单，当前为空）；段级豁免只能减少遮蔽、不能增加。唯一例外是 I15 的 sanitized complete shadow | S6 / W10 + [评] 读 `shadowSections` |
 | I13 | 抹词（`scrubPresentation`）只对 adg-ptc agent 的 assemble 生效、受 `harnessIdentityWordScrub`（默认开）控制；不改写"三段固定段仍为空串"（I2）与 complete 保护（I12）；词表单点在 `lib/brand-scrub.mjs` 的 `SCRUB_RULES` | WS1–WS7 + [评] 读 `index.mjs` / `lib/brand-scrub.mjs` |
 | I14 | context 抹词必须改名（`:sanitized`）以躲过 `refreshContext` 按名重解析；两条值行在抹词开时整条删除、关时原样 | WS7 + 真实 `renderContextSections` 模拟 |
+| I15 | `chat`/`minimal` 的 stock complete persona 只能由 3.7 的 sanitized shadow 处理：保留 `complete:true` / `interpolate:false`，命中出厂锚点才装，抹词关即卸载；自定义 persona 不装 | CP1–CP3 / W11–W25 + [评] 读 `index.mjs` / `lib/complete-persona.mjs` |
 
 ## 5. 平台契约速查（升级 dsh 后重核这几条）
 
@@ -138,7 +150,7 @@ return presetId === 'adg-ptc';
 - **空文本被丢弃**：`renderPrompt` `sections.map(s=>s.interpolate===false?s.text:interpolate(s.text)).filter(text=>text.length>0).join('\n\n')`。
 - `ctx.systemPrompt.section({name, order, text})` —— `text` 是 `string | ((context) => string)`；本模块用空串常量。
 - **`system-prompt/assemble` 是 presentation waterfall**：`@mode waterfall`，签名 `(assembly: PromptPresentation, context: AssembleContext, next) => Promise<PromptPresentation>`；`PromptPresentation = { sections: AssembledSection[], contexts: AssembledContext[], variables }`；scope-filtered（`scopeTarget(this, scope)`：注册在 `agent.ctx` 的 scoped 监听器只收到本 scope 的组装；`scopeTarget` 的过滤逻辑是「监听器 scope 标签等于、或被包含在组装 scope 链里」才触发）。
-- **complete 段在 waterfall 后被还原**：`assemble()` 末尾 `if (completeSection !== undefined) presentation.sections = [completeSection]`（注册时快照）——middleware 对 complete 段的改写不落地、也不能增删它。
+- **complete 段在 waterfall 后被还原**：`assemble()` 末尾 `if (completeSection !== undefined) presentation.sections = [completeSection]`（注册时快照）——middleware 对 complete 段的改写不落地、也不能增删它；要改 complete persona 必须在注册层用 sanitized complete shadow（3.7），且保留 `complete:true`。
 - **`refreshContext(assembly)` 每步重解析 contexts**：`for (const accepted of assembly.contexts)`：`providers.get(accepted.name)` 命中则用 provider 原文覆盖、`undefined` 则保留 accepted —— 故 context 抹词必须改名（见 3.6）；`AssembledContext = { name, text, interpolate? }`；sections 不在此重解析。
 
 ## 6. 未观测项
@@ -148,4 +160,5 @@ return presetId === 'adg-ptc';
 - **未观测**：平台是否会在同一 agent 上重复触发 `agent/created`（若重复触发，第二次 `section()` 会因同 scope 重名抛错，但被 try/catch 吞掉、第一次注册仍生效）；量法：查 dsh 日志里同一 agent 的 `agent/created` 次数，并确认那三段仍然消失。
 - **未观测**：dsh 升级后三段的名字 / 是否仍由 global 层注册 / 是否仍按 `text.length>0` 过滤空段；量法：升级后跑本模块单测（S2/S3/C5 钉住名字与 order），并在真会话里确认三段仍消失。
 - **未观测**：真实会话里抹词是否对保留段与 `sandbox:policy` 生效、两条 `harness:source`/`app:web-surface` 值行是否消失。量法：重启 dsh + 新建 Adg 会话，读系统提示词（section）与 runtime-context 快照（值行），确认不含 `DeepSeek` / `DSH` / `checkout` / `深度求索`。
+- **未观测**：`chat` / `minimal` 的 sanitized complete shadow 在真实 DSH 会话里是否覆盖 waterfall 后的注册快照。量法：新会话里读系统提示词，确认 persona 已是中性说法、其它段未被拉回；关闭抹词后新会话恢复出厂 persona。
 - **未观测**：`agent.ctx.on('system-prompt/assemble')` 的 scoped 监听器在真实 cordis 里是否只收到本 agent 的组装（`scopeTarget` 过滤）。量法：同一进程开一个非 adg-ptc 会话，确认其系统提示词里品牌词仍在（未被本插件抹）。

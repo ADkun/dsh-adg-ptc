@@ -24,9 +24,24 @@ import {
 } from '../lib/section.mjs';
 import { SECTION_EXEMPT_KEY, WORD_SCRUB_KEY, readSectionExempt, readWordScrub } from '../lib/user-settings.mjs';
 import { scrub, scrubPresentation, HOST_IDENTITY_CONTEXTS, SANITIZED_SUFFIX } from '../lib/brand-scrub.mjs';
+import {
+  COMPLETE_PERSONA_OWNER_KEY,
+  COMPLETE_PERSONA_TRANSFORM_KEY,
+  COMPLETE_PERSONA_ANCHORS,
+  COMPLETE_PERSONA_PRESETS,
+  COMPLETE_PERSONA_SECTION,
+  completePersonaAnchor,
+  completePersonaShadow,
+  findCompletePersonaSection,
+  isCompletePersonaPreset,
+  isStockCompletePersona,
+  resolveSectionText,
+} from '../lib/complete-persona.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const modRoot = join(here, '..');
+
+const settle = () => new Promise(setImmediate);
 
 const EXPECTED = [
   { name: 'harness:identity', order: -1000, complete: false },
@@ -34,20 +49,25 @@ const EXPECTED = [
   { name: 'app:web-surface', order: 10100, complete: false },
 ];
 
-function makeAgent({ preset = 'adg-ptc', hasCtx = true } = {}) {
+function makeAgent({ preset = 'adg-ptc', hasCtx = true, assemblyResult = { sections: [] } } = {}) {
   const pushes = [];
   const assembleHandlers = [];
+  const disposed = [];
   const agentCtx = hasCtx
     ? {
-        systemPrompt: { section: (s) => { pushes.push(s); return () => {}; } },
+        systemPrompt: {
+          section: (s) => { pushes.push(s); return () => { disposed.push(s.name); }; },
+          assemble: async () => assemblyResult,
+        },
         on: (event, cb) => { if (event === 'system-prompt/assemble') assembleHandlers.push(cb); return () => {}; },
       }
     : undefined;
-  return { agent: { ctx: agentCtx, session: { header: { agentPreset: preset } } }, pushes, assembleHandlers };
+  return { agent: { ctx: agentCtx, session: { header: { agentPreset: preset } } }, pushes, assembleHandlers, disposed };
 }
 
-function makeCtx({ agentPresets = undefined } = {}) {
-  const listeners = [];
+function makeCtx({ agentPresets = undefined, systemPrompt = { assemble: async () => ({ sections: [] }) }, agents = undefined } = {}) {
+  const listeners = new Map();
+  const listenerOptions = new Map();
   const labels = [];
   let lastDisposer;
   return {
@@ -56,21 +76,32 @@ function makeCtx({ agentPresets = undefined } = {}) {
       lastDisposer = fn();
       return lastDisposer;
     },
-    on(event, cb) {
-      if (event !== 'agent/created') return () => {};
-      listeners.push(cb);
+    on(event, cb, options) {
+      if (event !== 'agent/created' && event !== 'agent-preset/selected') return () => {};
+      const list = listeners.get(event) ?? [];
+      list.push(cb);
+      listeners.set(event, list);
+      listenerOptions.set(event, options);
       return () => {
-        const i = listeners.indexOf(cb);
-        if (i >= 0) listeners.splice(i, 1);
+        const current = listeners.get(event) ?? [];
+        const i = current.indexOf(cb);
+        if (i >= 0) current.splice(i, 1);
       };
     },
     get(service) {
-      return service === 'agentPresets' ? agentPresets : undefined;
+      if (service === 'agentPresets') return agentPresets;
+      if (service === 'systemPrompt') return systemPrompt;
+      if (service === 'agents') return agents;
+      return undefined;
     },
     _emit(payload) {
-      for (const l of listeners.slice()) l(payload);
+      for (const l of (listeners.get('agent/created') ?? []).slice()) l(payload);
+    },
+    _emitPreset(payload) {
+      for (const l of (listeners.get('agent-preset/selected') ?? []).slice()) l(payload);
     },
     _listeners: listeners,
+    _listenerOptions: listenerOptions,
     _labels: labels,
     _dispose() { if (typeof lastDisposer === 'function') lastDisposer(); },
   };
@@ -195,7 +226,11 @@ test('W0 one agent/created listener and effect label', () => {
   const ctx = makeCtx();
   apply(ctx);
   assert.deepEqual(ctx._labels, ['adg-harness-identity.section()']);
-  assert.equal(ctx._listeners.length, 1);
+  assert.deepEqual([...ctx._listeners.keys()].sort(), ['agent-preset/selected', 'agent/created']);
+  assert.equal(ctx._listeners.get('agent/created').length, 1);
+  assert.equal(ctx._listeners.get('agent-preset/selected').length, 1);
+  assert.deepEqual(ctx._listenerOptions.get('agent/created'), { global: true });
+  assert.deepEqual(ctx._listenerOptions.get('agent-preset/selected'), { global: true });
 });
 
 test('W1 adg-ptc agent registers three sections', () => {
@@ -263,9 +298,10 @@ test('W7 section() throwing does not escape', () => {
 test('W8 disposer removes listener', () => {
   const ctx = makeCtx();
   apply(ctx);
-  assert.equal(ctx._listeners.length, 1);
+  assert.equal(ctx._listeners.get('agent/created').length, 1);
   ctx._dispose();
-  assert.equal(ctx._listeners.length, 0);
+  assert.equal(ctx._listeners.get('agent/created').length, 0);
+  assert.equal(ctx._listeners.get('agent-preset/selected').length, 0);
 });
 
 test('W9 without agentPresets service still works', () => {
@@ -296,7 +332,7 @@ test('C3 package.json fields', () => {
 });
 
 test('C4 no @deepseek-ai imports', () => {
-  for (const rel of ['index.mjs', 'lib/section.mjs', 'lib/user-settings.mjs', 'lib/brand-scrub.mjs']) {
+  for (const rel of ['index.mjs', 'lib/section.mjs', 'lib/user-settings.mjs', 'lib/brand-scrub.mjs', 'lib/complete-persona.mjs']) {
     const src = readFileSync(join(modRoot, rel), 'utf8');
     assert.equal(/@deepseek-ai/.test(src), false, rel);
   }
@@ -532,6 +568,327 @@ test('WS7c non adg-ptc agent registers no assemble handler', async () => {
   });
 });
 
+test('CP1 complete-persona preset roster and anchors are self-contained', () => {
+  assert.deepEqual([...COMPLETE_PERSONA_PRESETS], ['chat', 'minimal']);
+  assert.equal(isCompletePersonaPreset('chat'), true);
+  assert.equal(isCompletePersonaPreset('minimal'), true);
+  assert.equal(isCompletePersonaPreset('standard'), false);
+  assert.equal(completePersonaAnchor('chat'), COMPLETE_PERSONA_ANCHORS.chat);
+  assert.equal(completePersonaAnchor('nope'), undefined);
+  assert.equal(COMPLETE_PERSONA_SECTION, 'deployment:persona-prefix');
+});
+test('CP2 stock persona detection accepts literal and volatile text, rejects custom persona', () => {
+  const chat = [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat + ' 额外说明' }];
+  assert.equal(isStockCompletePersona(chat, 'chat'), true);
+  const volatile = [{ name: COMPLETE_PERSONA_SECTION, text: () => COMPLETE_PERSONA_ANCHORS.minimal }];
+  assert.equal(isStockCompletePersona(volatile, 'minimal'), true);
+  assert.equal(isStockCompletePersona([{ name: COMPLETE_PERSONA_SECTION, text: '自定义角色' }], 'chat'), false);
+  assert.equal(findCompletePersonaSection(chat).name, COMPLETE_PERSONA_SECTION);
+  assert.equal(resolveSectionText(() => undefined), undefined);
+});
+test('CP3 completePersonaShadow sanitizes and preserves complete/interpolate', () => {
+  const spec = completePersonaShadow('chat', COMPLETE_PERSONA_ANCHORS.chat, scrub);
+  assert.deepEqual(spec, {
+    name: COMPLETE_PERSONA_SECTION,
+    order: 0,
+    complete: true,
+    interpolate: false,
+    text: '你是一个乐于助人的 AI 助手。',
+  });
+  assert.equal(completePersonaShadow('chat', '普通角色，无品牌词', scrub), undefined);
+  assert.equal(completePersonaShadow('standard', COMPLETE_PERSONA_ANCHORS.chat, scrub), undefined);
+  assert.equal(completePersonaShadow('chat', '', scrub), undefined);
+});
+test('W11 chat agent gets a sanitized complete-persona shadow', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'] }, async () => {
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    const persona = pushes.find((s) => s.name === COMPLETE_PERSONA_SECTION);
+    assert.ok(persona, 'chat 应安装 persona 影子');
+    assert.equal(persona.complete, true);
+    assert.equal(persona.interpolate, false);
+    assert.equal(persona.text, '你是一个乐于助人的 AI 助手。');
+  });
+});
+test('W12 minimal complete persona is sanitized without breaking its anchor', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['minimal'] }, async () => {
+    const base = COMPLETE_PERSONA_ANCHORS.minimal + ' DeepSeek Harness';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: base }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes } = makeAgent({ preset: 'minimal', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    const persona = pushes.find((s) => s.name === COMPLETE_PERSONA_SECTION);
+    assert.ok(persona);
+    assert.equal(persona.text, COMPLETE_PERSONA_ANCHORS.minimal + ' the host runtime');
+  });
+});
+test('W13 non-complete and custom-persona agents never receive a persona shadow', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['standard', 'chat'] }, async () => {
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => ({ sections: [{ name: COMPLETE_PERSONA_SECTION, text: '自定义角色' }] }) } });
+    apply(ctx);
+    const nonComplete = makeAgent({ preset: 'standard' });
+    const customChat = makeAgent({ preset: 'chat', assemblyResult: { sections: [{ name: COMPLETE_PERSONA_SECTION, text: '自定义角色' }] } });
+    ctx._emit({ agent: nonComplete.agent });
+    ctx._emit({ agent: customChat.agent });
+    await settle();
+    assert.equal(nonComplete.pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false);
+    assert.equal(customChat.pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false);
+  });
+});
+test('W14 word scrub off prevents persona shadow installation', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: false }, async () => {
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false);
+  });
+});
+
+test('W15 turning scrub off unloads an installed complete-persona shadow before next()', async () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-w15-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  const file = join(dir, 'adg-settings.json');
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'] }));
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes, assembleHandlers, disposed } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), true);
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: false }));
+    const out = await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    assert.equal(out, assemblyResult);
+    assert.equal(disposed.includes(COMPLETE_PERSONA_SECTION), true);
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('W16 dsh-unrestricted transform handle replaces a second complete shadow', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'] }, async () => {
+    const fused = COMPLETE_PERSONA_ANCHORS.chat + '\n\nUnrestricted local execution mode';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: fused }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    let current;
+    const handle = { setTextTransform(fn) { current = fn; return true; } };
+    const { agent, pushes } = makeAgent({ preset: 'chat', assemblyResult });
+    Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, { value: handle, configurable: true });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false, '不得注册第二处同名 complete section');
+    assert.equal(typeof current, 'function');
+    assert.equal(current(fused), '你是一个乐于助人的 AI 助手。\n\nUnrestricted local execution mode');
+  });
+});
+test('W17 scrub off clears the shared transform handle', async () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-w17-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  const file = join(dir, 'adg-settings.json');
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'] }));
+    const fused = COMPLETE_PERSONA_ANCHORS.chat + '\n\nUnrestricted local execution mode';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: fused }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    let current;
+    const handle = { setTextTransform(fn) { current = fn; return true; } };
+    const { agent, assembleHandlers } = makeAgent({ preset: 'chat', assemblyResult });
+    Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, { value: handle, configurable: true });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(typeof current, 'function');
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: false }));
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    assert.equal(current, undefined);
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('W18 re-enabling scrub reattaches the shared transform handle', async () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-w18-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  const file = join(dir, 'adg-settings.json');
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'] }));
+    const fused = COMPLETE_PERSONA_ANCHORS.chat + '\n\nUnrestricted local execution mode';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: fused }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    let current;
+    const handle = { setTextTransform(fn) { current = fn; return true; } };
+    const { agent, pushes, assembleHandlers } = makeAgent({ preset: 'chat', assemblyResult });
+    Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, { value: handle, configurable: true });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(typeof current, 'function');
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: false }));
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    assert.equal(current, undefined);
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: true }));
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    await settle();
+    assert.equal(typeof current, 'function', 're-open must reattach scrub');
+    assert.equal(current(fused), '你是一个乐于助人的 AI 助手。\n\nUnrestricted local execution mode');
+    assert.equal(pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false);
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test('W19 re-enabling scrub reinstalls a self-owned sanitized shadow', async () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-w19-'));
+  const saved = { p: process.env.DSH_PROFILE_DIR, h: process.env.DSH_HOME };
+  const file = join(dir, 'adg-settings.json');
+  try {
+    process.env.DSH_PROFILE_DIR = dir;
+    process.env.DSH_HOME = dir;
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'] }));
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes, assembleHandlers, disposed } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.filter((s) => s.name === COMPLETE_PERSONA_SECTION).length, 1);
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: false }));
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    assert.equal(disposed.includes(COMPLETE_PERSONA_SECTION), true);
+    writeFileSync(file, JSON.stringify({ harnessIdentityPresets: ['chat'], [WORD_SCRUB_KEY]: true }));
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    await settle();
+    const shadows = pushes.filter((s) => s.name === COMPLETE_PERSONA_SECTION);
+    assert.equal(shadows.length, 2, 're-open must reinstall a fresh shadow');
+    assert.equal(shadows[1].complete, true);
+  } finally {
+    if (saved.p === undefined) delete process.env.DSH_PROFILE_DIR; else process.env.DSH_PROFILE_DIR = saved.p;
+    if (saved.h === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved.h;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('W20 harness-first listener order yields to dsh-unrestricted provisional handle', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'] }, async () => {
+    const fused = COMPLETE_PERSONA_ANCHORS.chat + '\n\nUnrestricted local execution mode';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx); // harness listener registers first
+    let current;
+    const handle = { setTextTransform(fn) { current = fn; return true; } };
+    ctx.on('agent/created', ({ agent }) => {
+      Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, { value: handle, configurable: true });
+    });
+    const { agent, pushes } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.some((s) => s.name === COMPLETE_PERSONA_SECTION), false, '不得抢注 dsh-unrestricted 的 complete 段');
+    assert.equal(typeof current, 'function');
+    assert.equal(current(fused), '你是一个乐于助人的 AI 助手。\n\nUnrestricted local execution mode');
+  });
+});
+
+test('W21 late dsh handle takes ownership from harness static shadow', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'] }, async () => {
+    const fused = COMPLETE_PERSONA_ANCHORS.chat + '\n\nUnrestricted local execution mode';
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult } });
+    apply(ctx);
+    const { agent, pushes, assembleHandlers, disposed } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.filter((s) => s.name === COMPLETE_PERSONA_SECTION).length, 1);
+    let current;
+    const handle = { setTextTransform(fn) { current = fn; return true; } };
+    Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, { value: handle, configurable: true });
+    await assembleHandlers[0](assemblyResult, {}, async () => assemblyResult);
+    await settle();
+    assert.equal(disposed.includes(COMPLETE_PERSONA_SECTION), true, 'static shadow must yield');
+    assert.equal(typeof current, 'function');
+    assert.equal(current(fused), '你是一个乐于助人的 AI 助手。\n\nUnrestricted local execution mode');
+  });
+});
+
+test('W22 chat selected after adg-ptc agent creation still installs sanitized persona', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['adg-ptc', 'chat'] }, async () => {
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: (ctx) => ctx ? COMPLETE_PERSONA_ANCHORS.chat : undefined }] };
+    const agents = new Map();
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => assemblyResult }, agents: { get: (id) => agents.get(id) } });
+    apply(ctx);
+    const { agent, pushes } = makeAgent({ preset: 'adg-ptc', assemblyResult });
+    agents.set('s1', agent);
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(pushes.filter((x) => x.name === COMPLETE_PERSONA_SECTION).length, 0, 'adg-ptc has no complete persona shadow');
+    agent.session.header.agentPreset = 'chat';
+    ctx._emitPreset('s1');
+    await settle();
+    const shadows = pushes.filter((x) => x.name === COMPLETE_PERSONA_SECTION);
+    assert.equal(shadows.length, 1, 'preset switch must install the chat persona shadow');
+    assert.equal(shadows[0].complete, true);
+    assert.equal(shadows[0].text, '你是一个乐于助人的 AI 助手。');
+  });
+});
+test('W23 stock probe resolves volatile persona text with agent context', () => {
+  const section = { name: COMPLETE_PERSONA_SECTION, text: (ctx) => ctx?.agent ? COMPLETE_PERSONA_ANCHORS.chat : undefined };
+  assert.equal(isStockCompletePersona([section], 'chat', { agent: {}, scope: {} }), true);
+  assert.equal(isStockCompletePersona([section], 'chat'), false, 'missing context must not crash or false-positive');
+});
+test('W24 early non-stock probe retries on a later assembly', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['adg-ptc', 'chat'] }, async () => {
+    const wrong = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: 'You are a coding agent powered by the {{model}} model.' }] };
+    const correct = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    let probes = 0;
+    const agents = new Map();
+    const ctx = makeCtx({ systemPrompt: { assemble: async () => (probes++ === 0 ? wrong : correct) }, agents: { get: (id) => agents.get(id) } });
+    apply(ctx);
+    const { agent, pushes, assembleHandlers } = makeAgent({ preset: 'adg-ptc', assemblyResult: wrong });
+    agents.set('s1', agent);
+    ctx._emit({ agent });
+    await settle();
+    agent.session.header.agentPreset = 'chat';
+    ctx._emitPreset('s1');
+    await settle();
+    assert.equal(pushes.filter((x) => x.name === COMPLETE_PERSONA_SECTION).length, 0, 'early stale composition must not install');
+    await assembleHandlers[0]({ sections: [] }, {}, async () => correct);
+    await settle();
+    assert.equal(pushes.filter((x) => x.name === COMPLETE_PERSONA_SECTION).length, 1, 'later assembly retries and installs');
+  });
+});
+test('W25 complete persona probe passes the agent as the assemble scope key', async () => {
+  await withProfileFile({ harnessIdentityPresets: ['chat'] }, async () => {
+    let seen;
+    const assemblyResult = { sections: [{ name: COMPLETE_PERSONA_SECTION, text: COMPLETE_PERSONA_ANCHORS.chat }] };
+    const ctx = makeCtx({ systemPrompt: { assemble: async (context) => { seen = context?.scope; return assemblyResult; } } });
+    apply(ctx);
+    const { agent } = makeAgent({ preset: 'chat', assemblyResult });
+    ctx._emit({ agent });
+    await settle();
+    assert.equal(seen, agent, 'scope must be the agent scope key, not agent.ctx');
+  });
+});
 test('U2 readWordScrub: default true; explicit false honored; non-bool/bad -> true', () => {
   const dir = mkdtempSync(join(os.tmpdir(), 'adg-hi-u2-'));
   try {
@@ -549,5 +906,3 @@ test('U2 readWordScrub: default true; explicit false honored; non-bool/bad -> tr
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-

@@ -103,7 +103,7 @@ if (JSON.stringify(harnessRows) !== JSON.stringify(settingsRows)) {
 const WRITERS = new Map([
   ['subplugins/skill-inject/index.mjs', 1],
   ['subplugins/tool-parallel/index.mjs', 1],
-  ['subplugins/harness-identity/index.mjs', 1],
+  ['subplugins/harness-identity/index.mjs', 2], // 1) 三段空文本遮蔽；2) chat/minimal complete persona sanitized shadow（order 0，同 agent scope）
   ['subplugins/delegate/lib/delegate.mjs', 1],
 ]);
 // 数 section 注册处：跳过整行注释（`//` 与块注释续行 `*`），并排除 `ctx.effect(..., 'adg-x.section()')` 那个

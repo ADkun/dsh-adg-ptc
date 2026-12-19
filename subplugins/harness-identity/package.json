@@ -11,13 +11,15 @@
     "./lib/section.mjs": "./lib/section.mjs",
     "./lib/user-settings.mjs": "./lib/user-settings.mjs",
     "./lib/brand-scrub.mjs": "./lib/brand-scrub.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./lib/complete-persona.mjs": "./lib/complete-persona.mjs"
   },
   "files": [
     "index.mjs",
     "lib/section.mjs",
     "lib/user-settings.mjs",
     "lib/brand-scrub.mjs",
+    "lib/complete-persona.mjs",
     "lib/settings-file.mjs",
     "cordis.patch.yml",
     "AGENTS.md",
