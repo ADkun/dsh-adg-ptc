@@ -43,7 +43,7 @@ export const CONTEXT_TOOL_GROUPS = Object.freeze([
     key: 'dsh-adg-compact',
     package: 'dsh-adg-compact',
     // 本 preset 自己的压缩插件：折叠 / 回读 / 预算额度 —— 子代理"翻旧账"要用的就是这一组。
-    tools: Object.freeze(['fold', 'unfold', 'recall', 'budget', 'delay']),
+    tools: Object.freeze(['fold', 'unfold', 'recall', 'budget', 'delay', 'stash']),
   }),
 ]);
 

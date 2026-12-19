@@ -14,8 +14,8 @@ import test from 'node:test';
 import { CONTEXT_TOOL_GROUPS, contextToolNames } from '../lib/context-tools.mjs';
 import { BUILTIN_DENY, CONTINUATION_TOOL, createChildFaces, delegate, planToolFilter, toolsNote } from '../lib/delegate.mjs';
 
-/** 一份典型 profile 的可用全局工具名：五个内置禁用名 + 六个上下文工具 + 两个任务能力。 */
-const CTX_TOOLS = ['compress', 'fold', 'unfold', 'recall', 'budget', 'delay'];
+/** 一份典型 profile 的可用全局工具名：五个内置禁用名 + 七个上下文工具 + 两个任务能力。 */
+const CTX_TOOLS = ['compress', 'fold', 'unfold', 'recall', 'budget', 'delay', 'stash'];
 const KNOWN = [
   'Read',
   'Bash',
@@ -35,7 +35,7 @@ test('C1 目录表只有一份；contextToolNames 只回本进程真注册过的
     ['billion-context', 'save-token', 'compaction-weave', 'dsh-adg-compact'],
   );
   assert.ok(Object.isFrozen(CONTEXT_TOOL_GROUPS));
-  assert.deepEqual([...CONTEXT_TOOL_GROUPS[3].tools], ['fold', 'unfold', 'recall', 'budget', 'delay']);
+  assert.deepEqual([...CONTEXT_TOOL_GROUPS[3].tools], ['fold', 'unfold', 'recall', 'budget', 'delay', 'stash']);
   // package 是给安装期探测（tools/flavors.mjs）用的：装了哪个 bundle 才需要补哪一组。
   assert.equal(CONTEXT_TOOL_GROUPS[3].package, 'dsh-adg-compact');
 
@@ -57,8 +57,8 @@ test('C2 工具计划：调用方点名的在前、自动补的在后，重复�
 
   // 调用方自己点名过 fold：位置留在点名处，自动补里不再重复
   const named = planToolFilter(['fold', 'Read'], new Set(KNOWN));
-  assert.deepEqual(named.tools, ['fold', 'Read', 'compress', 'unfold', 'recall', 'budget', 'delay', 'send_message']);
-  assert.deepEqual(named.autoAdded, ['compress', 'unfold', 'recall', 'budget', 'delay']);
+  assert.deepEqual(named.tools, ['fold', 'Read', 'compress', 'unfold', 'recall', 'budget', 'delay', 'stash', 'send_message']);
+  assert.deepEqual(named.autoAdded, ['compress', 'unfold', 'recall', 'budget', 'delay', 'stash']);
   assert.equal(named.namedCount, 2);
 });
 
@@ -90,7 +90,7 @@ test('C4 tools_note：真补入了才加一句，位置在「只保留…」之�
   const note = toolsNote(planToolFilter(['Read', 'Bash', 'nosuch_tool'], new Set(KNOWN)));
   // 只列调用方点名的两个：自动补入与续接通道各由下面两句点名（三句并集＝完整工具面）
   assert.match(note, /^只保留你点名的 2 个：Read、Bash；/);
-  assert.match(note, /另自动补入上下文工具 6 个：compress、fold、unfold、recall、budget、delay/);
+  assert.match(note, /另自动补入上下文工具 7 个：compress、fold、unfold、recall、budget、delay、stash/);
   assert.ok(note.indexOf('只保留') < note.indexOf('另自动补入'), '自动补入那句排在「只保留」之后');
   assert.ok(note.indexOf('另自动补入') < note.indexOf('忽略了'), '自动补入那句排在「忽略了」之前');
   assert.match(note, /忽略了 1 个点名的名字：nosuch_tool（这次没有这个工具名）/);
@@ -102,13 +102,13 @@ test('C5 tools_note：没补入就一字不加（N=0）；空清单先说"没有
   assert.doesNotMatch(lean, /自动补入/);
   // 省略 tools 是"不过滤"，本来就没有 allow 可补
   assert.doesNotMatch(toolsNote(planToolFilter(undefined, new Set(KNOWN))), /自动补入/);
-  // 调用方点名了全部六个：自动补入数为 0，同样不加
+  // 调用方点名了全部七个：自动补入数为 0，同样不加
   assert.doesNotMatch(toolsNote(planToolFilter(['Read', ...CTX_TOOLS], new Set(KNOWN))), /自动补入/);
 
   // 空清单：先说"没点名任务能力"（不谎称"什么工具都没有"），再报告补进来的那几个
   const empty = toolsNote(planToolFilter([], new Set(KNOWN)));
   assert.match(empty, /^空清单：本次不下发任何任务能力/);
-  assert.match(empty, /另自动补入上下文工具 6 个：compress、fold、unfold、recall、budget、delay/);
+  assert.match(empty, /另自动补入上下文工具 7 个：compress、fold、unfold、recall、budget、delay、stash/);
 });
 /**
  * 一套最小夹具：假 runtime + 假子代理（只记 `restrict`），模拟平台真实时序 —— 子代理一被
@@ -156,7 +156,7 @@ test('C6 端到端：restrict 收到的 allow、回报的 tools、tools_note 说
   // 真的这么下发的（不是只在回报里说）：能力面与回报逐项相同
   assert.deepEqual(fx.restrict[0].allow, out.tools);
   assert.deepEqual(fx.restrict[0].deny, [...BUILTIN_DENY]);
-  assert.match(out.tools_note, /另自动补入上下文工具 6 个：compress、fold、unfold、recall、budget、delay/);
+  assert.match(out.tools_note, /另自动补入上下文工具 7 个：compress、fold、unfold、recall、budget、delay、stash/);
 
   // 空清单派一个：一个任务能力都不给，上下文工具与续接通道照留
   const empty = fixture();

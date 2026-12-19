@@ -68,9 +68,9 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | D40 | 同 scope 重复注册（影子幂等） | 假 `register` 照真实现的样子在第二次同名注册时抛 `tool "send_message" is already registered in this scope` ⇒ `shadowSendMessage` 仍返回 `'shadowed'`，注册条目只有一条；同一次 `applyChildFace` 连贴两次都返回 `['toolFilter','persona','shadowSendMessage']`（第二次不降级成失败）；两次都真调了 `register`（幂等是吞重复注册，不是跳过调用） | I17b | D40 |
 | D41 | 注册抛别的错误 | 假 `register` 抛与重复注册无关的错误 ⇒ `shadowSendMessage` **照抛**（不拿幂等当挡箭牌）；`createChildFaces().applyFor` 仍不抛、`status` 记 `failed` 并留原始错误（与 D34 / D39 同一纪律） | I17b / I9 | D41 |
 | C1 | `CONTEXT_TOOL_GROUPS` / `contextToolNames` | 目录表四组、冻结、组键与 `tools/flavors.mjs` 的构建期组一致；`contextToolNames` 只回对照表里有的名字、按目录顺序（不受 `Set` 插入顺序影响）、一个都没装时回空数组 | I19 | `test/context-tools.test.mjs` C1 |
-| C2 | `planToolFilter` | 点名在前、自动补的在后（`['Read','Bash']` ⇒ `Read、Bash、六个上下文工具、send_message`）；`autoAdded` 与 `tools` 里补进来的那几个一致；`filter.allow` 与 `tools` 是同一份；点名过的 `fold` 留在点名处、不重复追加 | I19 / I17 | C2 |
+| C2 | `planToolFilter` | 点名在前、自动补的在后（`['Read','Bash']` ⇒ `Read、Bash、七个上下文工具、send_message`）；`autoAdded` 与 `tools` 里补进来的那几个一致；`filter.allow` 与 `tools` 是同一份；点名过的 `fold` 留在点名处、不重复追加 | I19 / I17 | C2 |
 | C3 | `planToolFilter` 的特殊分支 | 省略 `tools` ⇒ `autoAdded` 为空、滤镜只有 `deny`；`tools: []` ⇒ 只剩上下文工具 + `send_message`、`namedCount === 0`；瘦 profile（`['Read','delegate']`）⇒ 补不出东西也不报错；点名的未知名只进 `ignored`，自动补来的名字不混进去 | I19 / I3 | C3 |
-| C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 6 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `send_message`） | I19 | C4 |
+| C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 7 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `send_message`） | I19 | C4 |
 | C5 | `toolsNote` 的 N=0 | 没补入（相关插件都没装 / 调用方已点名全部上下文工具 / 省略了 `tools`）⇒ 一个字都不加；空清单先写「空清单：本次不下发任何任务能力」，再报补入的那几个 | I19 | C5 |
 | C6 | `delegate` 端到端（假 subagents + 假 services） | `restrict` 收到的 `allow`、回报的 `tools`、`tools_note` 里那句说的是**同一份**清单；空清单只留机制件；省略 `tools` 时不下发 `allow`；瘦 profile 与改造前逐字一致 | I19 / I16 | C6 |
 | MS1–MS8 | 纯函数：路由读取与校验 | 空串当没传；关了却传 ⇒ `MODEL_SELECTION_DISABLED`；成对规则 ⇒ `INVALID_MODEL_REQUEST`；命中白名单叠加、未命中 `MODEL_ROUTE_NOT_ALLOWED`；无白名单只放行父路由 | I20 | MS1–MS8 |
