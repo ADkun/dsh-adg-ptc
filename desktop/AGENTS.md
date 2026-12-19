@@ -84,7 +84,7 @@ cd desktop && node --test --test-isolation=none test        # 沙箱里同样必
 `desktop/` 是**用户根下的普通文件**，不是 preset 也不是插件：改完重跑一次 `install.ps1` / `install.sh` 就生效，**不用重启 dsh**（`install.*` 的「2c. desktop/ 工具链」段先删后拷整个目录）。
 
 ```sh
-node "${DSH_HOME:-~/.dsh}/desktop/cli.mjs" profile      # 复核装没装、DPI 与屏幕读数对不对
+node "${DSH_HOME:-$HOME/.dsh}/desktop/cli.mjs" profile      # 复核装没装、DPI 与屏幕读数对不对
 ```
 
 **但"改生效"不等于"能驱动窗口"**：要真正驱动普通用户窗口，**调用它的那一次会话必须是完全权限**（`danger-full-access`）。受限会话（`workspace-write` 等）的令牌是 Low 完整性级别，普通窗口是 Medium/High，UIPI 会拦下合成输入且是**静默**丢弃 —— 这时正确的输出就是 `CHANGED=false` + `WARN=`，不要为了"跑通"去掉闸门。完全权限解的是**降权**、不是获得管理员权限（实测：令牌 `S-1-16-8192` = Medium、`TokenRestrictedSids` 空、`TokenElevationType=3`/`TokenElevation=0`、Administrators 仍 deny-only、无 `SeDebug`），High 完整性级别的管理员窗口与 UAC 安全桌面依旧够不着。

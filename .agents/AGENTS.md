@@ -11,7 +11,7 @@
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `preset-coverage` | 3 | 2026-12-18 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
-| `sediment` | 1 | 2026-12-16 | `knowledge/agent-sediment-two-level-ledger.md` |
+| `sediment` | 2 | 2026-12-20 | `knowledge/sediment/` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `vendored-copy` | 1 | 2026-12-16 | `knowledge/vendored-single-author-version.md` |
@@ -24,7 +24,7 @@
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `harness-identity` | 1 | 2026-12-19 | `findings/harness-identity-chat-debrand-gap.md` |
-| `install` | 2 | 2026-12-16 | `findings/install/` |
+| `install` | 3 | 2026-12-20 | `findings/install/` |
 | `preset-coverage` | 4 | 2026-12-19 | `findings/preset-coverage/` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `test-seam` | 1 | 2026-12-16 | `findings/browser-half-no-mount-seam.md` |

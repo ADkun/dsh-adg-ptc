@@ -70,7 +70,7 @@ cd browser && node --test --test-isolation=none test            # 本机沙箱�
 复核（部署后跑，两条都做）：
 
 ```sh
-node "${DSH_HOME:-~/.dsh}/browser/cli.mjs" profile   # 须正常报出 DSH_HOME= / PROFILE= / PROFILE_EXISTS= / PORT= / CHROME= / DEFAULT_MODE=
+node "${DSH_HOME:-$HOME/.dsh}/browser/cli.mjs" profile   # 须正常报出 DSH_HOME= / PROFILE= / PROFILE_EXISTS= / PORT= / CHROME= / DEFAULT_MODE=
 ```
 
 再逐文件比对用户根 `browser/` 与仓库 `browser/`（文件集与内容一致；读数当场取，不作锚）。

@@ -1,4 +1,4 @@
-// 23 个 test()（夹具编号 1–28）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 24 个 test()（夹具编号 1–29）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -268,4 +268,15 @@ test('夹具21：check 对缺正文与缺 frontmatter 判 ERROR', () => {
   assert.equal(check(noFront).noFront.length, 1);
   rmSync(noBody, { recursive: true, force: true });
   rmSync(noFront, { recursive: true, force: true });
+});
+
+test('夹具29：技能正文自带脚本锚点，别处不再留无前缀的相对名', () => {
+  // 这份正文是被整段贴进系统提示词的（注入器只剥 frontmatter、不带来源路径），所以锚点必须在正文里。
+  const body = readFileSync(fileURLToPath(new URL('../SKILL.md', import.meta.url)), 'utf8');
+  const anchor = 'skills/agent-sediment/scripts/sediment.mjs';
+  assert.ok(body.includes(anchor), '正文缺锚点：注进系统提示词后模型无从定位脚本');
+  assert.ok(!body.replace(anchor, '').includes('scripts/sediment.mjs'), '还有无前缀的 scripts/sediment.mjs 引用');
+  assert.ok(existsSync(fileURLToPath(new URL('./sediment.mjs', import.meta.url))), '锚点指向的脚本必须存在');
+  // 移植说明（换 harness / 换技能根要改前缀）只住在 README 与账本：写进正文是每轮请求的常驻成本。
+  assert.ok(!/harness/.test(body), '正文不写 harness 移植说明（那属 README 与账本）');
 });
