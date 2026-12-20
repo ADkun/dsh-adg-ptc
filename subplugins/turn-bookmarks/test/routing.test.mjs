@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { STORE_FILE, serializeStore } from '../lib/bookmarks.mjs';
+import { MAX_NOTE_LENGTH, STORE_FILE, serializeStore } from '../lib/bookmarks.mjs';
 import { ROUTE_PATH, apply, name as pluginName } from '../index.mjs';
 
 /**
@@ -36,6 +36,16 @@ function loadTipHelpers() {
   assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带 hover 预览定位纯函数标记');
   const body = source.slice(begin, end);
   return new Function('"use strict";' + body + '\nreturn { placeTooltip };')();
+}
+
+/** 抽出 client.js 里 @adg-note-helpers 的注释清洗纯函数（MAX_NOTE_LENGTH 由参数注入）。 */
+function loadNoteHelpers() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('// @adg-note-helpers-begin');
+  const end = source.indexOf('// @adg-note-helpers-end', begin + 1);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带注释清洗纯函数标记');
+  const body = source.slice(begin, end);
+  return new Function('MAX_NOTE_LENGTH', '"use strict";' + body + '\nreturn { noteLength, cleanNotes };')(40);
 }
 
 /** 一个假刻度：只实现自动定位真的用到的 DOM 面，不做完整 DOM 模拟。 */
@@ -166,7 +176,7 @@ test('GET：会话目录不存在也给空列表（新会话不该 404）', asyn
   const route = harness(root);
   const { status, json } = await request(route, 'GET', '/session-abc');
   assert.equal(status, 200);
-  assert.deepEqual(json, { ok: true, sessionId: 'session-abc', turns: [] });
+  assert.deepEqual(json, { ok: true, sessionId: 'session-abc', turns: [], notes: {} });
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -176,11 +186,48 @@ test('PUT 落盘到该会话目录的 sidecar，读回一致且经过归一', as
   const put = await request(route, 'PUT', '/session-abc', { turns: [3, 1, 3, -1, '9'] });
   assert.equal(put.status, 200);
   assert.deepEqual(put.json.turns, [1, 3]);
+  assert.deepEqual(put.json.notes, {});
   const file = path.join(dir, STORE_FILE);
   assert.equal(fs.existsSync(file), true, 'sidecar 必须落在会话自己的目录里');
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { version: 1, turns: [1, 3] });
   const got = await request(route, 'GET', '/session-abc');
   assert.deepEqual(got.json.turns, [1, 3]);
+  assert.deepEqual(got.json.notes, {});
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('PUT 接收 notes：同一份整份体，落 sidecar 并 GET 原样回读', async () => {
+  const { root, dir } = makeRoot('session-abc');
+  const route = harness(root);
+  const put = await request(route, 'PUT', '/session-abc', {
+    turns: [3, 1],
+    notes: { 1: '  第一轮注释  ', 3: '   ', 9: '没有这一轮' },
+  });
+  assert.equal(put.status, 200);
+  assert.deepEqual(put.json, { ok: true, sessionId: 'session-abc', turns: [1, 3], notes: { 1: '第一轮注释' } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, STORE_FILE), 'utf8')), {
+    version: 1,
+    turns: [1, 3],
+    notes: { 1: '第一轮注释' },
+  });
+  assert.deepEqual((await request(route, 'GET', '/session-abc')).json.notes, { 1: '第一轮注释' });
+  // 下一次 PUT 是整份替换：不带 notes 就等于清掉注释。
+  await request(route, 'PUT', '/session-abc', { turns: [1, 3] });
+  assert.deepEqual((await request(route, 'GET', '/session-abc')).json.notes, {});
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('PUT notes 宽容归一：坏项/越界丢弃，不整次 400', async () => {
+  const { root } = makeRoot('session-abc');
+  const route = harness(root);
+  const res = await request(route, 'PUT', '/session-abc', {
+    turns: [1, 2, 3, 4],
+    notes: { 1: '好', 2: 'x'.repeat(MAX_NOTE_LENGTH + 1), 3: 42, 4: '  留 ', 8: '无此轮' },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json.notes, { 1: '好', 4: '留' });
+  assert.equal((await request(route, 'PUT', '/session-abc', { turns: [1], notes: '不是对象' })).status, 200);
+  assert.deepEqual((await request(route, 'GET', '/session-abc')).json.notes, {});
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -230,7 +277,7 @@ test('GET 聚合：列出有书签的会话，跳过空书签与无 sidecar 的�
   const slug = path.join(root, 'E-project');
   const bookmarked = path.join(slug, 'session-xyz');
   fs.mkdirSync(bookmarked, { recursive: true });
-  fs.writeFileSync(path.join(bookmarked, STORE_FILE), serializeStore([2, 5]));
+  fs.writeFileSync(path.join(bookmarked, STORE_FILE), serializeStore([2, 5], { 2: '第二轮的小注' }));
   const empty = path.join(slug, 'session-empty');
   fs.mkdirSync(empty, { recursive: true });
   fs.writeFileSync(path.join(empty, STORE_FILE), serializeStore([]));
@@ -245,6 +292,7 @@ test('GET 聚合：列出有书签的会话，跳过空书签与无 sidecar 的�
   assert.equal(only.sessionId, 'session-xyz');
   assert.equal(only.project, 'E-project');
   assert.deepEqual(only.turns, [2, 5]);
+  assert.deepEqual(only.notes, { 2: '第二轮的小注' });
   assert.equal(typeof only.updatedAt, 'number');
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -847,4 +895,54 @@ test('样式生命周期：句柄住在模块作用域，paint 每轮自愈、ef
   assert.equal(source.includes('      styles.ensure();'), true, 'paint 每轮调 ensure 自愈');
   assert.equal(source.includes('        styles = addStyles();'), true, '样式由 effect 创建');
   assert.equal(source.includes('          handle.remove();'), true, 'effect 卸载时按引用计数回收');
+});
+
+test('轮次注释（行为级）：client cleanNotes 与宿主同口径（turns 内的 string、trim、≤40）', () => {
+  const notes = loadNoteHelpers();
+  assert.equal(notes.noteLength('😀'.repeat(40)), 40, '按 Unicode 码点计，emoji 算 1');
+  assert.deepEqual(notes.cleanNotes({ 1: '  好  ', 2: '不在 turns', 3: '   ', 4: 42, 5: 'x'.repeat(41) }, [1, 3, 4, 5]), { 1: '好' });
+  assert.deepEqual(notes.cleanNotes('oops', [1]), {});
+  assert.deepEqual(notes.cleanNotes(null, [1]), {});
+});
+
+test('书签管理页：轮次注释——同形 chip 显示、右键原地编辑、40 字上限、失败留草稿', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes('const MAX_NOTE_LENGTH = 40;'), true, '客户端与宿主同一个 40 字上限');
+  assert.equal(source.includes("className: 'atb_mgr_chipnote'"), true, '有注释时 chip 主文是注释');
+  assert.equal(source.includes("className: 'atb_mgr_chipturn'"), true, '后面跟淡字「第 N 轮」');
+  assert.equal(source.includes('note === \'\'\n                            ? turnText(t, turnNo)'), true, '没注释仍是「第 N 轮」');
+  assert.equal(source.includes('.atb_mgr_chipnote{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'), true, 'chip 放不下用省略号');
+  assert.equal(source.includes('const notes = cleanNotes(record.notes, turns);'), true, '聚合回包的 notes 必须清洗进 record');
+  assert.equal((source.match(/onContextMenu: event => \{/g) || []).length >= 2, true, '普通态与编辑态 chip 都要有右键入口');
+  assert.equal((source.match(/startNoteEdit\(record\.sessionId, turnNo, note\)/g) || []).length, 2, '两态右键都调 startNoteEdit');
+  assert.equal(source.includes('event.preventDefault();'), true, '右键先拦浏览器菜单');
+  assert.equal(source.includes('autoFocus: true'), true, '输入框自动聚焦');
+  assert.equal(source.includes('event.currentTarget.select()'), true, '预填并全选');
+  assert.equal(source.includes('value: noteDraft'), true, '受控输入框预填草稿');
+  assert.equal(source.includes('event.nativeEvent && event.nativeEvent.isComposing'), true, 'IME 组字中的 Enter 不提交');
+  assert.equal(source.includes('event.keyCode === 229'), true, '老浏览器的 IME 哨兵也认');
+  assert.equal(source.includes("event.key === 'Enter'"), true, 'Enter 保存');
+  assert.equal(source.includes("event.key === 'Escape'"), true, 'Esc 取消');
+  assert.equal(source.includes('onBlur: () => commitNote(record.sessionId, turnNo)'), true, '失焦也保存');
+  assert.equal(source.includes('trimmedLength > MAX_NOTE_LENGTH'), true, '超 40 字不保存');
+  assert.equal(source.includes("t('noteTooLong')"), true, '超限在输入框附近给提示');
+  assert.equal(source.includes("role: 'alert'"), true, '提示带 alert 角色');
+  assert.equal(source.includes("t('noteFailed')"), true, '写失败有非弹框的提示');
+  assert.equal(source.includes('setNoteDraft(draft);'), true, '写失败把草稿留在输入框');
+  assert.equal(source.includes("JSON.stringify({ turns: record.turns, notes: nextNotes })"), true, '一条会话路由整份 PUT 带 notes');
+  for (const key of ['noteHint:', 'notePlaceholder:', 'noteTooLong:', 'noteFailed:']) {
+    assert.equal(source.split(key).length - 1 >= 2, true, '文案键 ' + key + ' 需要 zh 与 en 各一份');
+  }
+  assert.equal(source.includes('右键轮次可写注释。'), true, '页顶说明补一句');
+});
+
+test('轮次注释：星标 toggle / 删书签也带 notes，取消书签即删注释', () => {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.equal(source.includes('body: JSON.stringify({ turns: payload, notes: notePayload })'), true, '星标 toggle 的 PUT 必须带 notes，否则会整份覆盖掉注释');
+  assert.equal(source.includes('delete slot.notes[String(turn)]'), true, '取消收藏时同轮注释跟着删');
+  assert.equal(source.includes('slot.notes = beforeNotes'), true, '失败回滚要把注释也回滚');
+  assert.equal(source.includes('slot.notes = cleanNotes(payload === null || payload === undefined ? {} : payload.notes, turns)'), true, '会话页读取 notes');
+  assert.equal(source.includes('const remainingNotes = Object.assign({}, record.notes || {});'), true, '管理页删书签保留其余注释');
+  assert.equal(source.includes('delete remainingNotes[String(turnNo)]'), true, '管理页删书签同轮注释一起删');
+  assert.equal(source.includes('persist(sessionId, remaining, remainingNotes)'), true, '删书签的 PUT 带余下 notes');
 });

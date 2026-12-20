@@ -11,6 +11,9 @@ export const STORE_FILE = 'adg-turn-bookmarks.json';
 /** 一个会话最多记多少条书签；超了是 400，不静默截断。 */
 export const MAX_TURNS = 1000;
 
+/** 一条轮次注释的上限（按 Unicode 码点计，中文/emoji 都算 1）。 */
+export const MAX_NOTE_LENGTH = 40;
+
 /**
  * 会话 id 能不能安全拼进路径：首字符字母数字、其余 [A-Za-z0-9._-]、长度 <=200、
  * 且不含 '..'（路径穿越）。'session-<uuid>' 与裸 '<uuid>' 都合法。
@@ -43,21 +46,45 @@ export function normalizeTurns(raw) {
   return out;
 }
 
+/**
+ * 把任意 notes 输入收成和书签一致的一份干净映射：只留 turns 里有的轮次，值必须是字符串，
+ * trim 后为空或超过 MAX_NOTE_LENGTH 的丢弃。坏项静默丢弃，绝不让一次脏写入拖垮整份书签。
+ */
+export function normalizeNotes(raw, turns) {
+  const out = {};
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const turn of normalizeTurns(turns)) {
+    const key = String(turn);
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+    const value = raw[key];
+    if (typeof value !== 'string') continue;
+    const text = value.trim();
+    if (text === '') continue;
+    if (Array.from(text).length > MAX_NOTE_LENGTH) continue;
+    out[key] = text;
+  }
+  return out;
+}
+
 /** 读回 sidecar 的容错解析：坏 JSON / 错形状一律当空列表。 */
 export function parseStore(text) {
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    return { turns: [] };
+    return { turns: [], notes: {} };
   }
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { turns: [] };
-  return { turns: normalizeTurns(data.turns) };
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { turns: [], notes: {} };
+  const turns = normalizeTurns(data.turns);
+  return { turns, notes: normalizeNotes(data.notes, turns) };
 }
 
-/** 写 sidecar 的唯一形状：带 version 与结尾换行。 */
-export function serializeStore(turns) {
-  const body = { version: 1, turns: normalizeTurns(turns) };
+/** 写 sidecar 的唯一形状：带 version 与结尾换行；有注释才写可选的 notes（旧文件照读）。 */
+export function serializeStore(turns, notes) {
+  const cleanTurns = normalizeTurns(turns);
+  const body = { version: 1, turns: cleanTurns };
+  const cleanNotes = normalizeNotes(notes, cleanTurns);
+  if (Object.keys(cleanNotes).length > 0) body.notes = cleanNotes;
   return JSON.stringify(body, undefined, 2) + String.fromCharCode(10);
 }
 

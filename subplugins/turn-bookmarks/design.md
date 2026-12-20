@@ -2,7 +2,7 @@
 title: turn-bookmarks 模块设计
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 # design.md — turn-bookmarks 设计与不变量
@@ -10,7 +10,7 @@ last_reviewed: 2026-12-10
 ## 1. 两半怎么分工
 
 ```
-点星标 → client.toggle(turn)：先乐观改本地 Set，再 PUT /api/adg-turn-bookmarks/<sessionId> {turns:[...]}
+点星标 → client.toggle(turn)：先乐观改本地 Set，再 PUT /api/adg-turn-bookmarks/<sessionId> {turns:[...], notes:{...}}
                                                   ↓ 失败：回滚本地 Set + console.warn
 宿主 index.mjs：校验 sessionId → 定位会话目录（不存在则 409）→ normalize → 写 sidecar → 回显
 上色器（client）：watch 本地 Set + DOM 变动 → 给轨道按钮 / 提问行加 data-adg-tb → 由 CSS 染色
@@ -23,7 +23,7 @@ last_reviewed: 2026-12-10
 ## 2. 核心数据模型
 
 - **书签集**：`Set<number>`，元素是**轮次号**（`TurnLocation.turn`），不是数组下标、不是 seq。
-- **存储文件**：`<sessions root>/<profile slug 目录>/<会话目录>/adg-turn-bookmarks.json`，内容 `{"version":1,"turns":[3,8]}`（2 空格缩进 + 结尾换行），权限 `0600`，写入走 `<file>.tmp` → `rename`。
+- **存储文件**：`<sessions root>/<profile slug 目录>/<会话目录>/adg-turn-bookmarks.json`，内容 `{"version":1,"turns":[3,8],"notes":{"3":"书名"}}`（`notes` 可选，没有就省略；2 空格缩进 + 结尾换行），权限 `0600`，写入走 `<file>.tmp` → `rename`。`notes` 的键是轮次号字符串，值是 trim 后 1–40 码点的字符串，只认 `turns` 里有的轮次。
 - **sessions root**：优先 `ctx.get('sessionPersistence')` 的 `root`；取不到时退回 `DSH_HOME` 或 `~/.dsh` 下的 `sessions`。
 - **会话目录的两种命名形态**：裸 uuid 与 `session-<uuid>`。`sessionDirCandidates` 两种都给，`locateSessionDir` 逐 slug 目录 `statSync` 命中即用 —— 不猜，不拼。
 - **为什么不放 `adg-settings.json`**：书签是**每个会话**的数据。放进用户根的单文件会越滚越大，且删会话后书签成孤儿；放进会话目录，删会话即一起删。
@@ -32,15 +32,16 @@ last_reviewed: 2026-12-10
 
 | 方法与路径 | 请求体 | 成功 | 失败 |
 |---|---|---|---|
-| `GET /` | 无 | `200 {"ok":true,"sessions":[{sessionId,project,updatedAt,turns,status,previews}],"counts":{active,archived,deleted}}`（跨会话聚合，供左侧边栏「书签管理」面板用；`status` 为 `active` / `archived` / `deleted`；无书签给空数组） | — |
-| `GET /<sessionId>` | 无 | `200 {"turns":[...]}`；**会话目录不在也给 200 空列表**（新会话不该 404） | 400 坏 sessionId |
-| `PUT /<sessionId>` | `{"turns":number[]}` | `200` 回显归一后的列表 | 400 非 `{turns:[]}` / 超 1000；409 会话目录不在 |
-| `DELETE /<sessionId>` | 无 | `200 {"turns":[]}`（文件删掉） | 400 坏 sessionId |
+| `GET /` | 无 | `200 {"ok":true,"sessions":[{sessionId,project,updatedAt,turns,notes,status,previews}],"counts":{active,archived,deleted}}`（跨会话聚合，供左侧边栏「书签管理」面板用；`status` 为 `active` / `archived` / `deleted`；无书签给空数组） | — |
+| `GET /<sessionId>` | 无 | `200 {"turns":[...],"notes":{"3":"…"}}`；**会话目录不在也给 200 空列表**（新会话不该 404） | 400 坏 sessionId |
+| `PUT /<sessionId>` | `{"turns":number[],"notes"?:Record<string,string>}` | `200` 回显归一后的 turns 与 notes | 400 非 `{turns:[]}` / 超 1000；409 会话目录不在 |
+| `DELETE /<sessionId>` | 无 | `200 {"turns":[],"notes":{}}`（文件删掉，注释一起） | 400 坏 sessionId |
 | 其它方法 | — | — | 405 |
 
 - **聚合列表（`GET /`，前缀根的空路径）**：扫 `<sessions root>/<slug>/<会话目录>/adg-turn-bookmarks.json` 收集**有书签**的会话（空书签 / 无 sidecar 一律跳过），记录 `{sessionId(会话目录名), project(slug 名), updatedAt(sidecar mtime), turns, status}`；**`status` 以磁盘真值判定**：会话目录里还有 `session*.jsonl(.zstd)?` 日志文件时，看它的 id 是否在**归档集**里 —— 在则 `archived`、不在则 `active`；目录里没有日志文件就是 `deleted`（会话已被回收站移除）。归档集取 `ctx.get('workspaceRegistry').archivedSessionIds`，取不到兜底读 `<DSH_HOME>/storages/workspace.json` 的 `global.archivedSessionIds`。再累加出 `counts:{active,archived,deleted}`，按 `updatedAt` 降序。**只读聚合，不写盘、不调 `sessionPersistence.list()`（那是全库 header 扫描，进页面会慢）**；根不可读时给空数组。
 - **轮次问答预览（`previews`）**：聚合里每条会话额外带 `previews:[{turn,prompt,response}]`，只覆盖**该书签的轮次**（缺轮不补）。由 `index.mjs` 的 `sessionTurnPreviews(dir)` 读该会话目录的日志（`session*.jsonl(.zstd)?`，`zlib.zstdDecompressSync` 解压；坏帧 / 无 zstd 支持的文件跳过），用 `lib/outline.mjs` 的 `foldTurnPreviews` 按 **dsh `turnOutline` 同口径**折叠出每轮 `{prompt,response}`（prompt 预算 50、response 120；只认 `source.kind==='user'` 的首条提问；response 在 `turn/end` 提交最新 assistant 文本），再挑出书签轮。按「日志签名（文件名+大小+mtime）」做模块级缓存，日志没动不重算；**只读日志、绝不写盘、解不出就给空**，绝不让 `GET /` 500。
 - **归一规则**（`normalizeTurns`）：只留非负整数、去重、升序、封顶 1000。PUT 的元素不合法时被**丢弃**而不是报错（手抖传了 `"3"` 不该整次失败）；但**数组本身**不是数组、或长度超上限，是 400。
+- **注释归一规则**（`normalizeNotes`）：只留 `turns` 里有的轮次、值必须是 string、trim 后为空或超过 `MAX_NOTE_LENGTH = 40` 码点的丢弃，坏项丢弃、不整次 400。`parseStore` / `serializeStore` 是唯一形状（旧文件无 notes 照读；无注释时不写 notes 字段）。
 - **sessionId 校验**（`isSafeSessionId`）：非空、≤200 字符、不含 `..`、匹配 `^[A-Za-z0-9][A-Za-z0-9._-]*$`。拒掉路径穿越。
 - **同源栅栏**（与 `subplugins/settings/index.js` 同一套写法）：`connection` 服务在场时以 `connection.admit(req)` 为准（返回带 rejection 就 401）；否则 Host 必须是回环名、`sec-fetch-site` 不许 `cross-site`、`Origin`/`Referer` 的 authority 与 Host 的 scheme/host/port 三项相等，否则 403。
 - 响应头：`content-type: application/json; charset=utf-8` + `cache-control: no-store` + `content-length`；请求体上限 64KB，超了断开并当空体。
@@ -74,6 +75,7 @@ last_reviewed: 2026-12-10
 - **页面**（`BookmarkManagerPage`，渲染在 main 面板）：只读 `GET /api/adg-turn-bookmarks` 聚合（见 §3），**不碰其它插件、不读别的 DOM**。顶部工具栏 [刷新][维护][折叠全部/展开全部][编辑] 与两个 tab「活跃 / 已归档」（按 `record.status` 分页，已归档会话归「已归档」页）。页内按**工作区稳定键**（`workspaceId` 优先、其次归一化路径）分组，**显示名只作组名**——同名工作区不串组、同一工作区不被拆组；找不到工作区的会话统一归入「未分组工作区」，不再用短 id 造伪工作区名；组顺序按记录首次出现。卡片不再显示工作区，只留 **会话标题** + 短 id + 更新时间；轮次 chip 显示收藏的轮次。组名是带 `aria-expanded` / `aria-controls` 的按钮，点它折叠/展开该组（组体留在 DOM，用 `hidden` 隐藏）；工具栏的折叠按钮是同一按钮的两种文案——全部折叠时显示「展开全部」、否则「折叠全部」，且只增删**当前 tab** 的折叠键。折叠键是 `tab + ':' + 分组键`，切页互不串扰；折叠偏好存模块级变量（不进 settings schema），面板重开仍保留，从不写后端。**删除是「一个全局编辑按钮」**：默认只读（chip 不可点、无清空按钮），点工具栏「编辑」统一切换全页可删（所有卡 chip 变可点删、「清空」出现），再点「完成」退出——不再每卡一个编辑按钮，防误触。**点会话标题或轮次 chip**（非编辑态、该会话在 `sessions.list` 里、且 `status==='active'`）→ `jumpTo(record, summary, turnNo)`：先确认 `props.openSession(sessionId)` 真发起（返回 `false`/`uiWorkspace` 缺失则立即放弃），成功后才 `notePendingJump(sessionId, turn)`；main 面板没有 `close`，设置页入口则在登记后调 DSH 给的 `props.close()` 关弹层（不关的话会话在弹层后面打开，定位等于没做）；画家在目标会话 paint 时 `consumePendingJump()` 只处理 `view.sessionId` 匹配的登记，再用 `@adg-jump-helpers` 里的纯函数按 DSH 轨道契约（10px/轮、6px inset、`nav > 首子 scroller`）探测 `scrollTop` 把目标刻度滚进虚拟窗口，找到 `button[data-index]`（`aria-label` 对应轮次号，读不到则按 `data-index` + `railTurns` 回退）就补一次 `.click()` 借 dsh 原生跳转；轨道根本不存在或候选探测耗尽时才退到 `scrollIntoView({block:'center'})` 到该轮用户提问行。10 秒超时自动清，滚动探测位置去重且两次探测间隔 ≥150ms（早退由 `wakePendingJump` 的 `setTimeout` 自唤醒，清理时 `cancelPendingWake()`）；已归档或不在列表则标题降级为不可点静态文本并带「已归档」徽标。**「维护」**一键清理：对 `status==='deleted'` 的会话逐条 `DELETE` sidecar 再回读；`counts.deleted>0` 时顶部显示提示条。加载 / 错误（可重试）/ 空态齐备；**首屏秒开**：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏），工作区/标题映射与分组用 `useMemo` 预算，折叠态只是本地 `Set`（组件 state + 模块级回写，不触发任何后端写入），订阅 `sessions.list` / `workspaces.list` 增量更新。删到空时卡片与空组自动消失。
 - **样式**：一律用 `.atb_mgr_` 前缀的类（用 dsw 主题变量），与上色用的 `.atb_star` / `[data-adg-tb]` 互不相干。
 - **轮次 chip 悬停预览**：正常（非编辑）态下，鼠标悬停或键盘聚焦某轮的轮次 chip 时，弹出一个仿 dsh 会话页右侧 TurnNavigator 悬停气泡的问答预览——该轮 **提问预览**（强、单行、截 50 字）在上，**回答预览**（caption、最多三行、截 120 字）在下；提问为空（该轮由子代理/系统发起）时退回「第 N 轮」标签，回答为空则不渲染该行。气泡用 `react-dom` 的 `createPortal` 挂到 `document.body`、`position:fixed` 按 chip 的 `getBoundingClientRect` 定位（优先 chip 上方，越界翻到下方，水平夹到视口内），以此避开 `.atb_mgr_page` 的 `overflow:auto` 裁切与设置弹层可能的 `transform` 祖先对 fixed 的错位；气泡 `z-index` 取 `2147483000`（高于设置弹层 ~1000），否则在「更多 → 设置」弹层里会被盖住（侧边栏无此弹层，故侧栏一直正常）；移开 / 失焦 / 页面滚动即收起；`role="tooltip"`、`pointer-events:none`，不挡鼠标、不进无障碍名（chip 自带 `aria-label`）；气泡在场且属于该轮时给该 chip 挂 `aria-describedby` 指向气泡（`id="atb-mgr-tip"`），读屏焦点也能播报。预览数据来自 §3 的 `previews`。
+- **轮次注释（notes）**：书签管理页的轮次 chip 是唯一编辑入口。有注释时 chip 主文换成注释、后跟淡字「第 N 轮」；无注释仍是「第 N 轮」；放不下用省略号。右键 chip（「编辑」删除态下同样可右键）`preventDefault` 后原地变单行输入框，预填当前注释并全选；Enter 保存、Esc 取消、失焦也保存；trim 后为空即删注释并恢复「第 N 轮」；>40 码点不保存并在输入框旁 `role="alert"` 提示（不静默截断）。保存走同一条 `PUT /<sessionId>` 的整份 `{turns, notes}`：乐观更新、失败回滚 + `console.warn`（不弹框、草稿留在输入框）。注释与书签同生共死（取消收藏 / 清空 / 维护照旧）；不改外观、不加按钮——chip 的 title / aria-label 追加「右键写注释」，页顶说明补一句；轨道刻度右键仍是收藏开关，悬停预览气泡不显示注释。
 
 ## 5. 不变量
 
@@ -90,11 +92,13 @@ last_reviewed: 2026-12-10
 - **I11** 收藏只有一个写入口 `toggle(turn)`（星标单击、轨道右键共用）；轨道 `click` 不监听、不 `preventDefault`，左键跳转保持 dsh 原生行为与原速。
 - **I12** 布局修正只走加性 CSS 覆盖：`[data-turn-tail]` 补 `position:relative` 并显式重申 dsh 默认的 `column / stretch / gap:16`；**绝对定位必须门控在 `[data-actions-reveal]`（操作栏存在）之内**，星标才绝对定位、末子项才 `margin-inline-start:calc(36px + var(--dsh-content-font-delta,0px))`——因为 `closing === null` 的轮次没有操作栏，不门控会让星标浮到正文/卡片上、或把卡片右移（见 `dsh-client-ui-chat/lib/client.js` 的 `closing === null` 支路）。**不得把 `flex-direction` 改成 `row`**（该槽被交付卡/计划卡/定时卡共用，改 row 会挤坏它们），也不插入、不移动、不包裹 dsh 的任何 DOM 节点。
 - **I13** 书签管理页经 `main` + `sidebar.panellist` + `settings.section`（三处 id/key 同为 `SECTION_ID`）注册两个入口、共用同一个 `BookmarkManagerPage`，图标两处复用同一组件、不重注册 DSH 的 `sidebar.panel.icon` 工厂，数据只走既有 `GET /` 聚合路由与 `PUT`/`DELETE` 会话路由；**不新增配置项、不写进 `subplugins/settings` 的 schema、不 import 其它插件**（settings 的 R3：键名真相只在它自己的 `lib/schema.mjs`）。
-- **I14** 书签管理页的**标题取客户端会话目录**（`ctx.sessions.list` 的 `SessionSummary.displayTitle`，缺失才退回工作区名/项目名/短 id）；**工作区只作分组头、卡片不得重复显示**（分组键取 `ctx.workspaces` 的 `workspaceId` / 归一化路径，显示名取 `WorkspaceView.title`；反查不到统一归「未分组工作区」，不再按短 id 造伪组）；**点标题/轮次 chip 只经** `ctx.uiWorkspace.openSession(sessionId)`，且只在 `status==='active'` 且有 summary 时跳、已归档卡不可跳；**删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮**（防误触、省占位）；不新增路由、不改 `index.mjs` 的既有 PUT/DELETE、不读别的插件 DOM。
+- **I14** 书签管理页的**标题取客户端会话目录**（`ctx.sessions.list` 的 `SessionSummary.displayTitle`，缺失才退回工作区名/项目名/短 id）；**工作区只作分组头、卡片不得重复显示**（分组键取 `ctx.workspaces` 的 `workspaceId` / 归一化路径，显示名取 `WorkspaceView.title`；反查不到统一归「未分组工作区」，不再按短 id 造伪组）；**点标题/轮次 chip 只经** `ctx.uiWorkspace.openSession(sessionId)`，且只在 `status==='active'` 且有 summary 时跳、已归档卡不可跳；**删除必须是「一个全局编辑按钮」统一切换全页可删态，禁止逐卡编辑按钮**（防误触、省占位）；不新增路由（notes 并进既有 GET/PUT/DELETE，见 I19–I20）、不读别的插件 DOM。
 - **I15** 书签管理页的「活跃 / 已归档 / 已删除」三态**只以磁盘真值为准**（会话日志文件在 = 活跃/已归档，按归档集二分；日志文件不在 = 已删除），**不调 `sessionPersistence.list()`**（全库 header 扫描，进页面会卡，已从 `GET /` 移除）；「维护」只逐条 `DELETE` `status==='deleted'` 的 sidecar，绝不删活跃/已归档的书签。
 - **I16** 书签管理页首屏必须秒开：模块级 `aggregateCache` 做 stale-while-revalidate（有缓存先渲染旧数据再后台刷新，无缓存才骨架屏）；工作区/标题映射与分组用 `useMemo` 预算，不每次渲染重算；订阅 `ctx.sessions.list` 与 `ctx.workspaces.list` 增量更新，不轮询。折叠/展开只改本地组键 `Set`（组件 state + 模块级回写，面板重开保留），不重拉后端、不写 sidecar；折叠键是 `tab + ':' + 工作区键`，一键只动当前页、不串另一页；「折叠全部/展开全部」是同一按钮按 `allCollapsed` 切换文案与动作。组被删空后其键不立即清除——折叠是「对该工作区的偏好」，同名组再出现时沿用上次选择。
 - **I17** 点书签标题/轮次打开会话后必须自动定位到该轮：`jumpTo` 先确认 `openSession` 真发起，再登记 `pendingJump`（`sessionId` + 轮次 + 10 秒过期 + 探测位置 + 下次探测时间）；画家只在 `view.sessionId` 匹配时消费；定位只借公开 DOM 契约（`railNav` 认出的 `nav > 首子 scroller`、`button[data-index]` + `aria-label` 第一个数字）与 dsh 原生轨道按钮 `.click()`（不新增 `click` 监听、不 `preventDefault`、不碰哈希类名）；目标刻度被 `useVirtualizer` 虚拟化隐藏时按 10px/轮、6px inset 的居中公式探测 `scrollTop`，等刻度渲染后再点，绝不空等超时（waiting 也设 150ms 下次探测时间，并由 `wakePendingJump` 自唤醒；早退不调度就会悬挂直到超时）；刻度轮次优先读 `aria-label` 的第一个数字，读不到才按 `data-index` + `railTurns` 回退，不依赖中英文案；刻度只取轨道 nav 内的按钮，nav 外 `data-index` 不碰；`openSession` 后正文先到、`TurnNavigator` 后到，轨道尚未渲染时只等待并自唤醒、绝不走正文行回退把 pending 提前消费；只有轨道已出现但候选位置全部试过才退到公开 `data-chat-turn`/`data-chat-flow-kind` 提问行的 `scrollIntoView({block:'center'})`；150ms 唤醒延迟由 `nextWakeDelay` 纯函数给出；目标会话未打开、打开失败或超时都立即丢弃登记。
 - **I18** 书签管理页的轮次问答预览必须**与 dsh 的 `turnOutline` 同口径、且只读**：`lib/outline.mjs` 镜像同一折叠（prompt 50 / response 120、只认 `source.kind==='user'` 首问、response 在 `turn/end` 提交），不 import 任何 dsh 包；`GET /` 只读会话日志并按日志签名缓存，坏帧 / 无 zstd 支持退化为空不抛；hover 气泡 portal 到 `document.body` 做 viewport-fixed，避开 `overflow` 裁切与 `transform` 祖先错位，空提问退「第 N 轮」。
+- **I19** 轮次注释只存在**同一个 sidecar 的可选 `notes`**（同 `version:1`、旧文件照读）：键 = 轮次号字符串、值 = trim 后 ≤`MAX_NOTE_LENGTH = 40` 码点的字符串；`normalizeNotes` 只留 `turns` 内 string、空/超限/孤儿丢弃且不 400。注释与书签同生共死：取消收藏、清空会话、维护都连带删；重新收藏同轮从空注释开始；星标 toggle 的 PUT 必须带 notes。
+- **I20** 轮次注释的唯一入口是书签管理页的轮次 chip（轨道刻度右键仍是收藏开关，悬停预览不放注释）：有注释时主文是注释 + 淡字「第 N 轮」，无注释照旧；右键（含「编辑」删除态）`preventDefault` 原地单行输入，预填全选，Enter 保存 / Esc 取消 / 失焦保存，清空保存删注释（IME 组字中的 Enter 不提交）；>40 码点不保存并就地提示（不截断），写失败沿用乐观更新 + 回滚 + `console.warn` 并把草稿留输入框；chip title / aria-label 补「右键写注释」、页顶说明补一句、不改外观不加按钮。
 
 ## 6. 失败模式与降级
 
@@ -108,4 +112,4 @@ last_reviewed: 2026-12-10
 
 ## 7. 非目标
 
-~~不做跨会话书签总览~~（已作为**书签管理页**实现：侧边栏 `sidebar.panellist` 与「更多 → 设置」的 `settings.section` 两处入口 + 同名 `main` 面板 + `GET /` 聚合，见 §3、§4b）、不做导出/导入、不做快捷键、不改目录栏组件与它的跳转逻辑、不给书签加备注。剩下这些如果要做，先回到用户那里确认范围。
+~~不做跨会话书签总览~~（已作为**书签管理页**实现：侧边栏 `sidebar.panellist` 与「更多 → 设置」的 `settings.section` 两处入口 + 同名 `main` 面板 + `GET /` 聚合，见 §3、§4b）、不做导出/导入、不做快捷键、不改目录栏组件与它的跳转逻辑、~~不给书签加备注~~（已作为**轮次注释**实现：sidecar 可选 `notes` + 轮次 chip 右键编辑，见 §3、§4b、I19–I20）。剩下这些如果要做，先回到用户那里确认范围。

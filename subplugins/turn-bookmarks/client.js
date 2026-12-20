@@ -46,6 +46,8 @@ window.__ModuleLoader__.load({
     const TIP_EST_HEIGHT = 92;
     /** 书签管理面板 id：同时作 sidebar.panellist 的 id 与 main 面板的 key（图标注册也要同 id）。 */
     const SECTION_ID = 'turn-bookmarks';
+    /** 轮次注释上限（与 lib/bookmarks.mjs 的 MAX_NOTE_LENGTH 同值，客户端只做渲染前清洗）。 */
+    const MAX_NOTE_LENGTH = 40;
 
     /** 文案：星标两键 + 书签管理页（侧边栏入口、标题、状态、动作、跳转、编辑态）。 */
     const DICT = {
@@ -54,7 +56,7 @@ window.__ModuleLoader__.load({
         remove: '取消收藏这一轮',
         nav: '书签管理',
         title: '书签管理',
-        sub: '跨会话查看并清理你收藏过的轮次。书签按工作区分组，点组名折叠/展开；点会话标题可直接跳到该轮；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。',
+        sub: '跨会话查看并清理你收藏过的轮次。书签按工作区分组，点组名折叠/展开；点会话标题可直接跳到该轮；点「编辑」后可统一取消；书签随会话目录保存，删会话即一起消失。右键轮次可写注释。',
         loading: '正在加载…',
         emptyActive: '还没有活跃书签。在任意一轮末尾点一下星标即可收藏。',
         emptyArchived: '没有已归档会话的书签。',
@@ -82,13 +84,17 @@ window.__ModuleLoader__.load({
         deletedNotice: '检测到 %d 条书签属于已删除的会话。',
         maintainHint: '点「维护」清理这些书签。',
         cleanNone: '没有需要清理的书签。',
+        noteHint: '右键写注释',
+        notePlaceholder: '写一句注释…',
+        noteTooLong: '最多 40 字（当前 %d 字）',
+        noteFailed: '保存失败，请重试',
       },
       en: {
         add: 'Bookmark this turn (the rail mark turns pink)',
         remove: 'Remove this bookmark',
         nav: 'Bookmarks',
         title: 'Bookmarks',
-        sub: 'Review and clean up your bookmarked turns across sessions. Bookmarks are grouped by workspace — click a group name to fold or unfold it; click a title to open it at that turn; use Edit to remove. Bookmarks live with their session folder and vanish with it.',
+        sub: 'Review and clean up your bookmarked turns across sessions. Bookmarks are grouped by workspace — click a group name to fold or unfold it; click a title to open it at that turn; use Edit to remove. Bookmarks live with their session folder and vanish with it. Right-click a turn to write a note.',
         loading: 'Loading…',
         emptyActive: 'No active bookmarks yet. Click the star at the end of any turn to bookmark it.',
         emptyArchived: 'No bookmarks from archived sessions.',
@@ -116,6 +122,10 @@ window.__ModuleLoader__.load({
         deletedNotice: '%d bookmarks belong to deleted sessions.',
         maintainHint: 'Click “Clean up” to remove them.',
         cleanNone: 'Nothing to clean up.',
+        noteHint: 'Right-click to write a note',
+        notePlaceholder: 'Write a note…',
+        noteTooLong: 'Up to 40 characters (now %d)',
+        noteFailed: 'Couldn’t save. Try again.',
       },
     };
 
@@ -181,6 +191,14 @@ window.__ModuleLoader__.load({
       '.atb_mgr_chip:hover{background:#ff5c9d1f}',
       '.atb_mgr_chip_x{opacity:.7;font-size:13px;line-height:1}',
       '.atb_mgr_chipstatic{display:inline-flex;align-items:center;appearance:none;font:inherit;font-size:12px;line-height:1;padding:5px 8px;border-radius:999px;border:1px solid #ff5c9d55;color:' + PINK + ';background:transparent;cursor:pointer}',
+      '.atb_mgr_chipnote{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.atb_mgr_chipturn{margin-left:4px;font-size:10.5px;line-height:1;opacity:.55;white-space:nowrap}',
+      '.atb_mgr_chipedit{display:inline-flex;align-items:center;gap:4px;max-width:100%}',
+      '.atb_mgr_noteinput{box-sizing:border-box;width:220px;max-width:100%;font:inherit;font-size:12px;line-height:1;padding:4px 8px;border-radius:999px;border:1px solid #ff5c9d;outline:none;background:transparent;color:var(--dsw-alias-label-primary)}',
+      '.atb_mgr_noteinput:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}',
+      '.atb_mgr_notecount{font-size:10.5px;line-height:1;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+      '.atb_mgr_notecount[data-over="1"]{color:#e5484d}',
+      '.atb_mgr_noteerr{font-size:11px;line-height:1.3;color:#e5484d;white-space:nowrap}',
       // hover 轮次 chip 弹出的问答预览（仿 dsh 会话页右侧 TurnNavigator 的悬停气泡：强 prompt 一行 + caption response 三行）。
       '.atb_mgr_tip{box-sizing:border-box;z-index:2147483000;display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:hidden;padding:10px 12px;border-radius:var(--dsw-radius-lg,16px);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b));box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.45));pointer-events:none}',
       '.atb_mgr_tip_prompt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;font-size:13px;font-weight:600;line-height:1.35}',
@@ -284,7 +302,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** sessionId -> { turns:Set<number>, loaded, loading, subs:Set<Function> } */
+    /** sessionId -> { turns:Set<number>, notes:Record<string,string>, loaded, loading, subs:Set<Function> } */
     const sessions = new Map();
     /** 书签管理页聚合缓存（stale-while-revalidate）：进页面先秒开上次结果，再后台刷新到最新。 */
     let aggregateCache = null; // { sessions }
@@ -294,7 +312,7 @@ window.__ModuleLoader__.load({
     function slotOf(sessionId) {
       let slot = sessions.get(sessionId);
       if (slot === undefined) {
-        slot = { turns: new Set(), loaded: false, loading: null, subs: new Set() };
+        slot = { turns: new Set(), notes: {}, loaded: false, loading: null, subs: new Set() };
         sessions.set(sessionId, slot);
       }
       return slot;
@@ -326,6 +344,30 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    // @adg-note-helpers-begin
+    /** 注释的字符数：按 Unicode 码点计（中文、emoji 都算 1），与服务端同口径。 */
+    function noteLength(text) {
+      return Array.from(typeof text === 'string' ? text : '').length;
+    }
+
+    /** 客户端的注释清洗：只留 turns 里的轮次，值须 string，trim 后为空或超 40 字丢弃。 */
+    function cleanNotes(raw, turns) {
+      const out = {};
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
+      for (const turn of Array.isArray(turns) ? turns : []) {
+        const key = String(turn);
+        if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+        const value = raw[key];
+        if (typeof value !== 'string') continue;
+        const text = value.trim();
+        if (text === '') continue;
+        if (noteLength(text) > MAX_NOTE_LENGTH) continue;
+        out[key] = text;
+      }
+      return out;
+    }
+    // @adg-note-helpers-end
+
     function routeFor(sessionId) {
       return ROUTE + '/' + encodeURIComponent(sessionId);
     }
@@ -337,7 +379,9 @@ window.__ModuleLoader__.load({
       slot.loading = fetch(routeFor(sessionId), { headers: { accept: 'application/json' } })
         .then(response => response.json())
         .then(payload => {
-          slot.turns = new Set(cleanTurns(payload === null || payload === undefined ? [] : payload.turns));
+          const turns = cleanTurns(payload === null || payload === undefined ? [] : payload.turns);
+          slot.turns = new Set(turns);
+          slot.notes = cleanNotes(payload === null || payload === undefined ? {} : payload.notes, turns);
           slot.loaded = true;
         })
         .catch(error => {
@@ -354,15 +398,21 @@ window.__ModuleLoader__.load({
     function toggle(sessionId, turn) {
       const slot = slotOf(sessionId);
       const before = new Set(slot.turns);
-      if (slot.turns.has(turn)) slot.turns.delete(turn);
-      else slot.turns.add(turn);
+      const beforeNotes = Object.assign({}, slot.notes);
+      if (slot.turns.has(turn)) {
+        slot.turns.delete(turn);
+        delete slot.notes[String(turn)];
+      } else {
+        slot.turns.add(turn);
+      }
       notify(sessionId);
       schedulePaint();
       const payload = Array.from(slot.turns).sort((left, right) => left - right);
+      const notePayload = cleanNotes(slot.notes, payload);
       fetch(routeFor(sessionId), {
         method: 'PUT',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ turns: payload }),
+        body: JSON.stringify({ turns: payload, notes: notePayload }),
       })
         .then(response =>
           response.json().then(body => {
@@ -371,13 +421,16 @@ window.__ModuleLoader__.load({
           }),
         )
         .then(body => {
-          slot.turns = new Set(cleanTurns(body === null || body === undefined ? [] : body.turns));
+          const turns = cleanTurns(body === null || body === undefined ? [] : body.turns);
+          slot.turns = new Set(turns);
+          slot.notes = cleanNotes(body === null || body === undefined ? {} : body.notes, turns);
           slot.loaded = true;
           notify(sessionId);
           schedulePaint();
         })
         .catch(error => {
           slot.turns = before;
+          slot.notes = beforeNotes;
           notify(sessionId);
           schedulePaint();
           console.warn('[adg-turn-bookmarks] 保存书签失败：', error);
@@ -832,6 +885,7 @@ window.__ModuleLoader__.load({
         if (typeof record.sessionId !== 'string' || record.sessionId === '') continue;
         const turns = cleanTurns(record.turns);
         if (turns.length === 0) continue;
+        const notes = cleanNotes(record.notes, turns);
         const status =
           record.status === 'archived' ? 'archived' : record.status === 'deleted' ? 'deleted' : 'active';
         out.push({
@@ -839,6 +893,7 @@ window.__ModuleLoader__.load({
           project: typeof record.project === 'string' ? record.project : '',
           updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : undefined,
           turns,
+          notes,
           status,
           previews: cleanPreviews(record.previews),
         });
@@ -973,6 +1028,9 @@ window.__ModuleLoader__.load({
       const [collapsed, setStateCollapsed] = useState(() => new Set(collapsedGroups));
       const [armed, setArmed] = useState(null);
       const [tip, setTip] = useState(null);
+      const [noteEdit, setNoteEdit] = useState(null); // null | { sessionId, turnNo }
+      const [noteDraft, setNoteDraft] = useState('');
+      const [noteError, setNoteError] = useState('');
       const [maintaining, setMaintaining] = useState(false);
       const [listState, setListState] = useState(() =>
         sessionsStore && sessionsStore.list && typeof sessionsStore.list.getSnapshot === 'function'
@@ -1075,14 +1133,15 @@ window.__ModuleLoader__.load({
         });
       }
 
-      function persist(sessionId, remaining) {
+      function persist(sessionId, remaining, remainingNotes) {
+        const notes = cleanNotes(remainingNotes, remaining);
         const init =
           remaining.length === 0
             ? { method: 'DELETE', headers: { accept: 'application/json' } }
             : {
                 method: 'PUT',
                 headers: { 'content-type': 'application/json', accept: 'application/json' },
-                body: JSON.stringify({ turns: remaining }),
+                body: JSON.stringify({ turns: remaining, notes }),
               };
         fetch(routeFor(sessionId), init)
           .then(response =>
@@ -1093,9 +1152,10 @@ window.__ModuleLoader__.load({
           )
           .then(body => {
             const turns = cleanTurns(body === null || body === undefined ? [] : body.turns);
+            const nextNotes = cleanNotes(body === null || body === undefined ? {} : body.notes, turns);
             updateSessions(records =>
               records
-                .map(record => (record.sessionId === sessionId ? { ...record, turns } : record))
+                .map(record => (record.sessionId === sessionId ? { ...record, turns, notes: nextNotes } : record))
                 .filter(record => record.turns.length > 0),
             );
           })
@@ -1109,13 +1169,15 @@ window.__ModuleLoader__.load({
         const record = state.sessions.find(item => item.sessionId === sessionId);
         if (record === undefined) return;
         const remaining = record.turns.filter(value => value !== turnNo);
+        const remainingNotes = Object.assign({}, record.notes || {});
+        delete remainingNotes[String(turnNo)];
         setArmed(null);
         updateSessions(records =>
           records
-            .map(item => (item.sessionId === sessionId ? { ...item, turns: remaining } : item))
+            .map(item => (item.sessionId === sessionId ? { ...item, turns: remaining, notes: remainingNotes } : item))
             .filter(item => item.turns.length > 0),
         );
-        persist(sessionId, remaining);
+        persist(sessionId, remaining, remainingNotes);
       }
 
       function clearSession(sessionId) {
@@ -1187,6 +1249,80 @@ window.__ModuleLoader__.load({
       }
       function hideTip() {
         setTip(null);
+      }
+
+      /** 右键轮次 chip：原地切到单行输入框，预填现有注释（无则空）并全选。 */
+      function startNoteEdit(sessionId, turnNo, note) {
+        setTip(null);
+        setNoteEdit({ sessionId, turnNo });
+        setNoteDraft(typeof note === 'string' ? note : '');
+        setNoteError('');
+      }
+
+      function cancelNoteEdit() {
+        setNoteEdit(null);
+        setNoteError('');
+      }
+
+      /**
+       * 保存注释（Enter / 失焦）：先本地乐观改，再 PUT 整份 {turns, notes}。
+       * 超 40 字不保存、留在输入框旁提示；写失败回滚注释并把草稿留在输入框里。
+       */
+      function commitNote(sessionId, turnNo) {
+        const record = state.sessions.find(item => item.sessionId === sessionId);
+        if (record === undefined) {
+          setNoteEdit(null);
+          return;
+        }
+        const draft = noteDraft;
+        const text = draft.trim();
+        const trimmedLength = noteLength(text);
+        if (trimmedLength > MAX_NOTE_LENGTH) {
+          setNoteError(t('noteTooLong').replace('%d', String(trimmedLength)));
+          return;
+        }
+        const beforeNotes = Object.assign({}, record.notes || {});
+        const before = typeof beforeNotes[String(turnNo)] === 'string' ? beforeNotes[String(turnNo)] : '';
+        if (text === before) {
+          setNoteEdit(null);
+          setNoteError('');
+          return;
+        }
+        const nextNotes = Object.assign({}, beforeNotes);
+        if (text === '') delete nextNotes[String(turnNo)];
+        else nextNotes[String(turnNo)] = text;
+        updateSessions(records =>
+          records.map(item => (item.sessionId === sessionId ? { ...item, notes: nextNotes } : item)),
+        );
+        setNoteEdit(null);
+        setNoteError('');
+        fetch(routeFor(sessionId), {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ turns: record.turns, notes: nextNotes }),
+        })
+          .then(response =>
+            response.json().then(body => {
+              if (!response.ok) throw new Error(body && body.error ? body.error : 'HTTP ' + response.status);
+              return body;
+            }),
+          )
+          .then(body => {
+            const turns = cleanTurns(body === null || body === undefined ? [] : body.turns);
+            const savedNotes = cleanNotes(body === null || body === undefined ? {} : body.notes, turns);
+            updateSessions(records =>
+              records.map(item => (item.sessionId === sessionId ? { ...item, turns, notes: savedNotes } : item)),
+            );
+          })
+          .catch(error => {
+            console.warn('[adg-turn-bookmarks] 保存注释失败：', error);
+            updateSessions(records =>
+              records.map(item => (item.sessionId === sessionId ? { ...item, notes: beforeNotes } : item)),
+            );
+            setNoteEdit({ sessionId, turnNo });
+            setNoteDraft(draft);
+            setNoteError(t('noteFailed'));
+          });
       }
 
       function jumpTo(record, summary, turnNo) {
@@ -1385,15 +1521,69 @@ window.__ModuleLoader__.load({
                       ),
                       h('div', { className: 'atb_mgr_chips' },
                         record.turns.map(turnNo => {
+                          const note = record.notes && typeof record.notes[String(turnNo)] === 'string'
+                            ? record.notes[String(turnNo)]
+                            : '';
+                          const editingThisNote =
+                            noteEdit !== null && noteEdit.sessionId === record.sessionId && noteEdit.turnNo === turnNo;
+                          if (editingThisNote) {
+                            const noteChars = noteLength(noteDraft.trim());
+                            const over = noteChars > MAX_NOTE_LENGTH;
+                            return h('span', { key: turnNo, className: 'atb_mgr_chipedit' },
+                              h('input', {
+                                type: 'text',
+                                className: 'atb_mgr_noteinput',
+                                value: noteDraft,
+                                placeholder: t('notePlaceholder'),
+                                'aria-label': t('noteHint'),
+                                'aria-invalid': noteError === '' ? undefined : 'true',
+                                autoFocus: true,
+                                onFocus: event => {
+                                  if (typeof event.currentTarget.select === 'function') event.currentTarget.select();
+                                },
+                                onChange: event => {
+                                  setNoteDraft(event.target.value);
+                                  if (noteError !== '') setNoteError('');
+                                },
+                                onKeyDown: event => {
+                                  if ((event.nativeEvent && event.nativeEvent.isComposing) || event.keyCode === 229) return;
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    commitNote(record.sessionId, turnNo);
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    cancelNoteEdit();
+                                  }
+                                },
+                                onBlur: () => commitNote(record.sessionId, turnNo),
+                                onClick: event => event.stopPropagation(),
+                              }),
+                              h('span', { className: 'atb_mgr_notecount', 'data-over': over ? '1' : '0' },
+                                String(noteChars) + '/' + String(MAX_NOTE_LENGTH)),
+                              noteError === '' ? null : h('span', { className: 'atb_mgr_noteerr', role: 'alert' }, noteError),
+                            );
+                          }
+                          const noteChildren = note === ''
+                            ? turnText(t, turnNo)
+                            : [
+                                h('span', { key: 'note', className: 'atb_mgr_chipnote' }, note),
+                                h('span', { key: 'turn', className: 'atb_mgr_chipturn' }, turnText(t, turnNo)),
+                              ];
+                          const chipLabel = (note === '' ? '' : note + ' · ') + t('open') + ' · ' + turnText(t, turnNo) + ' · ' + t('noteHint');
                           if (editing) {
                             return h('button', {
                               key: turnNo,
                               type: 'button',
                               className: 'atb_mgr_chip',
-                              title: t('remove'),
+                              title: t('remove') + ' · ' + t('noteHint'),
+                              'aria-label': t('remove') + ' · ' + turnText(t, turnNo) + ' · ' + t('noteHint'),
                               onClick: () => removeTurn(record.sessionId, turnNo),
+                              onContextMenu: event => {
+                                event.preventDefault();
+                                startNoteEdit(record.sessionId, turnNo, note);
+                              },
                             },
-                              turnText(t, turnNo),
+                              noteChildren,
                               h('span', { className: 'atb_mgr_chip_x', 'aria-hidden': 'true' }, '×'),
                             );
                           }
@@ -1402,9 +1592,13 @@ window.__ModuleLoader__.load({
                             key: turnNo,
                             type: 'button',
                             className: 'atb_mgr_chipstatic',
-                            title: t('open') + ' · ' + turnText(t, turnNo),
-                            'aria-label': t('open') + ' · ' + turnText(t, turnNo),
+                            title: chipLabel,
+                            'aria-label': chipLabel,
                             onClick: () => jumpTo(record, summary, turnNo),
+                            onContextMenu: event => {
+                              event.preventDefault();
+                              startNoteEdit(record.sessionId, turnNo, note);
+                            },
                           };
                           if (preview !== undefined) {
                             chipProps.onMouseEnter = event => showTip(event, preview, turnNo);
@@ -1414,7 +1608,7 @@ window.__ModuleLoader__.load({
                             // 气泡在场且正是这一轮时，用 aria-describedby 把它挂到 chip：读屏焦点也能播报预览内容。
                             chipProps['aria-describedby'] = tip !== null && tip.turnNo === turnNo ? 'atb-mgr-tip' : undefined;
                           }
-                          return h('button', chipProps, turnText(t, turnNo));
+                          return h('button', chipProps, noteChildren);
                         }),
                       ),
                       h('div', { className: 'atb_mgr_foot' },

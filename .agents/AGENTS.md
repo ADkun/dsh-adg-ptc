@@ -14,6 +14,7 @@
 | `sediment` | 2 | 2026-12-20 | `knowledge/sediment/` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
+| `turn-bookmarks` | 1 | 2026-12-21 | `knowledge/turn-bookmarks-notes.md` |
 | `vendored-copy` | 1 | 2026-12-16 | `knowledge/vendored-single-author-version.md` |
 
 ## findings

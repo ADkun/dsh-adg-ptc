@@ -2,7 +2,7 @@
 title: turn-bookmarks 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 # testing-guide.md — turn-bookmarks 验证
@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 48 / pass 48 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 59 / pass 59 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -27,6 +27,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | normalizeTurns：只留非负整数、去重、升序、不猜不四舍五入 | `[3,"3",2.7,-1,3]` → `[2,3]`（等等价断言） |
 | parseStore 容错：坏 JSON、错形状、缺 turns 一律当空列表 | 任何一种坏输入都不抛错 |
 | serializeStore 与 parseStore 往返一致，且带 version 与结尾换行 | 往返相等 + 文本以换行结尾 |
+| normalizeNotes：只留 turns 内的 string，trim 后空/超 40 字丢弃，不抛 | `MAX_NOTE_LENGTH === 40`；trim；只留 turns 内；string；≤40 码点（emoji 算 1）；坏输入回 `{}` |
+| serializeStore 的 notes 是可选项：有才写，回读稳定，孤儿键不落盘 | 无 notes 时 JSON 无该字段；有 notes 才写；parseStore 丢弃孤儿；bad notes 回空 |
 | sessionDirCandidates：两种目录形态都给，且不含非法候选 | 含裸 id 与 `session-` 形态；坏 id 被过滤 |
 
 ### `test/outline.test.mjs`（纯规则：轮次问答预览折叠）
@@ -47,6 +49,8 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | 插件名与路由前缀是契约 | `name === 'adg-turn-bookmarks'`、`ROUTE_PATH === '/api/adg-turn-bookmarks'` |
 | GET：会话目录不存在也给空列表 | 新会话不该 404 |
 | PUT 落盘到该会话目录的 sidecar，读回一致且经过归一 | 真实路径 `<root>/<slug>/<sessionDir>/adg-turn-bookmarks.json`、内容已归一 |
+| PUT 接收 notes：同一份整份体，落 sidecar 并 GET 原样回读 | PUT `{turns, notes}` 回显并写入；不带 notes 的下一份 PUT 整份替换把注释清掉 |
+| PUT notes 宽容归一：坏项/越界丢弃，不整次 400 | 只留 turns 内 string；trim 空/超 40 码点/非 string/孤儿键丢弃；notes 不是对象也 200 |
 | PUT：会话目录不在 -> 409 | R2：不许凭空造目录（并断言没建出目录） |
 | PUT：请求体不是 `{turns:number[]}` -> 400 | 三种坏 body |
 | PUT：超过上限是 400，不静默截断 | R10：并断言没写盘 |
@@ -80,6 +84,9 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | GET 聚合：附带每个书签轮的问答预览 | 造 plain `session.v4.jsonl`（3 轮事件）、sidecar `[1,3]`；断言 `record.previews` 只含 turn 1/3（不补未收藏的 2）、prompt/response 与事件一致；并在状态用例里断言坏 zstd → `previews:[]` 不抛 |
 | 书签管理页：hover 轮次 chip 弹出仿原生问答预览 | R17：源码有 `cleanPreviews`、`record.previews instanceof Map`、`onMouseEnter/onMouseLeave/onFocus/onBlur`、`role:'tooltip'`、`position:'fixed'`、`atb_mgr_tip_prompt`/`atb_mgr_tip_response`（`-webkit-line-clamp` 1/3）、滚动捕获收起、`createPortal(tipNode, document.body)`、`id:'atb-mgr-tip'` + chip `aria-describedby` |
 | hover 预览定位（行为级） | 从 `@adg-tip-helpers` 抽 `placeTooltip`：贴右缘左移、上方不够翻下方、宽度夹 160..320、极窄视口不越右缘 |
+| 轮次注释（行为级） | 从 `@adg-note-helpers` 抽 `noteLength` / `cleanNotes`：码点计数、turns 内 string、trim、≤40 |
+| 书签管理页：轮次注释——同形 chip 显示、右键原地编辑、40 字上限、失败留草稿 | 源码断言：`MAX_NOTE_LENGTH=40`、chipnote/chipturn 省略号、两态 onContextMenu + preventDefault、autoFocus + select、Enter/Esc/onBlur、超限提示 role=alert、noteFailed 回滚留草稿、整份 PUT 带 notes、四组新文案 zh/en 各一份、页顶说明、IME 组字中的 Enter 不提交 |
+| 轮次注释：星标 toggle / 删书签也带 notes，取消书签即删注释 | 星标 toggle 的 PUT 带 notes；取消收藏删同轮 notes 并回滚；管理页删书签保留其余 notes；会话页读取 notes |
 
 ## 测试测不到的（必须真机量）
 
@@ -115,3 +122,4 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **未观测**：装插件后，书签管理页悬停轮次 chip 是否弹出与会话页右侧轨道**同字**的问答预览（提问一行 + 回答三行、空提问退「第 N 轮」）、气泡是否不被窄侧边栏横向裁切、滚动时是否收起；量法：重启 dsh → 打开书签管理（侧边栏与「更多 → 设置」两处都看）→ 悬停某个已收藏轮次的 chip，与该会话右侧轨道悬停同一轮的气泡逐字比较；在窄侧边栏里悬停看气泡是否完整可见；滚动页面看气泡是否随即消失。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
 - **未观测**：左侧边栏「扩展」区是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题/轮次 chip 是否打开该会话并**自动定位到该书签轮次**；量法：重启 dsh → 点左侧边栏「扩展」区的「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 切到别的面板再回来，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题或某轮 chip，确认切到该会话且视口/目录栏定位到该轮（不是只打开会话顶部）。
+- **未观测**：书签管理页轮次注释的真机闭环：有注释时 chip 主文变注释并跟淡字「第 N 轮」、无注释照旧、长注释省略号；右键（含「编辑」态）chip 是否原地变预填全选的单行输入框，Enter 保存 / Esc 取消 / 失焦保存，清空保存恢复「第 N 轮」，>40 字是否就地提示且不保存，写失败是否回滚并把草稿留在输入框，刷新后注释仍在，悬停预览不出现注释；量法：重启 dsh → 书签管理页右键某轮 chip 输入注释回车 → 看 chip 主文 → 刷新仍见 → 再右键清空保存看回「第 N 轮」→ 输入 41 字看提示 → 断网改注释看草稿与回滚。

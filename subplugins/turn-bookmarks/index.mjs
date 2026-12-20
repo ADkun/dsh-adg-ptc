@@ -8,8 +8,8 @@
  * 路由（前缀 /api/adg-turn-bookmarks）：
  *   GET    /                    -> { ok, sessions: [{ sessionId, project, updatedAt, turns, status }], counts }
  *                                  （聚合：列出所有有书签的会话并标注 active/archived/deleted，书签管理页用）
- *   GET    /<sessionId>  -> { ok, sessionId, turns }（会话目录不在时也给空列表）
- *   PUT    /<sessionId>  <- { turns: number[] }（整份替换）；目录不在 -> 409
+ *   GET    /<sessionId>  -> { ok, sessionId, turns, notes }（会话目录不在时也给空列表）
+ *   PUT    /<sessionId>  <- { turns: number[], notes?: Record<string,string> }（整份替换）；目录不在 -> 409
  *   DELETE /<sessionId>  -> 删掉 sidecar
  *
  * 不注册任何工具、不写 preset，只挂一个 webServer prefix。
@@ -23,6 +23,7 @@ import {
   MAX_TURNS,
   STORE_FILE,
   isSafeSessionId,
+  normalizeNotes,
   normalizeTurns,
   parseStore,
   serializeStore,
@@ -200,20 +201,20 @@ export function sessionTurnPreviews(dir) {
   return previews;
 }
 
-/** 读 sidecar（不存在或损坏都当空列表）。 */
-function readTurns(file) {
+/** 读 sidecar（不存在或损坏都当空书签、空注释）。 */
+function readStore(file) {
   try {
-    return parseStore(fs.readFileSync(file, 'utf8')).turns;
+    return parseStore(fs.readFileSync(file, 'utf8'));
   } catch {
-    return [];
+    return { turns: [], notes: {} };
   }
 }
 
 /** 原子写 sidecar（临时文件 + rename、0600、目录不存在先建）。 */
-function writeTurns(file, turns) {
+function writeStore(file, turns, notes) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = file + '.tmp';
-  fs.writeFileSync(temporary, serializeStore(turns), { mode: 0o600 });
+  fs.writeFileSync(temporary, serializeStore(turns, notes), { mode: 0o600 });
   fs.renameSync(temporary, file);
 }
 
@@ -334,13 +335,14 @@ export async function listBookmarkedSessions(ctx) {
       const dirPath = path.join(slugPath, session.name);
       const file = path.join(dirPath, STORE_FILE);
       let updatedAt;
-      let turns;
+      let store;
       try {
         updatedAt = fs.statSync(file).mtimeMs;
-        turns = readTurns(file);
+        store = readStore(file);
       } catch {
         continue; // 没有 sidecar 的会话不是书签会话
       }
+      const { turns, notes } = store;
       if (turns.length === 0) continue;
       const hasLog = dirHasSessionLog(dirPath);
       const isArchived =
@@ -358,6 +360,7 @@ export async function listBookmarkedSessions(ctx) {
         project: slug.name,
         updatedAt,
         turns,
+        notes,
         status: hasLog ? (isArchived ? 'archived' : 'active') : 'deleted',
         previews,
       });
@@ -425,7 +428,8 @@ export function apply(ctx) {
             const file = dir === undefined ? undefined : path.join(dir, STORE_FILE);
 
             if (method === 'GET') {
-              return send(200, { ok: true, sessionId, turns: file === undefined ? [] : readTurns(file) });
+              const store = file === undefined ? { turns: [], notes: {} } : readStore(file);
+              return send(200, { ok: true, sessionId, turns: store.turns, notes: store.notes });
             }
 
             if (method === 'DELETE') {
@@ -437,7 +441,7 @@ export function apply(ctx) {
                   return send(500, { error: 'could not clear: ' + String(failure) });
                 }
               }
-              return send(200, { ok: true, sessionId, turns: [] });
+              return send(200, { ok: true, sessionId, turns: [], notes: {} });
             }
 
             if (method !== 'PUT') return send(405, { error: 'method not allowed' });
@@ -445,7 +449,7 @@ export function apply(ctx) {
             const parsed = await readJson(req);
             const box = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
             if (box === null || !Array.isArray(box.turns)) {
-              return send(400, { error: 'body must be { turns: number[] }' });
+              return send(400, { error: 'body must be { turns: number[], notes?: object }' });
             }
             if (box.turns.length > MAX_TURNS) {
               return send(400, { error: 'too many bookmarks (max ' + MAX_TURNS + ')' });
@@ -454,13 +458,14 @@ export function apply(ctx) {
               return send(409, { error: 'session directory not found', sessionId });
             }
             const turns = normalizeTurns(box.turns);
+            const notes = normalizeNotes(box.notes, turns);
             try {
-              writeTurns(file, turns);
+              writeStore(file, turns, notes);
             } catch (failure) {
               ctx.logger?.warn?.('adg-turn-bookmarks: could not save bookmarks (' + String(failure) + ')');
               return send(500, { error: 'could not save: ' + String(failure) });
             }
-            return send(200, { ok: true, sessionId, turns });
+            return send(200, { ok: true, sessionId, turns, notes });
           },
         }),
       'adg-turn-bookmarks: bookmarks api',
