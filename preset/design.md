@@ -2,7 +2,7 @@
 title: preset — Adg preset 的定义
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-20
 ---
 
 # preset 设计
@@ -122,7 +122,6 @@ stateDiagram-v2
 - **委派入口与工具面**：全局工具 `delegate`（由第一方子插件 `adg-delegate` 注册，**只有调度智能体拿得到**）+ `delegation` 组那条唯一委派行 `agent`（`@deepseek-ai/dsh-tool-subagent`）。调度者能派谁**不是一个固定名单**：它每次现给 `tools` 与可选 `persona`，不另建契约副本；`delegate` 的参数与 deny 名单以 `subplugins/delegate/design.md` 为准。
 - **自动化任务（scheduled tasks）**：`preset/agent.cordis.yml` 挂 `- id: tool-schedule`（`@deepseek-ai/dsh-tool-schedule`），它在 preset scope 注册四个模型面工具 `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit`；`schedule` 服务由 host 组合（`dsh-web-app/cordis.patch.yml`）在 root scope 提供（与 standard / cordis / ptc 内置 preset 的挂法同形）。**这四个工具是调度者专用**：`runForCaller` 对 `delegationDepthOf(agent) > 0` 的子代理返回 `subagent_session`（"A delegated subagent cannot use scheduled tasks."）—— 所以永远不要把它们写进任何一次委派的 `tools`。host 未提供 `schedule` 服务时该行经 `ctx.inject(['schedule'], …)` 保持惰性（不注册、不报错）。
 
-- **时间**：`- id: time-context`（`@deepseek-ai/dsh-time-context`）每 10 分钟往对话里注入一条持久（durable）user 消息：时间戳 + 时区 + 距上一条消息的间隔（时区浏览器优先、缺省回进程）。不写 `config`（`refreshIntervalMs` 出厂 600000ms；`0` 才是每步注入，那会灌满上下文）。**它是什么**：模型唯一的「此刻几点」来源；**它不是什么**：不是定时任务，不驱动任何行为，也不保证每一步都有新的时间。
 - **文档**：`- id: tool-document`（`@deepseek-ai/dsh-tool-document`）提供 `document_render` / `document_convert` / `document_recalculate`，三者在 `office` 技能被加载前**不注册**（`activationSkills` 出厂 `['office']`、`maxImages` 20，都不覆盖），所以不占常驻工具 schema；代价是调用方得先加载那个技能，否则只会拿到 `UNKNOWN_TOOL`。依赖 host 的 office-kit 与 `office` 技能（都在 `dsh-web-app/cordis.patch.yml` 里挂着）—— 缺 `office` 技能，工具不注册（等于没有）；缺 office-kit，工具照样注册、每次调用报 `The document converter is unavailable.`。
 - **技能面**：`skill-filesystem` 的 `config.customSkillDirs` 追加 `@deepseek-ai/dsh-agent-preset` 包里的 `skills/` 目录（dsh 自带技能的落点，不在任何默认根下；追加式，不动默认根），锚点见 R28；`tool-skill` 的 `config.excludedSkills` 只排一个名字 `dsh-upgrade-plugin` —— 它的急救链第一步要靠本 preset 没挂的 `plugin_manager`，留着只会让模型点进去发现工具不全。**合成口径**：技能目录里能看见的 dsh 自带技能恰好是 `dsh-doc`。
 

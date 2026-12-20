@@ -800,18 +800,12 @@ if (prunerRow !== undefined) {
   }
 }
 
-// ── 7c. 后补的三样东西：time-context / tool-document / dsh-doc 的技能根 ──────────
-// 这三条的共同点是**删掉之后运行期一声不响**：time-context 缺了模型只是不知道今天几号、
-// 也不知道距上一条消息过了多久；tool-document 缺了 office 技能照样加载，只是 document_*
+// ── 7c. 后补的两样东西：tool-document / dsh-doc 的技能根 ──────────
+// 这两条的共同点是**删掉之后运行期一声不响**：tool-document 缺了 office 技能照样加载，只是 document_*
 // 永远不出现（技能在、工具不在）；技能根缺了只是技能目录少一条。没有一条会在启动时报错，
 // 所以只能在这里守。判据只到「行在不在、包名对不对、锚点长什么样」—— 锚点真能不能解析由
 // `tools/check-skill-root.mjs` 判（那要跑真实的 dsh 安装；本文件不联网、也不 eval）。
 const REQUIRED_ROWS = [
-  {
-    id: 'time-context',
-    name: '@deepseek-ai/dsh-time-context',
-    why: '缺了它整个会话拿不到任何时间读数：模型不知道今天几号，也不知道距上一条消息过了多久',
-  },
   {
     id: 'tool-document',
     name: '@deepseek-ai/dsh-tool-document',
@@ -835,8 +829,8 @@ for (const spec of REQUIRED_ROWS) {
   if (row.rootScalars.get('disabled') === 'true') {
     fail(`第 ${row.line} 行 ${row.id}：这一行被 disabled: true 关掉了 —— 该插件不挂载，能力整块消失`)
   }
-  // 两行都**不写 config**：一律用插件出厂默认值（time-context 的 10 分钟间隔与浏览器时区、
-  // tool-document 的 activationSkills=['office'] 与 20 张上限）。要覆盖就得先能说清代价。
+  // 这一行**不写 config**：一律用插件出厂默认值（tool-document 的 activationSkills=['office'] 与 20 张上限）。
+  // 要覆盖就得先能说清代价。
   for (const path of row.paths.keys()) {
     if (path !== 'config' && !path.startsWith('config > ')) continue
     fail(`第 ${row.line} 行 ${row.id}：本行不写 config（一律用插件出厂默认值），实际写了 ${path}`)

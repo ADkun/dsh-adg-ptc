@@ -2,7 +2,7 @@
 title: preset — 测试与验证
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-20
 ---
 
 # preset 模块测试指南
@@ -24,7 +24,7 @@ last_reviewed: 2026-12-18
 | PV7 | 味道判定的反例 | 把 bili 产物按 plain 断言、把 plain 产物按 save-token 或 weave 断言都 ⇒ 退出 1；味道键写错（如 `bili-save-token`）⇒ 退出 2「未知的味道键」 | `validated → deployed` | `[机检]` |
 | PV8 | 落点味道 | `install.*` 第 4b-1 步断言的是**实际链接到的那一份**的味道（`node_modules/dsh-adg-ptc` 指向哪个稳定目录），判据不能是"包在不在" | `deployed → mounted` | `[机检]` |
 | PV9 | 包名核对 | composition 里每个 `@deepseek-ai/*` 包名都对着当前安装存在；用旧名会让 `agentPresets.resolve('adg-ptc').broken` 非空（报 `… never started`） | I7 | `[人]` 真实挂载 |
-| PV10 | 后补三行的在位性 | 删掉或改坏 `- id: time-context`、`- id: tool-document`、`skill-filesystem` 的 `customSkillDirs`、`tool-skill` 的 `excludedSkills` 任一处 ⇒ `node tools/check-preset.mjs` 退出 1 并逐条指名。这四条**都不会**在运行期报错（删了只是能力静默消失：模型不知道几点 / 文档工具永不出现 / 技能目录少一条 / 多出一条依赖未挂工具的技能），所以只有它能守 | R28 / 「对外接口」 | `[机检]` |
+| PV10 | 后补三处的在位性 | 删掉或改坏 `- id: tool-document`、`skill-filesystem` 的 `customSkillDirs`、`tool-skill` 的 `excludedSkills` 任一处 ⇒ `node tools/check-preset.mjs` 退出 1 并逐条指名。这三条**都不会**在运行期报错（删了只是能力静默消失：文档工具永不出现 / 技能目录少一条 / 多出一条依赖未挂工具的技能），所以只有它能守 | R28 / 「对外接口」 | `[机检]` |
 | PV11 | 技能根锚点真能解析 | `node tools/check-skill-root.mjs` 退出 0：真实解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也为 `dsh-doc`）、目录里其余技能都在 `excludedSkills` 里、拿不到 `profileContext` 时表达式不抛且落点不存在。反例：把锚点换成 `baseUrl` ⇒ 由 `node tools/check-preset.mjs` 拦下（退出 1、逐条指名）；`check-skill-root.mjs` 的假 ctx 不提供 `baseUrl`，表达式走 `ReferenceError` 进 catch，报的是「解析出的目录不存在」而不是 `MODULE_NOT_FOUND` | R28 | `[机检]` |
 | EV1 | 委派行的 `config.toolName` | 全文件唯一；active 行里恰好一条 `toolName: agent`（唯一委派入口，`provider: spawn` + `backgroundMode: continuable` 对它是硬要求）；重复报 `toolName "X" 重复…每个委派工具名必须全局唯一`，缺失报 `缺少 toolName` | I8 | `[机检]` |
 | EV2 | 工具面的合法名 | 委派行 `allow` 里的未注册名报 `allow 里的 "X" 不是本组合注册过的工具名——restrict() 会抛 "names unknown global tool"`；合法集来自脚本内 `KNOWN_TOOLS`，条件性注册名与调度者专属名只给 WARN；经 `delegate` 的 `tools` 点名的未知名由插件剔除后逐条写进 `tools_note`，`run_code` 当场抛错 | I9 / R8 | `[机检]` + `[人]` |
@@ -58,10 +58,6 @@ last_reviewed: 2026-12-18
 **未观测**：`check-preset.mjs` 对纯文本要求的假绿范围有多大；量法：故意改坏一个纯文本锚点（删一段纪律、删一个 `notify_user`），看脚本是否仍然退出 0 —— 它只应拦"这次委派必然抛错"的错误，文本语义靠本节的人工 review 项。
 
 **未观测**：`delegate` 的动态工具面是否真的落成子代理那次的可见工具目录（DV1 / DV2 的判据都还没量过）；量法：派一次子代理，在 `tools` 里混入一个未注册名与 `agent`，读返回的 `tools` / `tools_note`，再让子代理报一次它自己的工具目录。
-
-**已观测**（2026-12-18，本机 web profile，重装并重启 dsh 后的新会话）：`time-context` 在 turn 10 step 1 注入了一条 `source.kind = "time-context"`、`form: "snapshot"` 的持久 user 消息，正文为 `Time sampled while preparing turn 10, step 1: 2026-12-18T03:27:25+08:00[Asia/Shanghai]` / `Browser time zone for this request: Asia/Shanghai. …` / `Elapsed since the preceding model-visible message: 2m 29s.` —— 即 ISO 形状带偏移与 IANA 区、时区取浏览器（Asia/Shanghai）。同会话随后在 turn 12 step 27 又注入一条 `2026-12-18T03:37:31+08:00[Asia/Shanghai]`（距上一条约 10m 6s），10 分钟节流在本会话直接可见；更早的历史会话转写里也一直如此（`Elapsed since the preceding step context: 10m 0s` 一类；源：`~/.dsh/sessions/--D-dsh-plugins-dsh-adg-ptc--/*/session.v4.jsonl.zstd`，2026-11/12）。
-
-**未观测**：换浏览器时区后注入是否跟着变（时间戳里的区名应同步改变）；量法：切换浏览器时区后继续一轮，读下一条注入里的 `Browser time zone for this request` 与时间戳 `[区名]`。
 
 **已观测**（2026-12-18，同上会话）：加载 `office` 技能前本会话工具面里没有 `document_*`；调用 `skill({ name: "office" })` 之后，`document_render` / `document_convert` / `document_recalculate` 三件出现在**下一个 run_code 程序 / 后续轮次**的工具声明里（含完整 schema）—— 即"只在 `office` 技能加载后按 agent 注册"成立。注意 PTC 的 `tools` 是程序起始快照：同一个程序里 `document_render in tools` 恒为 false（本会话实测过这个假阴性），探测必须放到下一个程序里做。
 

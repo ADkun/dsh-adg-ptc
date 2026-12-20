@@ -62,18 +62,14 @@
   config:
     maxBytes: 65536
 
-# ── 时间 ────────────────────────────────────────────────────────────────────
+# ── 时间（time-context 已摘除，2026-12-20）──────────────────────────────────
 #
-# 模型默认完全不知道此刻是几点：系统提示词是静态的，一条长会话里它连「今天几号」都答不上来，
-# 也不知道距用户上一条消息过了多久。这一行每 10 分钟往对话里补一条持久（durable）user 消息：
-# 时间戳 + 时区 + 距上一条消息的间隔；时区取浏览器时区的第一优先，缺省回进程时区。
-#
-# 不写 config：出厂 600000ms 正好（`refreshIntervalMs: 0` 才是每步注入，那会让每一步都多一条
-# 消息、把上下文灌满）。行在不在、包名对不对、有没有被写回 config，判据都在 `tools/check-preset.mjs`。
-#
-# 位置：紧跟 `agent-instructions`（同为「往对话里补事实」的注入行），排在呈现模式之前。
-- id: time-context
-  name: '@deepseek-ai/dsh-time-context'
+# 原 `- id: time-context` 一行（name: '@deepseek-ai/dsh-time-context'）2026-12-20 摘除。
+# 理由：用户 2026-12-20 的观察 —— 任务进行中收到它每 10 分钟一次的注入，模型会倾向更早收敛回复。
+# 该插件的 Config 只有 timeZone 与 refreshIntervalMs 两个键：注入挂在 agent/pre-step 上，只按
+# 距上次注入的毫秒数节流，做不出「只在空闲会话用户发消息时注入」——无开关可配，故整行摘除。
+# 要加回：把这一块换回原来的「时间」注释段 + `- id: time-context` / `name: '@deepseek-ai/dsh-time-context'`
+# 两行（不写 config），并恢复 `tools/check-preset.mjs` 的 REQUIRED_ROWS 与 `preset/design.md` 的「时间」条。
 
 
 # ── 呈现模式：PTC ───────────────────────────────────────────────────────────
