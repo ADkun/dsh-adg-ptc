@@ -23,7 +23,7 @@
 - **`subplugins/bigger-choice/`** —— 仓库内部第一方子插件 `dsh-bigger-choice`（并入自上游同名插件）：**不注册工具**，纯客户端：把输入框模型选择器的下拉框放大（一屏多看到十几个模型），加「免费」「收藏」两枚可叠加筛选开关与行内收藏星标，并按价格从低到高排序；
 - **`subplugins/git-bash/`** —— 仓库内部第一方子插件 `dsh-git-bash`（并入自上游同名插件）：在**全局层注册工具 `bash`**，直接调用本机 Git Bash（`bash.exe`，路径可在插件页配置）执行命令 —— 会话里那个 `bash` 工具就是它供给的；
 - **`subplugins/maximize/`** —— 仓库内部第一方子插件 `dsh-maximize`（并入自上游同名插件）：**不注册工具**，纯客户端：在会话页最右侧贴一条边缘悬浮按钮，点击进入 / 退出全屏（全屏时隐藏顶栏、底栏输入框与左侧栏，ESC 也可退出）；
-- **`skills/`** —— 四十二份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
+- **`skills/`** —— 四十九份技能，装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者把技能文件的**绝对路径**写进委派 prompt，要子代理先 `read` 再动手）。分四组：
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
     - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
@@ -57,10 +57,15 @@
     - `reframe` —— 教你这个行当里「你正在做的东西」的专业叫法：从你自己的文件与描述出发给 8–12 个术语（每个附真实项目 / 论文 / 系统的链接，并逐个打开核实用法）、借两三个相邻领域的同形解法（说清什么能搬、类比在哪里断）、点出你没想到但该在意的，最后用新词重写你的描述；
     - `sharpen` —— 把任务做**深**而不是做**大**：先说这行顶尖的人在这里会多做哪些你没要的事、他从哪些原始材料起步（而不是别人嚼过的成品）、用什么方法与工具、除你我之外还有什么能证明结果对，再据此重写 prompt；能被实验定下来的选择让它先做原型，剩下的偏好选择留给你；
     - `create-verification-skill` —— 访谈仓库（界面 / 怎么起 / 怎么驱动 / 采什么证据 / 能否并行跑两份）后生成项目本地的**验证技能**：启动、体检（doctor）、驱动、证据标准、清理五节 + 功能地图索引与逐功能配方（附 `references/feature-map-example/` 三份样张）；生成完必须自己跑通一遍才算交付；
+    - `maintain-verification-skill` —— 给「项目本地验证技能」做定期保养：按**功能**（不是按句）覆盖源码 + 真机驱动一遍，只出「已证」的文档 / harness / 地图修正，最多一个分支一次提交；只许改验证技能自己的目录，产品行为坏了只报告、不在地图里糊。本仓当前没有 `verify-*` 技能，第一次用先跑 `/create-verification-skill`；带 disable-model-invocation: true；
     - `correct` —— 把 agent 在这仓库**反复**犯的错变成**犯不出来**的错：先架构（状态单一归属、内部藏起来、单一真相源）、再类型、再报错即指路的 lint、再测试，文档与规则最后；每条新检查都要在一个真实旧错误上先变红，同一件事第二次被纠正就连根修；
     - `no-prose` —— 审计写给 agent 看的散文：能写成类型 / lint / 测试的先落成代码并**删掉**对应文字（不留重复），剩下的用盲测消融（A/B/C 三条件、预登记剪枝规则）证明其价值，通不过就删；
     - `unslop` —— 删掉任何写作里的「AI 味」：按一组带稳定编号的规则扫描再改写，保义、对齐语气（去冗余 -ing 收尾 / 含糊归属 / AI 高频词 / em 破折号 / 「not just X but Y」/ 三连凑数 / 装饰 emoji / 聊天腔 / 填充词 / 抽象隐喻名词 等）；编号是别处技能会引用的稳定 id，删规则要留空号（自含单文件）；
     - `technical-writing` —— 技术写作的分层标准（文档 / RFC / README / PR 描述 / commit message 都适用），四层依次收口：先定文档**模式**再动笔（Diátaxis 四型：tutorial 边做边学、how-to 达成目标、reference 查阅事实、explanation 讲清为什么；一篇一种，混了就拆开互链）；句子写给读者（Google developer style：第二人称现在时、说清谁做什么、被动只在施动者不明时用、条件在指令前、少术语不比喻、标题 sentence case、序号给步骤其余用项目符号）；**一句只装一件事**（STE：一句一指令、指令超约 20 词与其它句超约 25 词就拆、警告与前提放在它守的那步之前、保留 the / a、一个动作只用一个词）；不留第二种读法（Global English：only / not 贴紧所修饰词、拆长名词串、it / this 指一件明确的事、不用分号破折号斜杠与 (s)、不搬成语与拉丁缩写）；正文点名 `unslop` 技能扫 AI 味（已随附），并规定 PR 描述与 commit message 除 Diátaxis 外每层都适用；带 disable-model-invocation: true（人用 `/technical-writing`，模型侧不可见，要让模型用须在委派 prompt 写绝对路径先 read）；
+    - `how` —— 讲清一个子系统怎么跑，以及「该放哪 / 谁拥有 / 哪一层」：派一个只读子代理写一份「让不熟悉这块的资深工程师敢动手」的解释，回来只轻度编辑、不重写。问当初为什么这么定用 `why`，问会崩哪里用 `blast-radius`；带 disable-model-invocation: true；
+    - `why` —— 从记录里回答「为什么当初这么做」：读引入它的提交与之后每次改动（本仓无 PR 流程，commit message 就是记录）以及 design / ADR / `.agents` 的决策记录，引作者原话、自己的推断标成推断、记录没答就直说没答。它的价值在**逼出「不知道」**，而不是编一个听起来对的理由；带 disable-model-invocation: true；
+    - `blast-radius` —— 合并前找出改动在 diff **之外**会打断什么：不列调用方（grep 一秒就出），只找「它之所以安全就因为这一两个事实」并跑真码证明（库源码与被 pin 的版本、时序、wire 格式、另一门语言读同一批字节、三跳之外）；只读、交证据五段，与 `code-review`（看 diff 内部）分轴；带 disable-model-invocation: true；
+    - `show-me-your-work` —— 长跑 / 无人值守工作的决策台账：一个 TSV 一行一个决策（ts / phase / decision / why / evidence / result），证据是指针不是散文，只追加、记错就补一行取代；收尾两步是对记录审台账、再让一个不同模型路由的子代理复看并在回复末尾留 Attention 段。本仓台账默认落 `_tmp/<英文名称>/decisions.tsv`（随附 `scripts/log.sh` 与表头模板）；带 disable-model-invocation: true；
     - `principle-encode-lessons-in-structure` —— 与其把同一条指令写第二遍，不如把规则**编码进结构**（lint / 元数据标志 / 运行时检查 / 脚本），文字只留给判不了的判断并附一个失败样例（`no-prose` 第 2 步点名先加载它，故一并收录；自含单文件）；
     - `principle-prove-it-works` —— 任务做完、宣布完成之前，用**真东西**证明它真能跑：跑功能、读真实值、看 diff，而不是拿代理指标（文件时间 / 自述 / 缓存 /「能编译」）充数；检查失败先怀疑自己的观测方法、而不是系统；能脚本化就脚本化，把输出留在人能看见的地方（自含单文件）；
     - `principle-subtract-before-you-add` —— 演进系统时先做减法再构建：先删死代码 / 冗余校验 / 空壳引用，再在更简单的基座上动手；默认倾向减法 —— 砍到最小再打磨、只为观测到的用法设计（不写超出规格的投机校验 / 解析 / 守卫）、简化提示词（删冗余指令与过度模板）、引用没新内容就删而不是留空壳（自含单文件，原样收录）；
@@ -70,11 +75,13 @@
     - `principle-outcome-oriented-execution` —— 计划内的重写/迁移里，为**可验证的终态**优化、别为保每个中间态都平滑而堆一次性兼容代码（那会变长期债）：允许有界、可逆的中间破损，但先声明哪段可破，迁移中只留被触碰区的高信号检查，收尾再做全量静态 + 运行时验证（自含单文件，原样收录）；
     - `principle-experience-first` —— 当实现便利和用户愉悦冲突时选愉悦：每个功能/控件/选项都要有用例支撑、少而精胜过糙而多、先做丢弃式原型再定（HTML 里试错比生产码便宜）、抠细节（过渡/对齐/间距/反馈/错误态）、收紧核心回路；「用户」含调用你 API 的同事与接手维护的人，按同一标准权衡（自含单文件，原样收录）；
     - `principle-never-block-on-the-human` —— 人是异步监督的，agent 不该卡住等人：对**可逆**的工作（写码/改笔记/拆任务）直接做、做完呈现并说明理由，让人事后纠偏，别问「我要不要做 X」；发现问题先记账、下一轮修掉；只有**不可逆**动作（force-push / 删生产数据 / 对外发消息）才需确认（自含单文件，原样收录）；
+    - `principle-boundary-discipline` —— 校验、类型收窄、错误处理只做在数据**跨系统边界**处（CLI / 配置 / 外部 API / 网络）；边界内信任类型，不重复校验、不冗余判空；原始数据在边界 parse 成领域类型，传输与框架类型不进对外表面，业务逻辑住纯函数、壳很薄。两个自检：这份数据此刻在跨边界吗、这段能提成「壳只调用」的纯函数吗（自含单文件，原样收录）；
+    - `principle-separate-before-serializing-shared-state` —— 并发执行者可能写同一文件 / 分支 / 键 / 对象时，先问「它们真需要同一个对象，还是各自在发布独立的事实」：默认各给自己的文件、键、分支、状态目录，只在读处合并（两人往同一个 state.json 各写自己的字段仍是共享写）；只有一个共享写目标本身是真实不变量时才结构化串行（锁文件 / 单一写者 / 串行阶段 / CAS）—— 指令不是并发控制，「我们需要一把锁」是先要查的坏味道（自含单文件，原样收录）；
     - `poteto-mode` 的 `playbooks/eval.md` —— 盲测消融的**对照 / 盲化 / 评分卫生** playbook（预登记剪枝规则、A/B/C 三条件、去标识评分；`no-prose` 第 3 步点名照它做盲测判定）；**只收这一份 playbook，不收整套 `poteto-mode`** —— 后者是依赖 `arena` / `swarm` / `architect` 等一整套兄弟技能与 Cursor 专用脚本的编排技能，单搬进来无法自洽；
 
 > 注：`code-review` 原文在没配 issue tracker 时会提示先跑 `/setup-matt-pocock-skills`；该配置技能未随附，需要时按上游说明自行安装即可。
 >
-> 注：**Cursor pstack** 那十八份按上游惯例带 `disable-model-invocation: true`（正文多写「Use for `/reframe`」这类入口；`bro` 的正文只有一句重述指令）—— DSH 照这行把**模型调用**关掉：它们不进模型侧技能目录，`skill` 工具按名调会抛 `skill "x" is not available for model invocation`；但**人侧照旧可用**：你在消息里打 `/reframe`（`/` + 技能名、两侧留空白）就把该技能正文注入成一条用户消息。要让模型（含子代理）也用上，走本仓既有口径 —— 把技能文件的**绝对路径**写进委派 prompt，让它先 `read`。这个字段本仓早就有六份 Matt Pocock 原文带着（`teach` / `handoff` / `retro` / `wait-what` / `grill-with-docs` / `improve-codebase-architecture`），口径一致。本仓自建的 `agsi-elegance` / `agent-sediment` / `thinking-framework` / `execute-framework` 也带这一行（`simple-this-time` 同，见上）。正文照旧由 `adg-skill-inject`（`agsi-elegance` / `agent-sediment` 两份，出厂仅调度者组）按文件读入注入；`thinking-framework` 的正文已搬进超能种子（超能开关控制发不发），`execute-framework` 仅供用户 `/execute-framework` 手动调用——它们都不进模型侧技能目录。
+> 注：**Cursor pstack** 那二十五份按上游惯例带 `disable-model-invocation: true`（正文多写「Use for `/reframe`」这类入口；`bro` 的正文只有一句重述指令）—— DSH 照这行把**模型调用**关掉：它们不进模型侧技能目录，`skill` 工具按名调会抛 `skill "x" is not available for model invocation`；但**人侧照旧可用**：你在消息里打 `/reframe`（`/` + 技能名、两侧留空白）就把该技能正文注入成一条用户消息。要让模型（含子代理）也用上，走本仓既有口径 —— 把技能文件的**绝对路径**写进委派 prompt，让它先 `read`。这个字段本仓早就有六份 Matt Pocock 原文带着（`teach` / `handoff` / `retro` / `wait-what` / `grill-with-docs` / `improve-codebase-architecture`），口径一致。本仓自建的 `agsi-elegance` / `agent-sediment` / `thinking-framework` / `execute-framework` 也带这一行（`simple-this-time` 同，见上）。正文照旧由 `adg-skill-inject`（`agsi-elegance` / `agent-sediment` 两份，出厂仅调度者组）按文件读入注入；`thinking-framework` 的正文已搬进超能种子（超能开关控制发不发），`execute-framework` 仅供用户 `/execute-framework` 手动调用——它们都不进模型侧技能目录。
 >
 > 注：**Cursor pstack** 里两处 Cursor 专有落点换掉再用 —— `create-verification-skill` 的产物写死 `.cursor/skills/verify-<app>/`、`no-prose` 的审计范围也按 Cursor 目录写（`.cursor/rules/**`、`.cursor/skills/**`），在别的仓库里换成该仓库自己的技能落点。按名字点名的上游技能仅剩一处**没随附**（`create-verification-skill` 的 `/maintain-verification-skill`），读到那处按上游说明自行安装；`no-prose` 原先缺的两处依赖 —— `principle-encode-lessons-in-structure` 技能与 `poteto-mode` 的 `playbooks/eval.md` —— 已随附（见上）。该 playbook 里另点名的 `arena` 技能未随附，本 harness 用 `delegate` 自行扇出并按它的盲化规则评分即可。另：`principle-type-system-discipline` 原末句指向 `typescript-best-practices`，该技能未随附，收录时已删去该句。
 >
