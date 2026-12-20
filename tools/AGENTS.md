@@ -1,12 +1,14 @@
 # AGENTS.md — tools
 
-`tools/` 有十二个脚本，外加一份作者版文件：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署一致性校验器：计划自证 + `install.ps1` / `install.sh` 都只消费部署计划、脚本里没有第二份手写「拷哪些文件」清单）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）、`deploy-plan.mjs`（**子插件部署计划的唯一推导处**：从每个模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 与相对 import 闭包算出「装它要带哪些文件」，18 枚一张表）、`check-section-order.mjs`（系统提示词的段次序契约：100 < 810、shadow 段号、`.section(` 写者登记；super-power 已不占 section）、`check-overlay-layers.mjs`（覆盖层层号的跨包契约：四带 30 / 100 / 1199 / 2147483000）、`vendored.mjs`（一份作者版 → 七份逐字副本的字节哈希门；作者版住 `vendored/settings-file.mjs`）、`check-skill-root.mjs`（技能根求值器：把 `skill-filesystem` 的 `customSkillDirs` 那行 `!!js` 用**真实安装位置**求值一次，判它解析出的目录里有 `dsh-doc`、假 ctx 下软降级不抛，并核对目录里没有漏排的技能）。设计见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
+`tools/` 有十三个脚本，外加一份作者版文件：`check-preset.mjs`（源文件静态校验器）、`check-subplugin-deploy.mjs`（部署一致性校验器：计划自证 + `install.ps1` / `install.sh` 都只消费部署计划、脚本里没有第二份手写「拷哪些文件」清单）、`gen-preset-bundle.mjs`（从 `preset/` 源文件生成 bundle）、`check-bundle-flavor.mjs`（产物自检：生成物里不许残留已退场的「本会话的上下文工具」旧说明、且 `compaction-basic` 的 `auto` 与该味道相符）、`flavors.mjs`（味道组表的单一事实来源：旗标、包名、味道键与目录名都从这里取；工具名只在运行期目录表里）、`has-bundle.mjs`（逐 profile 探测）、`resolve-flavor.mjs`（味道键 → 目录 → 旗标映射）、`deploy-plan.mjs`（**子插件部署计划的唯一推导处**：从每个模块 `package.json` 的 `files` / `main` / `exports` / `dsh.*` 与相对 import 闭包算出「装它要带哪些文件」，18 枚一张表）、`check-section-order.mjs`（系统提示词的段次序契约：100 < 810、shadow 段号、`.section(` 写者登记；super-power 已不占 section）、`check-overlay-layers.mjs`（覆盖层层号的跨包契约：四带 30 / 100 / 1199 / 2147483000）、`vendored.mjs`（一份作者版 → 七份逐字副本的字节哈希门；作者版住 `vendored/settings-file.mjs`）、`check-skill-root.mjs`（技能根求值器：把 `skill-filesystem` 的 `customSkillDirs` 那行 `!!js` 用**真实安装位置**求值一次，判它解析出的目录里有 `dsh-doc`、假 ctx 下软降级不抛，并核对目录里没有漏排的技能）。`pstack-upstream.mjs`（pstack 上游全量镜像的 check / plan / apply / resolve / continue / abort / verify）见 [`design.md`](design.md) 的「pstack 上游镜像」一节；其它脚本的形状与退出码见 [`design.md`](design.md)；生成器的形状与退出码记在它自己的头部注释里。
 
 ## 命令
 
 ```sh
 node tools/check-preset.mjs        # 校验仓库里的 preset/agent.cordis.yml（唯一文本真相源；exit 0 通过 / 1 有 ERROR / 2 读不到目标文件）
 node tools/check-skill-root.mjs    # 技能根求值（exit 0 通过 / 1 有 ERROR / 2 读不到 preset 或找不到 dsh 安装；DSH_ANCHOR 可指定）
+node tools/pstack-upstream.mjs verify  # pstack 全量镜像：lock/dsh 哈希、60 个 SKILL.md、跨 skill 引用、Cursor-only 残留（exit 0 / 1）
+node --test tools/pstack-upstream.test.mjs # pstack-upstream 的 lock/冲突合并/sidecar 重放测试
 # 为什么非跑不可：`customSkillDirs` 里那行 `!!js` 是本仓库唯一一处「文本看着对、求值会炸」的配置 —— 照抄 standard 的
 # `baseUrl` 写法时 preset 的 baseUrl 是 profile 根，解析必得 MODULE_NOT_FOUND（2026-12-18 实测），registry 据此判整份 preset broken（机制结论，未造坏样本复现）。
 # `check-preset.mjs` 只扫形状（关键词 + 有没有 catch），表达式真解析出什么只有它能看见；它还会判「锚点解析出的目录里其余技能有没有被 excludedSkills 排掉」。
@@ -91,3 +93,7 @@ node tools/resolve-flavor.mjs --list                                            
 十二个脚本都**无常驻状态、也没有安装步骤**：改完存盘，下一次运行就是新版本（`node tools/check-preset.mjs` 直接读仓库里的 `preset/`）。三处例外：① 已经生成的 `bundle/` 产物**不会自动跟随**脚本改动，要重跑 `node tools/gen-preset-bundle.mjs`（或重跑 `install.ps1` / `install.sh`，它们每次安装都重跑生成器）；② 改 `KNOWN_TOOLS` / `FACTORY_DEFAULTS` / `EXPECTED_ROWS` 之后必须重跑 `node tools/check-preset.mjs`，复核委派行清单与旋钮生效值，且 **ERROR 必须为 0**；③ 改 `vendored/settings-file.mjs`（作者版）之后必须跑一次 `node tools/vendored.mjs --write`，否则七份副本当场漂移、`--check` 报 ERROR。
 
 脚本本身不参与运行期，所以改它们不需要重启 dsh；要让新的生成物在会话里真正生效，走 `preset/AGENTS.md`「生效方式」的口径：重装 bundle → 重启 dsh → 新对话验收。
+
+## pstack 上游镜像（pstack-upstream.mjs）
+
+`skills/` 里的 60 个 pstack 技能不是手写稿：它们来自 `cursor/plugins` 的 pstack 0.15.51 快照，DSH 适配住 `tools/pstack-adaptation/<slug>.patch`，身份和全量 sha256 住 `tools/pstack-upstream.lock.json`。改 pstack 技能或升级上游都只走它：`node tools/pstack-upstream.mjs verify` 是本地门，`check | plan <sha> | apply <sha> | resolve <sha> <file> --take … | continue <sha> | abort <sha>` 由 `.agents/skills/pstack-upgrade/SKILL.md` 手工触发。它不调用 `install.*`、不写 `$DSH_HOME`、不 git commit/push。

@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-adg-ptc
 
-Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十八个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）、`subplugins/windows-notifier/`（Windows 桌面提醒，事件驱动）、`subplugins/subagent-mgm/`（子智能体目录倒序 + 右侧栏自动开关）、`subplugins/bigger-choice/`（放大模型选择框）、`subplugins/git-bash/`→`bash`、`subplugins/maximize/`（会话全屏边缘按钮）；其中 notify / delegate / git-bash 注册工具，其余十五个不注册工具）、四十九份用户技能（`skills/`：本仓库自建 8 份（含新增的沉淀准则 `agent-sediment` 与用户执行框架 `execute-framework`，均适用于任意工作区）+ Matt Pocock 原文技能 16 份 + Cursor pstack 原文技能 25 份（另随附 `no-prose` 依赖的 `poteto-mode` 的 `eval` playbook 一份）；出厂由 `adg-skill-inject` 的仅调度者组把 `agsi-elegance`、`agent-sediment` 正文依次只注入调度者；统一组出厂为空，子代理默认不收任何技能，需要共享时手动把技能加入统一组；`thinking-framework` 与 `execute-framework` 都不在任何出厂注入清单 —— 前者整份正文已搬进超能种子（超能开关控制它发不发），文件保留供手动调用；后者由用户手动 `/execute-framework`；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
+Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十八个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）、`subplugins/windows-notifier/`（Windows 桌面提醒，事件驱动）、`subplugins/subagent-mgm/`（子智能体目录倒序 + 右侧栏自动开关）、`subplugins/bigger-choice/`（放大模型选择框）、`subplugins/git-bash/`→`bash`、`subplugins/maximize/`（会话全屏边缘按钮）；其中 notify / delegate / git-bash 注册工具，其余十五个不注册工具）、八十二份用户技能（`skills/`：本仓库自建 8 份（含新增的沉淀准则 `agent-sediment` 与用户执行框架 `execute-framework`，均适用于任意工作区）+ Matt Pocock 原文技能 14 份 + Cursor pstack 全量原文技能 60 份（605 个源文件；另将上游两份 agent persona 收进对应技能目录）；出厂由 `adg-skill-inject` 的仅调度者组把 `agsi-elegance`、`agent-sediment` 正文依次只注入调度者；统一组出厂为空，子代理默认不收任何技能，需要共享时手动把技能加入统一组；`thinking-framework` 与 `execute-framework` 都不在任何出厂注入清单 —— 前者整份正文已搬进超能种子（超能开关控制它发不发），文件保留供手动调用；后者由用户手动 `/execute-framework`；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
 
 本文件是**给改这个仓库的人/agent 看的常驻约束**：只写命令、红线、生效方式、外部依赖 ref 规则、质量门与能力边界；模块在哪、改一块读哪份文件这类导航交给 `dk` 代码索引（见文末「认知与导航」）。**给人看的项目总览与安装/使用说明在 `README.md`**（改任何东西之前先读它对应的小节）。
 
@@ -15,6 +15,9 @@ node tools/check-preset.mjs
 # 技能根求值：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍（exit 0 / 1 / 2）。
 # 为什么非跑不可：check-preset 只扫形状，表达式到底解析出什么只有它看得见 —— 照抄 standard 的 baseUrl 写法会让整份 preset 变 broken。
 node tools/check-skill-root.mjs
+# pstack 全量镜像的本地门（lock、60 个 SKILL.md、跨 skill 引用、Cursor-only 残留）与升级流程单测：
+node tools/pstack-upstream.mjs verify
+node --test tools/pstack-upstream.test.mjs
 # 部署计划（子插件装哪些文件的唯一推导处）：给模块加删文件、改入口或 dsh.deploy.extra 之后跑 --verify。
 node tools/deploy-plan.mjs --verify
 node tools/deploy-plan.mjs --list
@@ -56,6 +59,8 @@ node tools/gen-preset-bundle.mjs
     来源：这两类数字此前只活在各自的注释里、没有主人；载体：[机检] `node tools/check-section-order.mjs` + `node tools/check-overlay-layers.mjs`（新增 section 写者 / 新增 `z-index` 必须先在各自的表里登记）。
 12. **`lib/settings-file.mjs` 是 vendored 副本，作者版在 `tools/vendored/settings-file.mjs`。** 七个包各存一份是硬需求（profile 里可能只装了其中一个，import 不到别的包），但改副本必漏 —— 改作者版再 `node tools/vendored.mjs --write`，`--check` 用字节判等。
     来源：同一段「文件名 / 落点优先序 / 宽容信封 / 两个 coercer」曾在七个包里各一份、已文本分叉；载体：[机检] `node tools/vendored.mjs --check`。
+13. **pstack 的 60 个技能是上游快照 + 可重放补丁，不手改、不改成一锤子副本。** 上游升级走 `node tools/pstack-upstream.mjs check | plan | apply`（冲突见 `.agents/skills/pstack-upgrade/SKILL.md`）；DSH 适配改动要同时更新 `tools/pstack-adaptation/<slug>.patch` 与 `tools/pstack-upstream.lock.json` 的 `dshFiles`，源文件 sha 不是可改对象。
+    来源：pstack 全量移植的用户确认（Q1–Q10）；载体：[机检] `node tools/pstack-upstream.mjs verify` + `node --test tools/pstack-upstream.test.mjs`。
 
 ## 子插件的装法（18 枚两个循环，没有手写清单）
 
@@ -140,6 +145,7 @@ node tools/gen-preset-bundle.mjs
 | 设置页框架 | 机检：`cd subplugins/settings && node --test test`（沙箱里加 `--test-isolation=none`）与 `cd subplugins/notify && node --test test`（消费方契约在两边各钉一份，改任一侧都要两边都绿）；再在**重启后的 dsh** 里分别点左侧边栏「扩展」区与「更多 → 设置」的「Adg 设置」入口看同一页 | 两边单元测试全绿；页面能读当前生效值（含来源）/ 改一项保存 / 恢复默认，刷新后仍然生效 |
 | 桌面工具链 | 机检：`cd desktop && node --test test`（沙箱里加 `--test-isolation=none`）；改了注入路径再按 `desktop/testing-guide.md` 的「交付前的最小闭环」在**完全权限**会话里跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `CHANGED=` / `CURSOR_LANDED=` 与期望一致（只用 `--dry-run` 证明不了注入） |
 | 文档合规 | 机检/评：`node skills/adg-doc-criterion/scripts/check-docs.mjs .`；索引新鲜度用 `dk_check`；再按 `adg-doc-criterion` 技能的质量红线清单逐条自检 | `dk_check` 报「一致」；`check-docs.mjs` 的判据是**不新增 ERROR**（存量那批 LAYOUT 是「版本区文档放模块根」与技能 LAYOUT 规则的历史偏差，别当成自己弄坏的）；行数在技能给的预算内；判据与 why 齐全，不与 `.dk/map.txt` 的卡片重复 |
+| pstack 全量镜像 | 机检：`node tools/pstack-upstream.mjs verify`；`node --test tools/pstack-upstream.test.mjs` | 都 exit 0：lock 与 DSH 输出哈希、60 个 `SKILL.md` frontmatter、跨 skill 引用、Cursor-only 残留、sidecar 重放与四条冲突边界单测 |
 | 文档里的引用真实存在 | 机检：先取出文档里全部反引号路径引用与链接目标，再逐条判存在（不要抽查几条） | 全存在。命令逐条敲一遍；被 `.gitignore` 排除的临时工作目录只许以反引号路径提及，不许做链接（落点与口径见 `adg-doc-criterion` 技能的「过程与状态文件」一节：`docs-work/`） |
 
 **能力的边界（不许越界宣称）**：`tools/check-preset.mjs` 是**逐行文本扫描器，不是 YAML 解析器** —— 它证明不了文件能被 YAML 解析，也证明不了 preset 真的挂载。**未观测的结论不许写成实测，也不许写成"不可观测"**：每条未观测项必须就地写成一行 `**未观测**：<问题>；量法：<怎么测>`（不设集中台账，要判"量过没有"就搜 `**未观测**：`），引用别人记载的实测必须写明来源、不得写成自己验证过 —— 不然下一个读者会把没量过的东西当前提用。

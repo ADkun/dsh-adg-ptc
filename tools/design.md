@@ -192,3 +192,36 @@ last_reviewed: 2026-10-05
 ## 测试与验证
 
 见 [`testing-guide.md`](testing-guide.md)：不变量 I1..I9 的用例、两个状态机的迁移矩阵、跨模块消费侧契约、各味道的生成与断言（含负例）、以及本校验器**故意不做**的检查清单。
+
+## pstack 上游镜像（pstack-upstream.mjs）
+
+负责：让 `skills/` 的 60 个 pstack 技能保持为 `cursor/plugins` pstack 0.15.51（`6e5454d`）的完整、可升级镜像。不负责安装（`install.*`）、不写 `$DSH_HOME`、不提交 git。
+
+- **P1 双底账。** `tools/pstack-upstream.lock.json` 的 `sourceFiles` 是上游原件的唯一身份（`pstack/skills` 605 个 + `pstack/agents` 2 个，sha256 按 LF 文本算）；`dshFiles` 是交付输出的身份。两者都只有这一份，不自建第三份清单。
+- **P2 源树完整。** 60 个技能目录、605 个源文件全部在 `skills/`；两份 agent persona 并入 `poteto-mode/poteto-agent.md` 与 `no-comments/comment-sicko.md`。60 个 `SKILL.md` 都要有 `name` / `description` / `disable-model-invocation: true`。跨 skill 只能写 `${DSH_HOME:-~/.dsh}/skills/<name>/…`（first read … then follow it），同 skill 附件才可用相对路径。
+- **P3 适配可重放。** 每个有 DSH 改动的 slug 一份 `tools/pstack-adaptation/<slug>.patch`（unified diff，相对上游原文）；`git apply` 原文即得当前输出。`verify` 对每份 sidecar 还做逆向重放：在临时 git 树 `git apply --reverse` 后逐文件 sha 必须等于 `sourceFiles`（header-only / 坏块直接红）。不存在「改了 DSH 文本不落 patch」的用法；改完必须重算 `dshFiles` 与 patch。升级完成时 `continue` 按新原文重算全部 sidecar（不再有差异的删掉）。
+- **P4 检查只读。** `verify` 只读本地；`check` 可把上游树取到 `_tmp/pstack-upstream-<sha>/`；`plan` 只写 `_tmp/pstack-upgrade/<sha>/{plan.json,conflicts.md,stage}`。没有用户点头，`apply` 不得跑。`apply` 前把整个 `skills/` 备份到 `_tmp/pstack-upgrade/<sha>/backup/`。
+- **P5 冲突不硬猜。** 三方合并是「旧原文 → 新原文 → 当前 DSH 版」；干净并集才自动落。冲突文件留原样（exit 2），`state.json.status = in-progress`，`lock` 不前移。`conflicts.md` 每条有 file:line 的「原句 / 上游改成 / 我们改成 / 建议改法 / 为什么」；`resolve --take suggested|ours|theirs|skip|custom` 逐条记，`continue <sha>` 才重验。state 的每个 conflict 带 `dshSha256`（冲突前**整份** DSH 文件的 sha256，不是 `blocks.ours` 片段的）；`--take custom` 与 `continue` 的「文件已改」只认整份哈希确实变了且无冲突 marker，未改文件保持未决（`continue` exit 2）。
+- **P6 完成才换锁。** `continue` 先看冲突为 0，再用 `validatePort(next, REPO_ROOT, {checkPatches:false})` 预检 next（旧 patch 尚未重算）并跑内部门 + `check-preset` / `check-skill-root` / `check-subplugin-deploy` / `deploy-plan --verify` / 段落与覆盖层门 / vendored；门全过后 `writeAdaptationPatches(next)` 重生 sidecar，再全量 `validatePort(next)`（含逆向重放）通过才 `saveLock(next)` 并把 state 置 complete；如失败恢复原 patch。`abort` 用 backup 还原 `skills/` 并删本 sha 的 `_tmp` 目录，`lock` 不动。
+- **P7 越界是红线。** 不调 `install.*`，不写 `$DSH_HOME`，不 git add/commit/push；不做定时任务。`check` 只报版本/commit/new/changed/deleted，发现更新只等用户确认。
+
+```mermaid
+stateDiagram-v2
+  [*] --> clean
+  clean --> planned: plan <sha>
+  planned --> complete: apply <sha>（无冲突）
+  planned --> in-progress: apply <sha>（有冲突, exit 2）
+  in-progress --> complete: continue <sha>（冲突清零且门全过）
+  in-progress --> clean: abort <sha>
+```
+
+| 命令 | 作用 | 退出码 |
+|---|---|---|
+| `node tools/pstack-upstream.mjs verify` | 本地门：lock、60 个 frontmatter、引用、Cursor-only、20 patch 逆向重放 | 0 / 1 |
+| `check [<sha>] [--json]` | 只拉/比上游，报 version、commit、new/changed/deleted | 0 完成；1/2 读/用法 |
+| `plan <sha>` | 写 `_tmp/pstack-upgrade/<sha>/conflicts.md`，不动仓库文件 | 0 无冲突；3 有冲突；1/2 |
+| `apply <sha>` | 先落自动文件 + backup；有冲突 exit 2 保持 in-progress | 0 complete；2 in-progress；1 |
+| `resolve <sha> <file> --take …` | 逐条记 conflict 的决定并落建议/上游文本 | 0 / 1 |
+| `continue <sha>` | 冲突清零后重验并写新 lock；`abort <sha>` 回退 | 0 complete；2 未决；1 门败 |
+
+测试见 [`testing-guide.md`](testing-guide.md) 的「pstack 上游镜像」一节；流程入口在 `.agents/skills/pstack-upgrade/SKILL.md`。

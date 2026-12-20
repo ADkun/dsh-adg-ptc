@@ -1,0 +1,22 @@
+diff --git a/skills/no-prose/SKILL.md b/skills/no-prose/SKILL.md
+index fb8360a..fdae567 100644
+--- a/skills/no-prose/SKILL.md
++++ b/skills/no-prose/SKILL.md
+@@ -12,7 +12,7 @@ Scope defaults to the repository root, or to the directories and files the calle
+ 
+ ## 1. Inventory and classify
+ 
+-List every unstructured agent-facing file in scope, including `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.cursor/skills/**`, and architecture or spec docs. For multi-file audits, record each file's byte size and total bytes before and after edits. Classify each individual claim, not just whole files, into restates code or types, mechanically enforceable, or irreducible judgment call.
++List every unstructured agent-facing file in scope, including `AGENTS.md`, `CLAUDE.md`, any repo-level DSH skill directory (`.agents/skills/**`), and architecture or spec docs. For multi-file audits, record each file's byte size and total bytes before and after edits. Classify each individual claim, not just whole files, into restates code or types, mechanically enforceable, or irreducible judgment call.
+ 
+ ## 2. Enforce first and delete dead prose
+ 
+@@ -27,7 +27,7 @@ If zero prose survives Step 2, or if you are reviewing a single short file whose
+ 
+ ## 3. Run a blinded ablation eval on surviving prose
+ 
+-Follow the [Eval playbook](../poteto-mode/playbooks/eval.md) of the **poteto-mode** skill for blinding and grading hygiene whenever surviving prose remains to justify.
++First read `${DSH_HOME:-~/.dsh}/skills/poteto-mode/playbooks/eval.md`, then follow the Eval playbook of the **poteto-mode** skill for blinding and grading hygiene whenever surviving prose remains to justify.
+ 
+ 1. Pick 1 or 2 representative real tasks from the repository, each with an objective rubric and automated stress or probe tests.
+ 2. Pre-register the prune rule before running any arm. For example, drop the larger text set unless its median beats the smaller set by at least 2 points with no probe regressions.

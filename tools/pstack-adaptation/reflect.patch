@@ -1,0 +1,10 @@
+diff --git a/skills/reflect/SKILL.md b/skills/reflect/SKILL.md
+index e7bcc3a..c6d72cb 100644
+--- a/skills/reflect/SKILL.md
++++ b/skills/reflect/SKILL.md
+@@ -14,4 +14,4 @@ Keep a finding only if it will still hold in six months, would change what a fut
+ 
+ Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
+ 
+-Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.cursor/skills/<skill>/` or `~/.cursor/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
++Never edit a skill under a plugin cache. Before approval, show its destination: the DSH user skill root `${DSH_HOME:-~/.dsh}/skills/<skill>/` (or a repo skill at `.agents/skills/<skill>/`). After approval, edit that skill's directory directly. Never open a PR or push.

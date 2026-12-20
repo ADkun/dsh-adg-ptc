@@ -188,3 +188,22 @@ last_reviewed: 2026-10-05
 - **未观测**：装了 save-token 时派出的子代理收到 `[save-token #id]` 通知后是否真去调 `save_token_expand`；量法：新会话里派一次会产出大工具结果的任务，看转写里有没有那次调用与它的回执（通知文本逐字点名该工具名，所以"通知到了但没调"与"通知没到"要分开看）。
 - **未观测**：preset realm 里 `compaction-basic` 的 `auto: false` 是否真的关掉了原生自动折叠（产物断言只证明**键写对了**）；量法：Adg 转写里找自动折叠的痕迹（与手动 `/compact`、bili 的压缩路径对齐），确认没有非预期折叠，且手动 `/compact` 仍可用。
 - **未观测**：`billion-context` 那份官方补丁打在哪一层、能不能命中 preset realm 里那份 `compaction-basic` 实例；量法：装 bili 的 profile 里读它自己的 patch 文件，与产物里 preset `compaction` 组那份逐字对照，再把两边都生效时的行为差异记下来。
+## pstack 上游镜像（pstack-upstream.mjs）
+
+对象与不变量是 [design.md](design.md) 的 P1–P7。单测入口 `node --test tools/pstack-upstream.test.mjs`；日常门 `node tools/pstack-upstream.mjs verify`。升级的对话流程在 `.agents/skills/pstack-upgrade/SKILL.md`；本表只写判据。
+
+| 用例 | 对象 | 断言 | 对应不变量 |
+|---|---|---|---|
+| U-1 | 全量镜像门 | `node tools/pstack-upstream.mjs verify` exit 0，stdout 为 `pstack-upstream verify OK: {...}`：`skills` 60、`sourceFiles` 607、`dshFiles` 607、`patches` 20，`dshRefs` > 0 | P1/P2/P3 |
+| U-2 | lock ↔ DSH 输出 | `localLockErrors`：改一条 `dshFiles` 哈希报 `differs from lock`；删一条报 `missing DSH output from lock: <path>` | P1 |
+| U-3 | 60 个 SKILL.md frontmatter | `validatePort` 对临时 mini 把 `disable-model-invocation: true` 改为 false：报 `not hidden from model` | P2 |
+| U-4 | 跨 skill 引用 | 在临时技能插不存在的 `${DSH_HOME:-~/.dsh}/skills/no-such/SKILL.md`：报 `dangling DSH skill ref` | P2 |
+| U-5 | Cursor-only 残留 | 在临时技能插一行 `subagent_type: special`：报 `unexplained Cursor-only instruction` | P2 |
+| U-6 | 三路合并 | `threeWay`：互不相交的改动 clean 且得并集；同行改 `clean=false`，`conflictBlocks` 拆出 ours/theirs | P5 |
+| U-7 | 冲突报告 | `renderReport` 同时含 `**原句**` / `**上游改成**` / `**我们改成**` / `**建议改法**` / `**为什么**` 与 `file:line` | P5 |
+| U-8 | sidecar 覆盖 | `sourceFiles` 与 `dshFiles` 哈希不同的 20 个 slug 各有一份 `<slug>.patch` | P3 |
+| U-9 | patch 可重放 | `node --test tools/pstack-upstream.test.mjs` 的 replay 用例：`_tmp/pstack-upstream-<pinned sha>/` 的 pstack/skills 605 个源文件加 pstack/agents 两个源文件（映射到 skills/…）铺底，`git apply` 20 份 patch 后逐字等于交付树；快照缺失时用例自动 `ensureSnapshot` 拉回（git fetch）。`verify` 的 validatePort 另在临时 git 树 `git apply --reverse` 每份 patch 后逐文件 sha 必须等于 `sourceFiles`，header-only 的假 patch 报 `patch does not reverse-apply`（第 17 条单测） | P3 |
+| U-10 | 同 sha 不得当目标 | `buildPlan(lock.upstream.commit)` 抛 `target equals pinned commit` | P1/P4 |
+| U-11 | 只读检查 | `node tools/pstack-upstream.mjs check <pinned sha>` exit 0 并打印 `up to date: pstack 0.15.51 @ <sha>`；`check` 不写仓库 | P4 |
+| U-12 | 状态机 | 有冲突的 `apply` exit 2、`state.json.status=in-progress`、冲突文件留原样、lock 不前移；`continue` 前冲突必须清零；`abort` 用 `_tmp/.../backup/skills` 还原并删本 sha 目录。四条 CLI 边界单测（resolve --take theirs 写全文并删文件、take custom 拒未改并接受真改、continue 拒未决、complete 后 abort 拒）；完整有冲突升级无单测（需第二份 upstream sha）：按 SKILL.md 现场走查 | P4/P5/P6 |
+| U-13 | 越界 | 读 `pstack-upstream.mjs`：无 `install.*`、无 `$DSH_HOME` 写路径、无 git commit/push、无 schedule；写只到 `skills/`、`tools/pstack-adaptation/`、lock 与 `_tmp` | P7 |

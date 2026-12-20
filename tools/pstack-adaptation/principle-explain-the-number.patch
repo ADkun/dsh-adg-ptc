@@ -1,0 +1,10 @@
+diff --git a/skills/principle-explain-the-number/SKILL.md b/skills/principle-explain-the-number/SKILL.md
+index 7ff00fc..00f03fd 100644
+--- a/skills/principle-explain-the-number/SKILL.md
++++ b/skills/principle-explain-the-number/SKILL.md
+@@ -11,4 +11,4 @@ disable-model-invocation: true
+ - **List what else the number could be measuring** (errors, skipped or cached work, code that never ran, an untuned side, noise, a piece too small to matter) and rule out each one with evidence.
+ - **Keep the run count, the spread, and the limiter with the number.**
+ 
+-For a performance number, run the [benchmark-checklist](../benchmark-checklist/SKILL.md) skill. For an eval result, ask whether every run did the task, whether the gap holds across trials and models, and whether the scenario matters.
++For a performance number, first read `${DSH_HOME:-~/.dsh}/skills/benchmark-checklist/SKILL.md`, then follow the benchmark-checklist skill. For an eval result, ask whether every run did the task, whether the gap holds across trials and models, and whether the scenario matters.

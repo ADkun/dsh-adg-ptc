@@ -1,0 +1,13 @@
+diff --git a/skills/ketchup/SKILL.md b/skills/ketchup/SKILL.md
+index 9eef27f..38804f5 100644
+--- a/skills/ketchup/SKILL.md
++++ b/skills/ketchup/SKILL.md
+@@ -8,7 +8,7 @@ disable-model-invocation: true
+ 
+ Catch the user up on what changed in this chat since the last message they wrote before `/ketchup`, and help them understand each change, not only where it stands. Then lay out every call waiting on them so they can make it from your reply alone. Notifications and subagent results are not their messages. Assume the user remembers their last message and nothing after it.
+ 
+-Use [`/bro`](../bro/SKILL.md)'s voice, not its task: plain words, short sentences, no jargon, like one person catching up another. Say what changed for the user, not how you did it. Say "the tests pass", not "CI is green". Leave out hashes, file paths, commands, build numbers, and test counts unless the user needs one to act. Call each PR, branch, or agent by a name the user would know, not by a label you invented. If a fact needs context to make sense, give the context or leave the fact out.
++First read `${DSH_HOME:-~/.dsh}/skills/bro/SKILL.md`, then follow the /bro skill's voice, not its task: plain words, short sentences, no jargon, like one person catching up another. Say what changed for the user, not how you did it. Say "the tests pass", not "CI is green". Leave out hashes, file paths, commands, build numbers, and test counts unless the user needs one to act. Call each PR, branch, or agent by a name the user would know, not by a label you invented. If a fact needs context to make sense, give the context or leave the fact out.
+ 
+ ## Gather what changed
+ 
