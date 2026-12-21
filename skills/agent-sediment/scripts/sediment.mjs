@@ -661,6 +661,67 @@ function cmdRetopic(root, oldTopic, newTopic, opts) {
   return 0;
 }
 
+/* ---------------- help ---------------- */
+
+const HELP = `sediment.mjs — .agents 账本（工作记录）的机器判定
+
+用法：sediment.mjs <命令> [选项]   --root <dir> 工作区根，默认当前目录
+
+落盘链：dedupe → 写 → index → check
+
+命令：
+  topics                                列主题表：主题 / 条目数 / 账本（[桶] = 该主题成桶）
+  dedupe <slug> --topic <主题> [--conclusion "<一句话>"] [--new-topic]
+                                        写前查重（只报候选，不判合并）
+  index [--dry-run]                     对齐形状：按 topic 搬文件、重写两层索引、补根指针
+  check                                 只判结构，不判内容
+  migrate --dry-run                     列 path → 建议 topic 表（人工确认）
+  migrate --apply --map <json>          按 {"<路径>": "<topic>"} 写 topic，再 index
+  retopic <旧主题> <新主题> [--dry-run] 合并主题：改 topic，再 index
+  help [<命令>]                         本页，或只打这一条
+
+退出码：0 成功 · 1 发现问题或用法错 · 2 check 没有 .agents 目录 · 3 dedupe 有近似候选
+
+关键规则：
+  topic 是受控枚举：只能取主题表已有值；新开主题须 --new-topic，空账本首条免门。
+  topic 必须 ASCII kebab-case（小写字母 / 数字 / 连字符）。
+  同一 topic ≥2 条住 <账本>/<topic>/，单条留 <账本>/ 上层，永远两层。
+  正文首行写 **结论**：…；索引行由它生成。frontmatter：kind / status / topic / sources / updated。
+  index 会搬文件、撞同名不覆盖（exit 1）；dedupe 有近似就合并，别新建。`
+
+const HELP_BY_CMD = {
+  topics: `topics — 列主题表
+
+用法：sediment.mjs topics [--root <dir>]
+输出：主题 / 条目数 / 账本；[桶] = 该主题已成桶。空账本打「（空账本）」，exit 0。`,
+  dedupe: `dedupe <slug> --topic <主题> [--conclusion "<一句话>"] [--new-topic]
+
+写前查重：打印主题表、该主题已有条目、拼写 / 内容两路近似候选。
+exit 0 = 无近似，可落盘；1 = 主题不在表里（看近邻；确要新开加 --new-topic）或 topic 非法；3 = 有近似候选 → 先合并。
+--conclusion 只写一句（塞长会摊薄覆盖率）。弱重合只作提示，不算命中。`,
+  index: `index [--dry-run]
+
+对齐形状：按 topic 搬文件、重写两层索引、补根 AGENTS.md 指针。
+写操作有 .agents/.index.lock 互斥；撞同名不覆盖（exit 1）。空账本不搭骨架。`,
+  check: `check
+
+只判结构：索引与磁盘一致 / 落位 / 同书内 slug 同名 / topic 合法 / 结论行 / frontmatter。
+有 ERROR 时 exit 1；没有 .agents 目录 exit 2；其余只报数，exit 0。`,
+  migrate: `migrate --dry-run | migrate --apply --map <json>
+
+旧账本迁移：--dry-run 列 path → 建议 topic 表（人工确认），把映射写成
+{"<路径>": "<topic>"} JSON 后 --apply --map；会顺带 index。`,
+  retopic: `retopic <旧主题> <新主题> [--dry-run]
+
+合并主题：把旧主题的条目改成新主题（只改 topic 行），再 index。
+--dry-run 只列出要改的条目。`,
+  help: `help [<命令>]
+
+不带参数打总览；带命令名只打那一条。sediment.mjs -h / --help 同总览。`,
+}
+
+const usage = (cmd, text) => { say(text); say('→ sediment.mjs help ' + cmd); return 1; };
+
 /* ---------------- 入口 ---------------- */
 
 const guarded = (root, fn) => {
@@ -676,13 +737,23 @@ export function main(argv) {
     if (a === '--new-topic') opts.newTopic = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--apply') opts.apply = true;
+    else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--root' || a === '--topic' || a === '--map' || a === '--conclusion') opts[a.slice(2)] = argv[++i];
     else rest.push(a);
   }
   const root = resolve(opts.root || process.cwd());
+  if (opts.help || cmd === '-h' || cmd === '--help') { say(HELP_BY_CMD[cmd] || HELP); return 0; }
   switch (cmd) {
+    case '':
+    case 'help': {
+      const subject = rest[0] || '';
+      if (!subject) { say(HELP); return 0; }
+      if (!HELP_BY_CMD[subject]) { say('未知命令：' + subject + '。 sediment.mjs help 看全部'); return 1; }
+      say(HELP_BY_CMD[subject]);
+      return 0;
+    }
     case 'topics': return cmdTopics(root);
-    case 'dedupe': return rest[0] ? cmdDedupe(root, rest[0], opts) : (say('用法：dedupe <slug> [--topic t] [--new-topic] [--conclusion "…"]'), 1);
+    case 'dedupe': return rest[0] ? cmdDedupe(root, rest[0], opts) : usage('dedupe', '用法：dedupe <slug> --topic <主题> [--conclusion "<一句话>"] [--new-topic]');
     case 'check': return cmdCheck(root);
     case 'index': return guarded(root, () => {
       const entries = load(root);
@@ -709,9 +780,9 @@ export function main(argv) {
       return 0;
     });
     case 'migrate': return guarded(root, () => cmdMigrate(root, opts));
-    case 'retopic': return rest.length === 2 ? guarded(root, () => cmdRetopic(root, rest[0], rest[1], opts)) : (say('用法：retopic <旧> <新> [--dry-run]'), 1);
+    case 'retopic': return rest.length === 2 ? guarded(root, () => cmdRetopic(root, rest[0], rest[1], opts)) : usage('retopic', '用法：retopic <旧主题> <新主题> [--dry-run]');
     default:
-      say('用法：sediment.mjs <topics|dedupe|check|index|migrate|retopic> [--root <dir>]');
+      say('未知命令：' + cmd + '。 sediment.mjs help 看全部');
       return 1;
   }
 }

@@ -1,4 +1,4 @@
-// 24 个 test()（夹具编号 1–29）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 25 个 test()（夹具编号 1–30）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -279,4 +279,29 @@ test('夹具29：技能正文自带脚本锚点，别处不再留无前缀的相
   assert.ok(existsSync(fileURLToPath(new URL('./sediment.mjs', import.meta.url))), '锚点指向的脚本必须存在');
   // 移植说明（换 harness / 换技能根要改前缀）只住在 README 与账本：写进正文是每轮请求的常驻成本。
   assert.ok(!/harness/.test(body), '正文不写 harness 移植说明（那属 README 与账本）');
+});
+
+test('夹具30：help 是命令入口：help / --help / 无参数打总览，help <命令> 只打该条', () => {
+  const root = ledger({});
+  const top = run(['help'], root);
+  assert.equal(top.status, 0);
+  for (const c of ['topics', 'dedupe', 'check', 'index', 'migrate', 'retopic', 'help']) assert.ok(top.stdout.includes(c), '总览要列 ' + c);
+  assert.ok(top.stdout.trimEnd().split('\n').length <= 30, '总览 ≤ 30 行');
+  assert.ok(top.stdout.trimEnd().split('\n').every((l) => [...l].length <= 100), '行宽 ≤ 100');
+  const bare = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
+  assert.equal(bare.stdout, top.stdout, '无参数也打总览');
+  assert.equal(run(['--help'], root).stdout, top.stdout, '--help 同总览');
+  for (const c of ['topics', 'dedupe', 'check', 'index', 'migrate', 'retopic']) {
+    const d = run(['help', c], root);
+    assert.equal(d.status, 0);
+    assert.ok(d.stdout.includes(c), 'help ' + c + ' 要提到自己');
+    assert.ok(d.stdout.trimEnd().split('\n').length <= 8, 'help ' + c + ' ≤ 8 行');
+  }
+  const bad = run(['dedupe'], root);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /→ sediment\.mjs help dedupe/);
+  const unknown = run(['nope'], root);
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stdout, /sediment\.mjs help 看全部/);
+  rmSync(root, { recursive: true, force: true });
 });

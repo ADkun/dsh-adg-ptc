@@ -11,7 +11,7 @@
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
-| `sediment` | 2 | 2026-12-20 | `knowledge/sediment/` |
+| `sediment` | 3 | 2026-12-21 | `knowledge/sediment/` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `turn-bookmarks` | 1 | 2026-12-21 | `knowledge/turn-bookmarks-notes.md` |
