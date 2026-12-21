@@ -52,7 +52,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 改快捷键在设置页的绑定项 | `subplugins/settings/lib/schema.mjs` 的 `superPowerShortcut` 登记 | `subplugins/settings/client.js` 的 `KeybindingControl` / DICT |
 | 改装载形状 | `install.*` 的 2b / 4c 段 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
 | 改正文本体（预算 / 思维规范框架 / 尾句） | `$DSH_HOME/adg-super-power.md`（安装每次用种子覆盖；长期定制改种子） | 出厂种子 `defaults/adg-super-power.txt`（每次安装覆盖过去） |
-| 改「执行框架 / 用户暗号」（现为独立用户技能） | `skills/execute-framework/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单，用户 `/execute-framework` 调用） | 本模块不参与 |
+| 改「验证框架」（现为独立用户技能） | `skills/verify-frame/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单，用户 `/verify-frame` 调用） | 本模块不参与 |
 
 **`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取（开关与快捷键）在 `lib/user-settings.mjs`。
 
@@ -69,5 +69,5 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 只改 `$DSH_HOME/adg-super-power.md` 的正文 | **下一步 pre-step 就生效，不用重启**（按 mtime 缓存现读）；但下次 `install.*` 会被种子覆盖，长期定制请改种子 | 改一行 → 下一条消息里看那条提醒的正文是否变了（正文变会带「取代早先版本」重发整份） |
 | 只改设置页里的「超能快捷键」 | **保存即生效、不用重启**：`/config` 每次现读 `adg-settings.json`；已打开会话靠 `adg:settings:saved` 事件重取 | 改绑定 → 回到会话按新组合键看光晕切换 |
 | 只改某个会话的开关（点光晕 / 快捷键） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕变同形灰光 → 再点回来 → 重启 dsh 后该会话仍是关的 |
-| `skills/execute-framework/SKILL.md`（用户技能，不属本插件） | **重跑一次 `install.*`（技能目录整目录拷）+ 新会话**；它不进任何注入清单，只供用户 `/execute-framework` 手动调用 | 新会话里 `/execute-framework` 看正文 |
+| `skills/verify-frame/SKILL.md`（用户技能，不属本插件） | **重跑一次 `install.*`（技能目录整目录拷）+ 新会话**；它不进任何注入清单，只供用户 `/verify-frame` 手动调用 | 新会话里 `/verify-frame` 看正文 |
 | 本模块任何 `.md` 文档 | 立即生效（只是文件） | 按 `adg-doc-criterion` 技能自检 |
