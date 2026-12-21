@@ -68,6 +68,9 @@ const LAYERS = [
   { pkg: 'effort-scrub', selector: '[data-adg-es-root]', value: 1200, band: 'popup' },
   // turn-bookmarks：书签管理页里悬停轮次 chip 的问答预览，要盖住 dsh 自己的设置弹层（~1000）。
   { pkg: 'turn-bookmarks', selector: '.atb_mgr_tip', value: 2147483000, band: 'topmost' },
+  // turn-bookmarks：侧栏脚按钮弹的书签浮窗，要盖住设置弹层与会话页，但不许盖住它自己的悬停预览；
+  // 与 effort-scrub 的拖动气泡同占 1199 —— 一个跟着指针在模型位，一个从侧栏脚打开，永不同屏。
+  { pkg: 'turn-bookmarks', selector: '.atb_win', value: 1199, band: 'popup', note: '与 effort-scrub 的拖动气泡同号，永不同屏' },
 ];
 
 /* ── 3. 局部层：只在**自己那个堆叠上下文里**比，不参与跨包比较 ─────────────────────────── */
@@ -77,6 +80,7 @@ const LOCALS = [
   { pkg: 'bigger-choice', selector: '.dsh-bigger-choice-toggles', value: 1, why: '绝对定位在宿主 .searchRow（position:relative）内部' },
   { pkg: 'subagent-mgm', selector: '.smgm-menu:before', value: -1, why: '菜单自己的底色层，压在菜单内容之下' },
   { pkg: 'subagent-mgm', selector: '.smgm-head', value: 1, why: '菜单内部的 sticky 表头，只在菜单里比' },
+  { pkg: 'turn-bookmarks', selector: '.atb_mgr_menu', value: 1, why: '浮窗里 ⋯ 菜单在页头自己的 flex 列内绝对定位，要压住下层卡片' },
 ];
 
 /* ── 扫描：把 CSS 字符串里的 z-index 连同它的选择器一起读出来 ─────────────────────────── */

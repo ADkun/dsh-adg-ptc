@@ -28,6 +28,28 @@ function loadJumpHelpers() {
 }
 const jump = loadJumpHelpers();
 
+/** 抽出 client.js 里 @adg-win-helpers 标记的纯函数（浮窗几何 / 偏好形状 / 搜索命中）。 */
+function loadWinHelpers() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('// @adg-win-helpers-begin');
+  const end = source.indexOf('// @adg-win-helpers-end', begin + 1);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带浮窗几何纯函数标记');
+  const body = source.slice(begin, end);
+  return new Function('"use strict";' + body + '\nreturn { clampRect, readWinPref, matchesQuery };')();
+}
+const winHelpers = loadWinHelpers();
+
+/** 抽出 client.js 里 @adg-foot-helpers 标记的纯函数（页脚席位的形态判定）。 */
+function loadFootHelpers() {
+  const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('// @adg-foot-helpers-begin');
+  const end = source.indexOf('// @adg-foot-helpers-end', begin + 1);
+  assert.equal(begin >= 0 && end > begin, true, 'client.js 必须带页脚席位纯函数标记');
+  const body = source.slice(begin, end);
+  return new Function('"use strict";' + body + '\nreturn { footRequiredWidth, footFormFor };')();
+}
+const footHelpers = loadFootHelpers();
+
 /** 抽出 client.js 里 @adg-tip-helpers 标记的纯函数（hover 预览的视口落点）。 */
 function loadTipHelpers() {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
@@ -333,17 +355,28 @@ test('GET 聚合：按磁盘真值标注 active / archived / deleted 三种状�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('书签管理页：侧边栏与设置页双入口共用同一页面实现，不劫持图标工厂', () => {
+test('书签管理页：侧栏脚按钮开浮窗、当前会话页留在下面', () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-  assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, '面板 id 固定为 turn-bookmarks');
-  assert.equal(source.includes("name: 'main'"), true, '书签页挂到 main 面板');
-  assert.equal(source.includes('key: SECTION_ID'), true, 'main 面板 key 与侧边栏 id 同值');
-  assert.equal(source.includes("name: 'sidebar.panellist'"), true, '左侧边栏入口');
-  assert.equal(source.includes('order: 5'), true, '入口排在插件市场(order 0)与自动化任务(order 10)之间');
-  assert.equal(/name: 'sidebar\.panellist'[\s\S]{0,260}BookmarkGlyph/.test(source), true, '图标由 sidebar.panellist 注册的组件提供');
+  assert.equal(source.includes("const SECTION_ID = 'turn-bookmarks'"), true, '入口 id 固定为 turn-bookmarks');
+  assert.equal(source.includes("name: 'sidebar.footer.action'"), true, '入口落在侧栏脚的公开动作席位');
+  assert.equal(source.includes("name: 'main'"), false, '不再注册 main 面板：点入口不许把当前会话页换掉');
+  assert.equal(source.includes("name: 'sidebar.panellist'"), false, '不再往侧栏图标清单里塞面板行');
   assert.equal(source.includes("name: 'sidebar.panel.icon'"), false, '不劫持 DSH 的 sidebar.panel.icon 工厂');
-  assert.equal(source.includes('.atb_mgr_page{'), true, 'main 面板壳提供滚动与内边距');
-  assert.equal(/name: 'settings\.section', id: SECTION_ID[\s\S]{0,240}BookmarkManagerPanel/.test(source), true, '设置页入口与侧边栏同 id，渲染同一个 BookmarkManagerPage');
+  assert.equal(/name: 'sidebar\.footer\.action'[\s\S]{0,420}SidebarFootAction/.test(source), true, '侧栏脚渲染的是自家按钮，点击只开浮窗');
+  assert.equal(source.includes("const WIN_ID = 'atb-mgr-win'"), true, '浮窗有自己的 DOM id，按钮的 aria-controls 指它');
+  assert.equal(source.includes('function footFormFor(count, rowWidth)'), true, '席位形态由「同排人数 + 行宽」判定，不写死');
+  assert.equal(source.includes('atb_foot_icon'), true, '图标态是 36×36 的独立类，与标签态同高对齐');
+  assert.equal(source.includes('margin:4px 2px'), true, '席位留白照抄宿主（那条横排没有 gap，也没有内边距）');
+  assert.equal(source.includes('--dsh-sidebar-paint-inset'), true, '用宿主的 paint-inset 变量，悬停底色才与其自己的行同宽');
+  assert.equal(source.includes('atb_foot_rail'), false, '不再自造 999px 圆按钮（宿主 icon 态是 12px 圆角）');
+  assert.equal(/function SidebarFootAction[\s\S]{0,3200}portalToBody\(h\(BookmarkWindow/.test(source), true, '开的是 portal 到 body 的浮窗，不是主列面板');
+  assert.equal(source.includes('createPortal(node, document.body)'), true, '浮层走 createPortal，与悬停气泡同源');
+  assert.equal(source.includes("const WIN_KEY = 'adg-turn-bookmarks:window'"), true, '开合与位置存本机（localStorage，跨会话保留）');
+  assert.equal(source.includes('backdrop-filter:blur(16px) saturate(1.2)'), true, '浮窗半透明且背景模糊：alpha 只能线性衰减，抹不掉背景字的对比度');
+  assert.equal(source.includes('@supports not ((backdrop-filter:blur(1px)) and (color:color-mix('), true, '不支持模糊时退回不透明，不做「半透明但背景字还清楚」');
+  assert.equal(/\.atb_win\{position:fixed;z-index:1199;[^}]*isolation/.test(source), false, '浮窗本体不自建 backdrop root（isolation 会让自己采样不到背后的内容）');
+  assert.equal(source.includes("'aria-expanded': state.open === true"), true, '按钮把开合态暴露给无障碍树');
+  assert.equal(/name: 'settings\.section', id: SECTION_ID[\s\S]{0,240}BookmarkManagerPanel/.test(source), true, '设置页入口与浮窗同 id，渲染同一个 BookmarkManagerPage');
   assert.equal(/name: 'settings\.section\.icon', id: SECTION_ID/.test(source), true, '设置页导航图标复用书签图标');
 });
 
@@ -357,7 +390,7 @@ test('书签管理页：标题取会话标题、点标题定位到书签、全�
   assert.equal(source.includes('openSession'), true, '跳转走 ctx.uiWorkspace.openSession');
   const jumpToBody = source.slice(source.indexOf('function jumpTo('), source.indexOf('function titleOf('));
   assert.equal(jumpToBody.includes('notePendingJump(sessionId, turn);'), true, '先登记 pendingJump 再关弹层');
-  assert.equal(/typeof props\.close === 'function'/.test(jumpToBody) && /props\.close\(\)/.test(jumpToBody), true, 'close 只在存在时调用，main 面板没有 close 就不调');
+  assert.equal(/typeof props\.close === 'function'/.test(jumpToBody) && /props\.close\(\)/.test(jumpToBody), true, 'close 只在存在时调用：浮窗入口给的是收窗，设置页入口给的是 DSH 的 close');
   assert.equal(source.includes('record.turns[0]'), true, '点标题跳到该会话最早的一条书签');
   assert.equal(source.includes('onClick: () => jumpTo(record, summary, turnNo)'), true, '点某一轮书签跳到那一轮');
   // 全局单一「编辑」按钮：不再有逐卡的 editingId，编辑态是一个布尔 editing
@@ -764,6 +797,49 @@ test('GET 聚合：附带每个书签轮的问答预览（折叠会话日志，�
   assert.deepEqual(byTurn[1], { turn: 1, prompt: '第一个问题', response: '第一个回答' });
   assert.deepEqual(byTurn[3], { turn: 3, prompt: '第三个问题', response: '第三个回答' });
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('页脚席位（行为级）：三个人挤一条窄横排就一起变图标靶，不许一标两秃', () => {
+  assert.equal(footHelpers.footRequiredWidth(1), 128, '一个带字占位要 128px');
+  assert.equal(footHelpers.footRequiredWidth(2), 244, '两个带字占位要 244px');
+  assert.equal(footHelpers.footFormFor(0, 100), 'label', '量不到人就算单占');
+  assert.equal(footHelpers.footFormFor(1, 338), 'label', '一条 338px 的横排放得下一个标签行');
+  assert.equal(footHelpers.footFormFor(2, 258), 'label', '258px 放得下两个标签行');
+  assert.equal(footHelpers.footFormFor(2, 234), 'icon', '234px 放不下两个标签行，两个都退成图标靶');
+  assert.equal(footHelpers.footFormFor(3, 338), 'icon', '三个占位者一律图标靶（与 dsh-mobile 同规则）');
+  assert.equal(footHelpers.footFormFor(1, Number.NaN), 'icon', '量不到行宽时退图标靶，不赌它能放下');
+});
+
+test('浮窗几何（行为级）：默认居中、越界拉回、最小 320×420、小视口不越界', () => {
+  assert.deepEqual(winHelpers.clampRect(null, 1440, 900), { x: 521, y: 167, w: 398, h: 566 }, '没存过位置就居中，默认 398×566');
+  assert.deepEqual(winHelpers.clampRect({ x: -400, y: 5000, w: 398, h: 566 }, 1440, 900), { x: 8, y: 326, w: 398, h: 566 }, '存下的位置越界要拉回视口（距边 8px）');
+  assert.deepEqual(winHelpers.clampRect({ x: 9999, y: 0, w: 398, h: 566 }, 1440, 900), { x: 1034, y: 8, w: 398, h: 566 }, '右越界夹到视口右缘减 margin');
+  assert.deepEqual(winHelpers.clampRect({ x: 100, y: 100, w: 120, h: 200 }, 1440, 900), { x: 100, y: 100, w: 320, h: 420 }, '宽高不许小于 320×420');
+  assert.deepEqual(winHelpers.clampRect(null, 360, 480), { x: 8, y: 8, w: 344, h: 464 }, '小视口先缩进视口再夹边');
+});
+
+test('浮窗偏好（行为级）：坏 JSON / 非对象当没存过，数值只留有限数，开合缺省关', () => {
+  assert.equal(winHelpers.readWinPref(null), null);
+  assert.equal(winHelpers.readWinPref(''), null);
+  assert.equal(winHelpers.readWinPref('{oops'), null);
+  assert.equal(winHelpers.readWinPref('[]'), null);
+  assert.deepEqual(winHelpers.readWinPref('{"open":true,"x":-12,"y":"9","w":420}'), { open: true, x: -12, w: 420 }, '字符串 y 丢掉，有限数留下');
+  assert.deepEqual(winHelpers.readWinPref('{"x":1}'), { open: false, x: 1 }, '没有 open 字段就是关，位置照留');
+});
+
+test('浮窗搜索（行为级）：标题 / 注释 / 短 id / 工作区命中，数字只认轮次号', () => {
+  const record = { sessionId: 'session-4ca7cbde0000', turns: [3, 12], notes: { '3': '压缩那一段' }, project: 'dsh-adg-ptc' };
+  const info = { title: '上下文压缩方案', workspace: 'plugins' };
+  assert.equal(winHelpers.matchesQuery(record, info, ''), true, '空词全过');
+  assert.equal(winHelpers.matchesQuery(record, info, '   '), true, '全空白也算空词');
+  assert.equal(winHelpers.matchesQuery(record, info, '压缩'), true, '标题命中');
+  assert.equal(winHelpers.matchesQuery(record, info, '压缩那'), true, '注释命中');
+  assert.equal(winHelpers.matchesQuery(record, info, '4ca7cbde'), true, '短 id 命中');
+  assert.equal(winHelpers.matchesQuery(record, info, 'PLUGINS'), true, '工作区名不区分大小写');
+  assert.equal(winHelpers.matchesQuery(record, info, '12'), true, '纯数字按轮次号匹配');
+  assert.equal(winHelpers.matchesQuery(record, info, '5'), false, '没有第 5 轮就不算命中');
+  assert.equal(winHelpers.matchesQuery(record, info, 'zzz'), false);
+  assert.equal(winHelpers.matchesQuery(null, info, '压缩'), false, '坏记录不抛');
 });
 
 test('书签管理页：hover 轮次 chip 弹出仿原生问答预览（viewport-fixed tooltip）', () => {

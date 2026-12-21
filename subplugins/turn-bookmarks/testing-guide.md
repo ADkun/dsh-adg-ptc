@@ -14,7 +14,7 @@ node --test test                        # cwd = subplugins/turn-bookmarks/；零
 node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 ```
 
-期望：`tests 59 / pass 59 / fail 0`（用例增删时读数会变，别把读数当锚）。
+期望：`tests 63 / pass 63 / fail 0`（用例增删时读数会变，别把读数当锚）。
 
 ## 用例总表
 
@@ -57,8 +57,12 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 | DELETE 清空 sidecar；再 GET 回空列表 | 删文件后 GET 仍是空 |
 | GET 聚合：列出有书签的会话，跳过空书签与无 sidecar | 前缀根空路径 GET 返回 `{ok,sessions,counts}`；只列有 sidecar 且 turns 非空的会话，字段 sessionId/project/updatedAt/turns/status 齐全，counts 三态合计正确 |
 | GET 聚合：按磁盘真值标注 active / archived / deleted 三种状态 | R15：造 sidecar+写 `session.v4.jsonl.zstd`=active；无日志=deleted；`ctx.get('workspaceRegistry')` 返回 `archivedSessionIds:['session-archived']`→archived；断言 `status` 与 `counts {active:1,archived:1,deleted:1}` |
-| 侧边栏与设置页双入口共用同一页面，不劫持图标工厂 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `main`（`key: SECTION_ID`）+ `sidebar.panellist`（`order: 5`）+ `settings.section`（同 id，组件 `BookmarkManagerPanel`）与 `settings.section.icon`，页面壳 `.atb_mgr_page`，且不含 `name: 'sidebar.panel.icon'`；设置页跳转成功后调 DSH 给的 `props.close()` |
-| 点标题定位到书签 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；标题 `onClick` 传 `record.turns[0]`；`props.close` 只在 `typeof` 检查后由设置页入口调用（main 面板没有 close）；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
+| 侧栏脚按钮开浮窗、当前会话页留在下面 | R13：源码有 `SECTION_ID = 'turn-bookmarks'`、注册 `sidebar.footer.action`（`id: SECTION_ID`）与 `settings.section` + `settings.section.icon`（同 id，组件 `BookmarkManagerPanel`），**不含** `name: 'main'` / `name: 'sidebar.panellist'` / `name: 'sidebar.panel.icon'`；有 `WIN_ID`、`WIN_KEY = 'adg-turn-bookmarks:window'`、`portalToBody(h(BookmarkWindow`、`createPortal(node, document.body)`、`aria-expanded` 暴露开合态；浮窗是**半透明 + `backdrop-filter:blur(16px)`**、带 `@supports` 退回不透明、且**不含** `isolation`（自建 backdrop root 会采不到背后内容）；侧栏脚按钮用宿主席位几何（`margin:4px 2px`、`--dsh-sidebar-paint-inset`）并有 `atb_foot_icon` 图标态、无 `atb_foot_rail` |
+| 页脚席位（行为级） | 从 `@adg-foot-helpers` 抽 `footRequiredWidth` / `footFormFor`：一个带字占位要 128px、两个要 244px；258px 放得下两个标签行、234px 放不下（双双退图标靶）；三个占位者一律图标靶；量不到行宽也退图标靶 |
+| 浮窗几何（行为级） | 从 `@adg-win-helpers` 抽 `clampRect`：默认居中 398×566、越界位置拉回（距边 8px）、宽高不小于 320×420、小视口先缩进视口再夹边 |
+| 浮窗偏好（行为级） | `readWinPref`：坏 JSON / 数组 / 空串当没存过；数值只留有限数（字符串 `y` 丢掉）；无 `open` 字段就是关、位置照留 |
+| 浮窗搜索（行为级） | `matchesQuery`：空词全过、全空白也算空；标题 / 注释 / 短 id / 工作区名（不区分大小写）命中；纯数字按轮次号相等（有第 12 轮命中、没有第 5 轮不命中）；坏记录不抛 |
+| 点标题定位到书签 | R14/R16：源码 `inject` 含 `'workspaces'`、`'editingId'` 不存在、有 `setEditing`、`atb_mgr_tabs`、`maintain`、`groupByWorkspace`，且卡片不再有 `className: 'atb_mgr_ws'`；标题 `onClick` 传 `record.turns[0]`；`props.close` 只在 `typeof` 检查后调用（浮窗入口给的是收窗、设置页入口给的是 DSH 的 close）；DICT `tabActive:`/`tabArchived:`/`maintain:`/`workspace:`/`deletedNotice:`/`archivedBadge:` zh+en 各≥2 |
 | 点书签打开会话后自动定位：只借 dsh 原生按钮/滚动，不接管 click | R14/I17：源码有 `notePendingJump` / `consumePendingJump` / `performJumpStep` / `probeScrollTops` / `jumpMatchesSession(view.sessionId, pendingJump)` / `PENDING_JUMP_MS = 10000` / `button.click()` / `scrollIntoView({ block: 'center' })`，确认 `openSession` 真发起后才登记（返回 false 立即 return），且无 `addEventListener('click'`；源码无 aria-label 语言过滤，`buttonTurn` 按 `aria-label` 第一个数字优先、读不到按 `data-index` + `railTurns` 回退；刻度只从 `railNav(document)` 认出的轨道 nav 里取，nav 外 `data-index` 按钮不碰；150ms 节流早退用 `wakePendingJump` 的 `setTimeout` 自唤醒，waiting/scrolled 都排下一次唤醒，唤醒延迟由 `nextWakeDelay` 纯函数给出，清理时 `cancelPendingWake()`；`waitingForRail(document)` 在轨道未渲染时拦住正文行回退，不许提前清空 pending |
 | 书签管理页：按稳定键分组、折叠/展开、一键不跨页 | R16：源码有 `workspaceKey` / `groupByWorkspace(records, infoOf)` / `setStateCollapsed` / `toggleGroup(key)` / `aria-controls` / `hidden: isCollapsed` / `allCollapsed`，折叠键带 `tab:` 前缀、toggleGroup 函数体内无 fetch、折叠偏好模块级回写；DICT `collapseAll:` / `expandAll:` / `sessions:` / `ungrouped:` zh+en 各≥2 |
 | 方法与路径栅栏 | POST 405、缺 session id 404、坏 id 400（空路径 GET 归聚合，不在此钉） |
@@ -110,7 +114,12 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 
 ## 未观测项
 
-- **未观测**：重启后「更多 → 设置」导航行是否出现「书签管理」、点开是否与侧边栏入口是同一页，以及从设置页点会话标题能否关掉弹层并定位到该轮；量法：重启 → 打开「更多 → 设置」→ 点「书签管理」→ 点一条活跃书签的标题，看设置弹层关闭且视口定位到该轮。
+- **未观测**：侧栏脚（设置上方一行）是否出现「书签管理」按钮、**点它是否只弹浮窗而当前会话页留在下面**（`main` 面板不再被换掉）；量法：重启 dsh → 看侧栏脚设置上方那颗按钮（宽态 icon + 文字、收窄成 rail 时是 36×36 圆按钮）→ 点它，确认当前会话正文仍在、浮窗压在其上。
+- **未观测**：浮窗能否拖动、拖到视口边缘是否被夹回、松手是否记住位置，点 × 与按 Esc 是否关掉，切会话 / 刷新 / 重启后开合与位置是否还在；量法：重启 dsh → 开浮窗 → 按住标题栏左侧把手拖动 130/−40 后松手 → 拖到屏幕右下角外确认被夹在距边 8px 内 → 刷新页面看是否原位重开 → 点 × 关掉、再开、按 Esc 关掉（先在某个轮次 chip 上右键进编辑态，按 Esc 应只取消编辑、窗口不关）。
+- **未观测**：浮窗顶部搜索框是否即时过滤（标题 / 短 id / 注释 / 工作区名 / 轮次号）、无命中是否显示空态、清空是否复原；量法：开浮窗 → 输入某会话标题里的两个字，看列表收窄、两个分页读数同步变小 → 输入 `zzz` 看空态文案 → 清空看复原 → 输入某个轮次号看只留含该轮的会话。
+- **未观测**：侧栏脚那条横排里三颗按钮是否同形同高（我方 42px 标签行 / 36×36 图标靶与 dsh-mobile「移动访问」、宿主「更多」对齐）；量法：重启 dsh → 看侧栏脚：默认 236px 宽 + 三个占位时三颗应当**全是 36×36 图标靶、同一 y、间距 4px**，若宽到 258px 且只有两颗则一起变 42px 标签行；收起成 rail 时只剩图标靶；再在 DevTools 里量三颗的 `getBoundingClientRect()` 的 `top`/`height` 是否相等。
+- **未观测**：浮窗的半透明 + 背景模糊在真实 DSH 里是否成立（`backdrop-filter` 是否被祖先的 `transform` / `filter` 吃掉、主题变量的 `color-mix` 是否解析、流式输出时模糊重绘是否卡）；量法：重启 dsh → 开浮窗盖在一段正在流式输出的正文上，看后面文字是否被磨成色块而不是可辨的字、拖动时是否掉帧、切浅色主题看窗底色是否跟着变；再在 DevTools 里读 `.atb_win` 的 computed `backdrop-filter` 与 `background-color`。
+- **未观测**：重启后「更多 → 设置」里的「书签管理」是否与浮窗是同一页（整页形态：页内标题 + [刷新][维护][折叠全部][编辑]），以及从设置页点会话标题能否关掉弹层并定位到该轮；量法：重启 → 打开「更多 → 设置」→ 点「书签管理」→ 点一条活跃书签的标题，看设置弹层关闭且视口定位到该轮。
 
 - **未观测**：装插件后，paint 是否把属性打到该打的刻度上（染色 CSS 本身已在上表验证）；量法：重启 dsh → 新建会话 → 聊到 3 轮以上（目录栏出现）→ 点第 2 轮末尾星标 → 看右侧第 2 条刻度是否变粉（`#ff5c9d`），再点一次看是否恢复。
 - **未观测**：右键刻度是否切换收藏、且不弹浏览器右键菜单；量法：重启 → 聊到 3 轮以上 → 右键第 2 条刻度，看它立刻变粉（再右键变回灰）且没有系统菜单弹出；随后**左键**点同一刻度，确认仍照常跳转。
@@ -121,5 +130,5 @@ node --test --test-isolation=none test  # dsh 沙箱里加这个 flag
 - **未观测**：悬停刻度弹出的问题预览（dsh 自带）是否不受影响；量法：鼠标悬停任一**未收藏**与**已收藏**的刻度，确认气泡仍正常出现、文字颜色未被粉色污染。
 - **未观测**：装插件后，书签管理页悬停轮次 chip 是否弹出与会话页右侧轨道**同字**的问答预览（提问一行 + 回答三行、空提问退「第 N 轮」）、气泡是否不被窄侧边栏横向裁切、滚动时是否收起；量法：重启 dsh → 打开书签管理（侧边栏与「更多 → 设置」两处都看）→ 悬停某个已收藏轮次的 chip，与该会话右侧轨道悬停同一轮的气泡逐字比较；在窄侧边栏里悬停看气泡是否完整可见；滚动页面看气泡是否随即消失。
 - **未观测**：会话很多时上色是否可接受（虚拟化 + 节流够不够）；量法：开一个 100 轮以上的会话，快速滚动目录栏，看刻度染色是否跟得上、有无明显闪烁。
-- **未观测**：左侧边栏「扩展」区是否出现「书签管理」入口、点开后能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开、工具栏一键折叠全部）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题/轮次 chip 是否打开该会话并**自动定位到该书签轮次**；量法：重启 dsh → 点左侧边栏「扩展」区的「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开；点工具栏「折叠全部」确认所有组都收起且按钮变「展开全部」，再点确认全部展开 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认之前的折叠状态还在 → 切到别的面板再回来，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点「维护」，确认该卡消失；点某活跃会话标题或某轮 chip，确认切到该会话且视口/目录栏定位到该轮（不是只打开会话顶部）。
+- **未观测**：浮窗里能否列出跨会话书签、**是否按工作区分组**（组名可折叠/展开，刷新 / 维护 / 折叠全部是否都在 ⋯ 菜单里）、**卡上是否只留会话标题而不再显示工作区**、**是否按「活跃 / 已归档」分页**（归档会话归「已归档」页）、**一个「编辑」按钮是否统一切换全页可删**、**「维护」是否清掉已删除会话的书签**、以及点会话标题/轮次 chip 是否打开该会话并**自动定位到该书签轮次且浮窗随即收起**；量法：重启 dsh → 点侧栏脚「书签管理」→ 看到按工作区分组的卡片（组名 + 会话标题 + 短 id + 更新时间 + 轮次 chip，卡内不再有工作区行）→ 点某组名确认该组卡片收起、再点展开 → 点 ⋯ 里的「折叠全部」确认所有组收起且菜单项变「展开全部」、点外面确认菜单收起 → 切「已归档」页确认归档会话在那儿、且不可点跳，切回「活跃」页确认折叠状态还在 → 切到别的会话再开浮窗，确认折叠偏好仍在；点「编辑」后各卡 chip 变可点删、点某轮 chip 取消看它消失且再进会话该轮星标变空心；制造一个已删除会话（把某会话日志移走）后点 ⋯ 里的「维护」，确认该卡消失；点某活跃会话标题或某轮 chip，确认切到该会话、浮窗收起、视口/目录栏定位到该轮（不是只打开会话顶部）。
 - **未观测**：书签管理页轮次注释的真机闭环：有注释时 chip 主文变注释并跟淡字「第 N 轮」、无注释照旧、长注释省略号；右键（含「编辑」态）chip 是否原地变预填全选的单行输入框，Enter 保存 / Esc 取消 / 失焦保存，清空保存恢复「第 N 轮」，>40 字是否就地提示且不保存，写失败是否回滚并把草稿留在输入框，刷新后注释仍在，悬停预览不出现注释；量法：重启 dsh → 书签管理页右键某轮 chip 输入注释回车 → 看 chip 主文 → 刷新仍见 → 再右键清空保存看回「第 N 轮」→ 输入 41 字看提示 → 断网改注释看草稿与回滚。

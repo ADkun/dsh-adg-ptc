@@ -12,6 +12,10 @@
  *   3. 左侧边栏「书签管理」面板：跨会话列出书签，按「活跃 / 已归档」分页，再按工作区分组
  *      （组名可折叠/展开、工具栏一键折叠全部），卡上只显示会话标题；点会话标题或某轮书签会打开会话
  *      并自动定位到那一轮，可统一编辑删除、并可一键维护清理已删会话。
+ *   3. 侧边栏脚（设置上方）一颗「书签管理」按钮：点一下弹一个能拖、能关的浮窗，**当前会话页留在下面不动**；
+ *      浮窗里跨会话列出书签（按「活跃 / 已归档」分页，再按工作区分组，组名可折叠/展开、⋯ 菜单一键折叠全部），
+ *      卡上只显示会话标题；顶部搜索框即时过滤；点会话标题或某轮书签会打开会话并自动定位到那一轮，
+ *      可统一编辑删除、并可一键维护清理已删会话。开合与位置记在本机 localStorage（跨会话保留）。
  *
  * 为什么上色要靠 DOM 属性而不是改 dsh 的组件：TurnNavigator 由 ChatView 直接渲染、不经过任何
  * slot，第三方无法往里插元素。所以只在它已有的 <button data-index> 上加一个 data-adg-tb 属性，
@@ -25,7 +29,7 @@ window.__ModuleLoader__.load({
     const module = { exports: {} };
     const exports = module.exports;
     const React = require('react');
-    const { createElement: h, useEffect, useMemo, useState } = React;
+    const { createElement: h, useEffect, useMemo, useRef, useState } = React;
     // hover 预览用 portal 挂到 document.body：既避开 .atb_mgr_page 的 overflow 裁切，也避开
     // 设置弹层可能的 transform 祖先把 position:fixed 变成"相对它"定位。react-dom 不可用时退回内联。
     let createPortal = null;
@@ -44,7 +48,7 @@ window.__ModuleLoader__.load({
     const PINK = '#ff5c9d';
     /** 悬停预览的估算高度（1 行强 prompt + 最多 3 行 caption + 上下内边距），用于判上/下翻转。 */
     const TIP_EST_HEIGHT = 92;
-    /** 书签管理面板 id：同时作 sidebar.panellist 的 id 与 main 面板的 key（图标注册也要同 id）。 */
+    /** 入口 id：`sidebar.footer.action` 的 id、`settings.section` 与其图标的 id 三处同值。 */
     const SECTION_ID = 'turn-bookmarks';
     /** 轮次注释上限（与 lib/bookmarks.mjs 的 MAX_NOTE_LENGTH 同值，客户端只做渲染前清洗）。 */
     const MAX_NOTE_LENGTH = 40;
@@ -88,6 +92,11 @@ window.__ModuleLoader__.load({
         notePlaceholder: '写一句注释…',
         noteTooLong: '最多 40 字（当前 %d 字）',
         noteFailed: '保存失败，请重试',
+        searchPlaceholder: '搜索标题 / 注释 / 轮次…',
+        emptyQuery: '没有匹配的书签。',
+        more: '更多操作（刷新 / 维护 / 折叠全部）',
+        closeWindow: '关闭书签窗口',
+        dragHint: '拖动这里移动窗口',
       },
       en: {
         add: 'Bookmark this turn (the rail mark turns pink)',
@@ -126,6 +135,11 @@ window.__ModuleLoader__.load({
         notePlaceholder: 'Write a note…',
         noteTooLong: 'Up to 40 characters (now %d)',
         noteFailed: 'Couldn’t save. Try again.',
+        searchPlaceholder: 'Search titles, notes, turns…',
+        emptyQuery: 'No bookmarks match.',
+        more: 'More actions (refresh / clean up / collapse all)',
+        closeWindow: 'Close the bookmarks window',
+        dragHint: 'Drag to move the window',
       },
     };
 
@@ -160,7 +174,8 @@ window.__ModuleLoader__.load({
       '.atb_mgr_btn:hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.atb_mgr_btn:disabled{opacity:.5;cursor:default}',
       '.atb_mgr_state{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-tertiary);padding:22px 0;text-align:center}',
-      '.atb_mgr_card{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px)}',
+      // 卡片在玻璃上要能读出来：一层 3% 白底把卡面与窗底分开（设置页里同样无害）。
+      '.atb_mgr_card{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px);background:rgba(255,255,255,.03)}',
       '.atb_mgr_cardhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
       '.atb_mgr_jump{flex:0 1 auto;min-width:0;appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:13px;font-weight:600;line-height:1.3;color:inherit;text-align:start;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.atb_mgr_jump:hover{text-decoration:underline}',
@@ -176,7 +191,7 @@ window.__ModuleLoader__.load({
       '.atb_mgr_notice_txt{flex:1 1 auto;min-width:0}',
       '.atb_mgr_badge{flex:none;font-size:10.5px;line-height:1;padding:3px 7px;border-radius:999px;color:' + PINK + ';border:1px solid #ff5c9d55}',
       '.atb_mgr_groups{display:flex;flex-direction:column;gap:12px}',
-      '.atb_mgr_group{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px)}',
+      '.atb_mgr_group{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22));border-radius:var(--dsw-radius-md,10px);background:rgba(255,255,255,.02)}',
       '.atb_mgr_grouphead{display:flex;align-items:center;gap:8px;appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:13px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);text-align:start;cursor:pointer;min-width:0}',
       '.atb_mgr_grouphead:hover .atb_mgr_groupname{text-decoration:underline}',
       '.atb_mgr_grouphead:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:4px}',
@@ -207,6 +222,43 @@ window.__ModuleLoader__.load({
       '.atb_mgr_count{font-size:11px;color:var(--dsw-alias-label-tertiary)}',
       '.atb_mgr_clear{margin-left:auto}',
       '.atb_mgr_clear[data-armed="1"]{color:#e5484d;border-color:#e5484d}',
+      // 浮窗里的 ⋯ 菜单：刷新 / 维护 / 折叠全部收在这里，只有「编辑」留在外面（最常用的那一个）。
+      // z-index:1 是浮窗自己容器内的叠放（菜单要压住下层卡片），不是跨包层 —— 登记在 check-overlay-layers.mjs 的 LOCALS。
+      '.atb_mgr_more{position:relative;margin-left:auto}',
+      // 菜单浮在半透明的窗里：底色比窗更实一档，否则菜单项会跟窗外的正文叠在一起。
+      '.atb_mgr_menu{position:absolute;top:calc(100% + 6px);right:0;min-width:136px;display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--dsw-radius-md,10px);border:1px solid rgba(255,255,255,.14);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b)) 92%,transparent);box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.4));z-index:1}',
+      '.atb_mgr_menuitem{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;padding:7px 8px;border-radius:6px;text-align:start;cursor:pointer;white-space:nowrap}',
+      '.atb_mgr_menuitem:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.atb_mgr_menuitem:disabled{opacity:.5;cursor:default}',
+      // 侧栏脚那颗按钮：**席位几何照抄宿主自己的行**（footer seat, capacity contract v1 —— 与 dsh-mobile
+      // 的「移动访问」同一套数）：42px 标签行，或 36×36 图标靶（同 12px 圆角）。`margin:4px 2px` 是必须的：
+      // 宿主 `.footerActions` 那条横排既没有 gap 也没有内边距，邻居靠这个对称留白才不贴在一起；
+      // `border-inline:3px 透明 + background-clip:padding-box` 是宿主的 paint-inset 写法，悬停底色才和
+      // 它自己的行一样宽。形态不写死在这两条规则里 —— 由 `footFormFor(同排人数, 行宽)` 决定。
+      '.atb_foot{box-sizing:border-box;flex:1 1 auto;display:flex;align-items:center;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);width:100%;height:42px;margin:4px 2px;padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border:0;border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);background-color:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;line-height:22px;cursor:pointer;overflow:hidden}',
+      '.atb_foot_shared{flex:0 0 auto;width:auto;max-width:100%}',
+      '.atb_foot:hover{background-color:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}',
+      '.atb_foot:active,.atb_foot[aria-expanded="true"]{background-color:var(--dsw-alias-interactive-bg-active,rgba(128,128,128,.18))}',
+      '.atb_foot:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,currentColor));outline-offset:-2px}',
+      '.atb_foot_icon{flex:0 0 auto;width:36px;min-width:36px;height:36px;margin:4px 2px;padding:0;justify-content:center;gap:0;border-inline:0;border-radius:var(--dsw-radius-md,12px)}',
+      '.atb_foot_label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+      // 浮窗本体：fixed + portal 到 body（不占会话页）；**半透明 + 背景模糊**，后面的会话内容只留成色块。
+      // 层号 1199 = 控件弹层带，登记在 check-overlay-layers.mjs 的 LAYERS。
+      // 为什么非 blur 不可（`_tmp/bookmark-window-prototype/probe-glass-metrics.mjs` 实测，同一块正文矩形）：
+      // 背景正文的局部对比度 16.03；只靠 alpha 42% 时透过去仍有 59%（字照样可辨、与窗内小字抢），
+      // blur 16px 后只剩 0.9%（背景成了色块，窗内可读）。alpha 只能线性衰减，抹掉高频只有模糊。
+      '.atb_win{position:fixed;z-index:1199;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--dsw-radius-lg,16px);border:1px solid rgba(255,255,255,.16);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b)) 62%,transparent);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-panel,0 22px 60px rgba(0,0,0,.5)),inset 0 1px 0 rgba(255,255,255,.08);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2)}',
+      // 老浏览器 / 模糊被关掉：宁可回到不透明，也不要「半透明但背景字还清楚」。
+      '@supports not ((backdrop-filter:blur(1px)) and (color:color-mix(in srgb,red 50%,transparent))){.atb_win{background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay,#20242b))}}',
+      '.atb_win_head{display:flex;align-items:center;gap:8px;flex:none;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.22))}',
+      '.atb_win_grip{flex:none;display:flex;align-items:center;justify-content:center;width:16px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:grab;touch-action:none;user-select:none}',
+      '.atb_win_grip:active{cursor:grabbing}',
+      '.atb_win_title{flex:none;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap}',
+      '.atb_win_search{flex:1 1 auto;min-width:0;box-sizing:border-box;font:inherit;font-size:12px;line-height:1;padding:6px 10px;border-radius:999px;border:1px solid var(--dsw-alias-line-divider,rgba(128,128,128,.3));background:transparent;color:var(--dsw-alias-label-primary)}',
+      '.atb_win_search:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}',
+      '.atb_win_close{flex:none;appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;width:26px;height:26px;border-radius:8px;cursor:pointer}',
+      '.atb_win_close:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.atb_win_body{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px 14px}',
     ].join('');
 
     /** 样式标签的 data-plugin 值：既是重复求值的守卫，也是「这一条是谁的」的唯一记号。 */
@@ -839,7 +891,255 @@ window.__ModuleLoader__.load({
       );
     }
 
-    // ---- 书签管理页（左侧边栏面板 + 同名 main 面板的内容）----------------------------
+    // ---- 书签管理页（侧栏脚按钮弹的浮窗 + 「更多 → 设置」里的区块，同一个页面）-----------
+
+    /** 浮窗的 DOM id：侧栏按钮的 aria-controls 指它，窗口本体也用它。 */
+    const WIN_ID = 'atb-mgr-win';
+
+    /**
+     * 浮窗的开合与几何住在模块作用域（不进 settings schema，守 R13）：`open` 决定窗口在不在，
+     * `x / y / w / h` 是上次松手的位置。持久化到 localStorage —— 窗口 portal 在 body 上，
+     * 所以会话切换、侧栏重挂之后开合与位置都还在（跨会话保留）。
+     */
+    const WIN_KEY = 'adg-turn-bookmarks:window';
+    const winState = { open: false, x: null, y: null, w: 398, h: 566, subs: new Set(), hydrated: false };
+
+    // @adg-win-helpers-begin —— 以下纯函数会被测试原样抽出做行为验证，别引用闭包外的变量。
+    /**
+     * 浮窗几何清洗：宽高夹在 [最小值, 视口 - 2*margin]，左上夹在视口内；没存过位置就给居中落点。
+     * 视口比最小值还小时宁可下缘超出也不让窗口缩到不可用 —— 320×420 是这张表格还能读的下限。
+     */
+    function clampRect(rect, vw, vh) {
+      const MIN_W = 320;
+      const MIN_H = 420;
+      const MARGIN = 8;
+      const source = rect !== null && typeof rect === 'object' ? rect : {};
+      const viewW = typeof vw === 'number' && vw > 0 ? Math.round(vw) : 1024;
+      const viewH = typeof vh === 'number' && vh > 0 ? Math.round(vh) : 768;
+      const wantW = Number.isFinite(source.w) ? source.w : 398;
+      const wantH = Number.isFinite(source.h) ? source.h : 566;
+      const width = Math.round(Math.max(MIN_W, Math.min(wantW, Math.max(MIN_W, viewW - MARGIN * 2))));
+      const height = Math.round(Math.max(MIN_H, Math.min(wantH, Math.max(MIN_H, viewH - MARGIN * 2))));
+      const maxLeft = Math.max(MARGIN, viewW - width - MARGIN);
+      const maxTop = Math.max(MARGIN, viewH - height - MARGIN);
+      const left = Number.isFinite(source.x)
+        ? Math.min(maxLeft, Math.max(MARGIN, Math.round(source.x)))
+        : Math.round(Math.max(MARGIN, (viewW - width) / 2));
+      const top = Number.isFinite(source.y)
+        ? Math.min(maxTop, Math.max(MARGIN, Math.round(source.y)))
+        : Math.round(Math.max(MARGIN, (viewH - height) / 2));
+      return { x: left, y: top, w: width, h: height };
+    }
+
+    /** 存下来的浮窗偏好：坏 JSON / 非对象一律当没存过；数值只留有限数，开合缺省为关。 */
+    function readWinPref(raw) {
+      if (typeof raw !== 'string' || raw === '') return null;
+      let parsed = null;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      const out = { open: parsed.open === true };
+      for (const key of ['x', 'y', 'w', 'h']) {
+        if (Number.isFinite(parsed[key])) out[key] = parsed[key];
+      }
+      return out;
+    }
+
+    /**
+     * 搜索命中：标题 / 短 id / 注释 / 工作区名 / 项目名按子串、不区分大小写；
+     * 纯数字再加一条「轮次号相等」—— 否则搜「12」会被会话 id 里的 12 抢走。
+     */
+    function matchesQuery(record, info, query) {
+      const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+      if (needle === '') return true;
+      if (record === null || typeof record !== 'object') return false;
+      const parts = [];
+      if (info !== null && typeof info === 'object') {
+        if (typeof info.title === 'string') parts.push(info.title);
+        if (typeof info.workspace === 'string') parts.push(info.workspace);
+      }
+      if (typeof record.sessionId === 'string') {
+        parts.push(record.sessionId);
+        parts.push(record.sessionId.replace(/^session-/, '').slice(0, 8));
+      }
+      if (typeof record.project === 'string') parts.push(record.project);
+      if (record.notes !== null && typeof record.notes === 'object') {
+        for (const value of Object.values(record.notes)) if (typeof value === 'string') parts.push(value);
+      }
+      for (const part of parts) if (part.toLowerCase().indexOf(needle) >= 0) return true;
+      if (/^[0-9]+$/.test(needle)) {
+        const want = Number(needle);
+        for (const turn of Array.isArray(record.turns) ? record.turns : []) if (turn === want) return true;
+      }
+      return false;
+    }
+    // @adg-win-helpers-end
+
+    /** 水合一次：首帧读 localStorage，坏值一律当没存过（形状由 readWinPref 判）。 */
+    function winSnapshot() {
+      if (!winState.hydrated) {
+        winState.hydrated = true;
+        let raw = null;
+        try {
+          raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(WIN_KEY);
+        } catch {
+          raw = null;
+        }
+        const pref = readWinPref(raw);
+        if (pref !== null) {
+          winState.open = pref.open;
+          if (pref.x !== undefined) winState.x = pref.x;
+          if (pref.y !== undefined) winState.y = pref.y;
+          if (pref.w !== undefined) winState.w = pref.w;
+          if (pref.h !== undefined) winState.h = pref.h;
+        }
+      }
+      return winState;
+    }
+
+    function winEmit() {
+      for (const listener of Array.from(winState.subs)) {
+        try {
+          listener();
+        } catch {
+          // 单个订阅者出错不连累别的
+        }
+      }
+    }
+
+    /** 存偏好：只写这四个数 + 开合，读写全兜（隐私模式 / 配额满都只是「不记忆」，界面照常）。 */
+    function winPersist() {
+      try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.setItem(WIN_KEY, JSON.stringify({
+          open: winState.open === true,
+          x: winState.x,
+          y: winState.y,
+          w: winState.w,
+          h: winState.h,
+        }));
+      } catch {
+        // 记不住就记不住
+      }
+    }
+
+    /** 唯一的写入口：改哪几格就传哪几格，落盘后广播（按钮的 aria-expanded 与窗口本体同源）。 */
+    function winPatch(patch) {
+      const state = winSnapshot();
+      if (patch !== null && typeof patch === 'object') {
+        if (typeof patch.open === 'boolean') state.open = patch.open;
+        for (const key of ['x', 'y', 'w', 'h']) {
+          if (Number.isFinite(patch[key])) state[key] = patch[key];
+        }
+      }
+      winPersist();
+      winEmit();
+    }
+
+    /** 组件订阅窗口 store：任何 winPatch 都重渲染。 */
+    function useWinState() {
+      const [, bump] = useState(0);
+      useEffect(() => {
+        const listener = () => bump(value => value + 1);
+        winState.subs.add(listener);
+        return () => {
+          winState.subs.delete(listener);
+        };
+      }, []);
+      return winSnapshot();
+    }
+
+    function viewportSize() {
+      const width = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
+      const height = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 768;
+      return { width, height };
+    }
+
+    /** 浮层一律 portal 到 body：避开侧栏与弹层的 transform / overflow 祖先（与 placeTooltip 同源），取不到就内联。 */
+    function portalToBody(node) {
+      if (typeof document === 'undefined' || createPortal === null) return node;
+      return createPortal(node, document.body);
+    }
+
+    // @adg-foot-helpers-begin —— 页脚席位的形态判定（纯函数，测试原样抽出跑，勿引用闭包外变量）。
+    /** 一行放下 `count` 个「图标 + 文字」占位者需要的宽度（契约同 dsh-mobile 的 capacity contract v1）。 */
+    function footRequiredWidth(count) {
+      if (!(count > 0)) return 0;
+      return count * 112 + (count - 1) * 4 + 16;
+    }
+    /**
+     * 席位形态只看「同排人数 + 行宽」，不看 :only-child —— 三个人挤一条 236px 侧栏时，
+     * 不许出现「一个带字、两个光秃」或「一个 42px、两个 36px」的错位。
+     */
+    function footFormFor(count, rowWidth) {
+      if (!(count > 0)) return 'label';
+      if (count > 2) return 'icon';
+      if (!Number.isFinite(rowWidth)) return 'icon';
+      return rowWidth >= footRequiredWidth(count) ? 'label' : 'icon';
+    }
+    // @adg-foot-helpers-end
+
+    /** 把「量到的事实 + 宽窄态」翻成形态：序同 dsh-mobile 的 footerFormFor —— 纯窄条、量不到、行会换行，都退回标签行。 */
+    function formOf(facts, wide) {
+      if (!wide) return 'icon';
+      if (facts.row === null) return 'label';
+      if (!facts.lane || facts.wrapped) return 'label';
+      return footFormFor(facts.count, facts.rowWidth);
+    }
+
+    /**
+     * 从按钮往上找它所在的那条 flex 横排：跳过 `display:contents` 的槽口与单子元素的包装，
+     * 只读布局、绝不改宿主 DOM（往 `.footerActions` 注入 flex-wrap 会把设置行顶下去）。
+     */
+    function footSeatOf(button) {
+      const wait = { row: null, lane: false, wrapped: false, count: 0, rowWidth: Number.NaN };
+      if (button === null || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return wait;
+      let node = button;
+      while (node !== null && node.parentElement !== null) {
+        const row = node.parentElement;
+        const style = window.getComputedStyle(row);
+        if (style.display === 'contents') {
+          node = row;
+          continue;
+        }
+        if (style.display !== 'flex' && style.display !== 'inline-flex') {
+          if (row.children.length === 1) {
+            node = row;
+            continue;
+          }
+          return wait;
+        }
+        const lane = style.flexDirection.indexOf('row') === 0;
+        return {
+          row,
+          lane,
+          wrapped: style.flexWrap !== 'nowrap',
+          rowWidth: lane ? row.clientWidth : Number.NaN,
+          count: lane ? 1 + footLanePeers(row, button) : 1,
+        };
+      }
+      return wait;
+    }
+
+    /** 同排还占着位置的邻居数：`display:contents` 展开继续数，浮层与零尺寸的不算。 */
+    function footLanePeers(row, button) {
+      let peers = 0;
+      for (const child of Array.from(row.children)) {
+        if (child === button || child.contains(button)) continue;
+        const style = window.getComputedStyle(child);
+        if (style.display === 'contents') {
+          peers += footLanePeers(child, button);
+          continue;
+        }
+        if (style.position === 'fixed' || style.position === 'absolute') continue;
+        const rect = child.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) peers += 1;
+      }
+      return peers;
+    }
 
     // @adg-tip-helpers-begin
     /**
@@ -1016,6 +1316,10 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const sessionsStore = props.sessions;
       const workspacesStore = props.workspaces;
+      /** 浮窗模式：页内标题与工具栏收进窗口头 / ⋯ 菜单（「更多 → 设置」里仍走整页形态）。 */
+      const chrome = props.chrome === true;
+      /** 浮窗顶部的搜索词：由窗口传进来，页面只负责过滤。 */
+      const query = typeof props.query === 'string' ? props.query : '';
 
       const [reloadKey, setReloadKey] = useState(0);
       const [state, setState] = useState(() => ({
@@ -1028,6 +1332,7 @@ window.__ModuleLoader__.load({
       const [collapsed, setStateCollapsed] = useState(() => new Set(collapsedGroups));
       const [armed, setArmed] = useState(null);
       const [tip, setTip] = useState(null);
+      const [moreOpen, setMoreOpen] = useState(false); // 浮窗里的 ⋯ 菜单
       const [noteEdit, setNoteEdit] = useState(null); // null | { sessionId, turnNo }
       const [noteDraft, setNoteDraft] = useState('');
       const [noteError, setNoteError] = useState('');
@@ -1055,6 +1360,18 @@ window.__ModuleLoader__.load({
         window.addEventListener('scroll', hide, true);
         return () => window.removeEventListener('scroll', hide, true);
       }, [tip]);
+
+      // ⋯ 菜单：点菜单外面收起来（捕获阶段按下即收，菜单项自己的 onClick 仍跑得完）。
+      useEffect(() => {
+        if (!moreOpen) return undefined;
+        const hide = event => {
+          const target = event.target;
+          if (target !== null && typeof target.closest === 'function' && target.closest('.atb_mgr_more') !== null) return;
+          setMoreOpen(false);
+        };
+        document.addEventListener('pointerdown', hide, true);
+        return () => document.removeEventListener('pointerdown', hide, true);
+      }, [moreOpen]);
 
       // 会话目录（标题）订阅。
       useEffect(() => {
@@ -1231,6 +1548,19 @@ window.__ModuleLoader__.load({
         });
       }
 
+      /** 一键折叠 / 展开当前页所有组：工具栏按钮与 ⋯ 菜单共用这一条路径。 */
+      function toggleAllGroups() {
+        setStateCollapsed(current => {
+          const next = new Set(current);
+          for (const group of groups) {
+            const key = groupKeyOf(group);
+            if (allCollapsed) next.delete(key);
+            else next.add(key);
+          }
+          return next;
+        });
+      }
+
       /** 悬停或键盘聚焦某轮的 chip 时，按 chip 的视口矩形弹一个仿原生的问答预览（prompt 空则退回「第 N 轮」）。 */
       function showTip(event, preview, turnNo) {
         if (preview === undefined || preview === null) return;
@@ -1370,57 +1700,120 @@ window.__ModuleLoader__.load({
       }
 
       const counts = deriveCounts(state.sessions);
+      // 搜索只影响列表与两个分页的读数；「已删除」提示与「维护」仍按全量算（它们说的是磁盘事实）。
+      const visible = useMemo(() => {
+        const needle = query.trim();
+        if (needle === '') return state.sessions;
+        return state.sessions.filter(record => {
+          const summary = findSummary(byId, record.sessionId);
+          const workspace = workspaceOf(record, summary);
+          return matchesQuery(record, { title: titleOf(record, summary), workspace: workspace.label }, needle);
+        });
+      }, [state.sessions, byId, workspaceIndex, query]);
+      const tabCounts = deriveCounts(visible);
       const groups = useMemo(() => {
         const records = tab === 'archived'
-          ? state.sessions.filter(record => record.status === 'archived')
-          : state.sessions.filter(record => record.status === 'active');
+          ? visible.filter(record => record.status === 'archived')
+          : visible.filter(record => record.status === 'active');
         return groupByWorkspace(records, record => workspaceOf(record, findSummary(byId, record.sessionId)));
-      }, [state.sessions, tab, byId, workspaceIndex]);
+      }, [visible, tab, byId, workspaceIndex]);
       // 折叠键带 tab 前缀：切页不串、一键只动当前页，另一页的折叠偏好保留。
       const groupKeyOf = group => tab + ':' + group.key;
       const allCollapsed = groups.length > 0 && groups.every(group => collapsed.has(groupKeyOf(group)));
 
-      const children = [
-        h('div', { key: 'head', className: 'atb_mgr_head' },
-          h('div', { className: 'atb_mgr_title' }, t('title')),
-          h('div', { className: 'atb_mgr_sub' }, t('sub')),
-        ),
+      // 浮窗里标题已在窗口头，页内 head 收掉；刷新 / 维护 / 折叠全部进 ⋯ 菜单，只把「编辑」留在外面。
+      const barRefresh = h('button', {
+        type: 'button',
+        className: 'atb_mgr_btn',
+        disabled: state.status === 'loading',
+        onClick: () => setReloadKey(key => key + 1),
+      }, t('refresh'));
+
+      const barMaintain = h('button', {
+        type: 'button',
+        className: 'atb_mgr_btn',
+        disabled: maintaining || counts.deleted === 0,
+        title: counts.deleted === 0 ? t('cleanNone') : t('maintain'),
+        onClick: maintain,
+      }, maintaining ? t('maintaining') : t('maintain'));
+
+      const barCollapse = h('button', {
+        type: 'button',
+        className: 'atb_mgr_btn',
+        disabled: groups.length === 0,
+        onClick: toggleAllGroups,
+      }, allCollapsed ? t('expandAll') : t('collapseAll'));
+
+      const barEdit = h('button', {
+        type: 'button',
+        className: chrome ? 'atb_mgr_btn' : 'atb_mgr_btn atb_mgr_spacer',
+        'aria-pressed': editing,
+        onClick: toggleEditing,
+      }, editing ? t('done') : t('edit'));
+
+      const moreMenu = h('div', { className: 'atb_mgr_more' },
+        h('button', {
+          type: 'button',
+          className: 'atb_mgr_btn',
+          'aria-haspopup': 'menu',
+          'aria-expanded': moreOpen,
+          title: t('more'),
+          'aria-label': t('more'),
+          onClick: () => setMoreOpen(current => !current),
+        }, '⋯'),
+        moreOpen
+          ? h('div', { className: 'atb_mgr_menu', role: 'menu' },
+              h('button', {
+                type: 'button',
+                role: 'menuitem',
+                className: 'atb_mgr_menuitem',
+                disabled: state.status === 'loading',
+                onClick: () => {
+                  setMoreOpen(false);
+                  setReloadKey(key => key + 1);
+                },
+              }, t('refresh')),
+              h('button', {
+                type: 'button',
+                role: 'menuitem',
+                className: 'atb_mgr_menuitem',
+                disabled: maintaining || counts.deleted === 0,
+                onClick: () => {
+                  setMoreOpen(false);
+                  maintain();
+                },
+              }, maintaining ? t('maintaining') : t('maintain')),
+              h('button', {
+                type: 'button',
+                role: 'menuitem',
+                className: 'atb_mgr_menuitem',
+                disabled: groups.length === 0,
+                onClick: () => {
+                  setMoreOpen(false);
+                  toggleAllGroups();
+                },
+              }, allCollapsed ? t('expandAll') : t('collapseAll')),
+            )
+          : null,
+      );
+
+      const children = [];
+      if (!chrome) {
+        children.push(
+          h('div', { key: 'head', className: 'atb_mgr_head' },
+            h('div', { className: 'atb_mgr_title' }, t('title')),
+            h('div', { className: 'atb_mgr_sub' }, t('sub')),
+          ),
+        );
+      }
+      children.push(
         h('div', { key: 'bar', className: 'atb_mgr_bar' },
-          h('button', {
-            type: 'button',
-            className: 'atb_mgr_btn',
-            disabled: state.status === 'loading',
-            onClick: () => setReloadKey(key => key + 1),
-          }, t('refresh')),
-          h('button', {
-            type: 'button',
-            className: 'atb_mgr_btn',
-            disabled: maintaining || counts.deleted === 0,
-            title: counts.deleted === 0 ? t('cleanNone') : t('maintain'),
-            onClick: maintain,
-          }, maintaining ? t('maintaining') : t('maintain')),
-          h('button', {
-            type: 'button',
-            className: 'atb_mgr_btn',
-            disabled: groups.length === 0,
-            onClick: () => setStateCollapsed(current => {
-              const next = new Set(current);
-              for (const group of groups) {
-                const key = groupKeyOf(group);
-                if (allCollapsed) next.delete(key);
-                else next.add(key);
-              }
-              return next;
-            }),
-          }, allCollapsed ? t('expandAll') : t('collapseAll')),
-          h('button', {
-            type: 'button',
-            className: 'atb_mgr_btn atb_mgr_spacer',
-            'aria-pressed': editing,
-            onClick: toggleEditing,
-          }, editing ? t('done') : t('edit')),
+          chrome ? barEdit : barRefresh,
+          chrome ? moreMenu : barMaintain,
+          chrome ? null : barCollapse,
+          chrome ? null : barEdit,
         ),
-      ];
+      );
 
       if (counts.deleted > 0) {
         children.push(
@@ -1445,13 +1838,13 @@ window.__ModuleLoader__.load({
             className: 'atb_mgr_tab',
             'data-active': tab === 'active' ? '1' : '0',
             onClick: () => { setArmed(null); setTab('active'); },
-          }, t('tabActive') + ' ' + String(counts.active)),
+          }, t('tabActive') + ' ' + String(tabCounts.active)),
           h('button', {
             type: 'button',
             className: 'atb_mgr_tab',
             'data-active': tab === 'archived' ? '1' : '0',
             onClick: () => { setArmed(null); setTab('archived'); },
-          }, t('tabArchived') + ' ' + String(counts.archived)),
+          }, t('tabArchived') + ' ' + String(tabCounts.archived)),
         ),
       );
 
@@ -1465,7 +1858,9 @@ window.__ModuleLoader__.load({
           ),
         );
       } else if (groups.length === 0) {
-        children.push(h('div', { key: 'empty', className: 'atb_mgr_state' }, tab === 'archived' ? t('emptyArchived') : t('emptyActive')));
+        children.push(h('div', { key: 'empty', className: 'atb_mgr_state' },
+          query.trim() !== '' ? t('emptyQuery') : tab === 'archived' ? t('emptyArchived') : t('emptyActive'),
+        ));
       } else {
         children.push(
           h('div', { key: 'groups', className: 'atb_mgr_groups' },
@@ -1647,12 +2042,201 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null, page, createPortal(tipNode, document.body));
     }
 
-    /** main 面板的页面壳：layout 的 .mainPanel 不给滚动/内边距，这里补上（与 Adg 设置同口径）。 */
+    /** 「更多 → 设置」里的页面壳：设置弹层不给滚动/内边距，这里补上（与 Adg 设置同口径）。 */
     function BookmarkManagerPanel(props) {
       return h('div', { className: 'atb_mgr_page' }, h(BookmarkManagerPage, props));
     }
 
-    /** 侧边栏「书签管理」面板的书签图标（与 sidebar.panellist 同 id，DSH 经 sidebar.panel.icon 找它）。 */
+    /**
+     * 书签浮窗：标题栏可拖（松手才落盘）、搜索框即时过滤、Esc 关闭。
+     * 本体 fixed 且 portal 到 body，所以点侧栏那颗按钮只是「开一个浮层」，当前会话页原样留在下面。
+     */
+    function BookmarkWindow(props) {
+      const t = props.t;
+      const state = useWinState();
+      const [geo, setGeo] = useState(() => {
+        const size = viewportSize();
+        return clampRect(state, size.width, size.height);
+      });
+      const [query, setQuery] = useState('');
+      const geoRef = useRef(geo);
+      geoRef.current = geo;
+      const dragRef = useRef(null);
+
+      // 视口变小（拖窄浏览器 / 收起侧栏）时把它收回可视区，别整块跑到屏幕外。
+      useEffect(() => {
+        const fit = () => {
+          const size = viewportSize();
+          setGeo(current => clampRect(current, size.width, size.height));
+        };
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
+      }, []);
+
+      // Esc 关窗：注释输入框自己吃掉了 Esc（preventDefault 取消了编辑），这里见到就放行。
+      useEffect(() => {
+        const onKey = event => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          winPatch({ open: false });
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+      }, []);
+
+      // 拖动：按下记起点，移动夹进视口，松手（或取消）才落盘 —— 拖的过程不写 localStorage。
+      function onDragStart(event) {
+        if (typeof event.button === 'number' && event.button !== 0) return;
+        event.preventDefault();
+        dragRef.current = {
+          startX: event.clientX,
+          startY: event.clientY,
+          originX: geoRef.current.x,
+          originY: geoRef.current.y,
+        };
+        const node = event.currentTarget;
+        if (node !== null && typeof node.setPointerCapture === 'function' && typeof event.pointerId === 'number') {
+          try {
+            node.setPointerCapture(event.pointerId);
+          } catch {
+            // 捕获失败也照样跟手：指针事件仍会送到这个元素
+          }
+        }
+      }
+
+      function onDragMove(event) {
+        const drag = dragRef.current;
+        if (drag === null) return;
+        const size = viewportSize();
+        setGeo(clampRect({
+          x: drag.originX + (event.clientX - drag.startX),
+          y: drag.originY + (event.clientY - drag.startY),
+          w: geoRef.current.w,
+          h: geoRef.current.h,
+        }, size.width, size.height));
+      }
+
+      function onDragEnd() {
+        if (dragRef.current === null) return;
+        dragRef.current = null;
+        winPatch({ x: geoRef.current.x, y: geoRef.current.y });
+      }
+
+      return h('div', {
+        className: 'atb_win',
+        id: WIN_ID,
+        role: 'dialog',
+        'aria-modal': 'false',
+        'aria-label': t('title'),
+        style: { left: geo.x + 'px', top: geo.y + 'px', width: geo.w + 'px', height: geo.h + 'px' },
+      },
+        h('div', { className: 'atb_win_head' },
+          h('span', {
+            className: 'atb_win_grip',
+            title: t('dragHint'),
+            'aria-hidden': 'true',
+            onPointerDown: onDragStart,
+            onPointerMove: onDragMove,
+            onPointerUp: onDragEnd,
+            onPointerCancel: onDragEnd,
+          }, '⠿'),
+          h('span', { className: 'atb_win_title' }, t('title')),
+          h('input', {
+            type: 'search',
+            className: 'atb_win_search',
+            value: query,
+            placeholder: t('searchPlaceholder'),
+            'aria-label': t('searchPlaceholder'),
+            onChange: event => setQuery(event.target.value),
+          }),
+          h('button', {
+            type: 'button',
+            className: 'atb_win_close',
+            title: t('closeWindow'),
+            'aria-label': t('closeWindow'),
+            onClick: () => winPatch({ open: false }),
+          }, '×'),
+        ),
+        h('div', { className: 'atb_win_body' },
+          h(BookmarkManagerPage, Object.assign({}, props, { chrome: true, query })),
+        ),
+      );
+    }
+
+    /**
+     * 侧栏脚的「书签管理」按钮（`sidebar.footer.action`，设置上方那一条横排）：点一下开浮窗、当前会话页不动。
+     * 这条横排是**共享席位**（dsh-mobile 的「移动访问」、宿主的「更多」都在这），所以形态不写死：
+     * 按 `footFormFor(同排人数, 行宽)` 判 42px 标签行还是 36×36 图标靶，与邻居同形同高。
+     */
+    function SidebarFootAction(props) {
+      const t = props.t;
+      const wide = props.wide !== false;
+      const state = useWinState();
+      const [seat, setSeat] = useState({ form: wide ? 'label' : 'icon', shared: false });
+      const buttonRef = useRef(null);
+
+      // 席位随「同排人数 / 行宽 / 邻居挂载」变：跟着 resize 与那条横排的 DOM 变化重量，量完再定形态。
+      useEffect(() => {
+        const button = buttonRef.current;
+        if (button === null || typeof window === 'undefined') return undefined;
+        let watched = null;
+        let sizeWatch = null;
+        let childWatch = null;
+        let applying = false;
+        const sync = () => {
+          if (applying) return;
+          applying = true;
+          try {
+            const facts = footSeatOf(button);
+            const form = formOf(facts, wide);
+            const shared = form === 'label' && facts.count > 1;
+            setSeat(current => (current.form === form && current.shared === shared ? current : { form, shared }));
+            if (facts.row === watched) return;
+            if (sizeWatch !== null) sizeWatch.disconnect();
+            if (childWatch !== null) childWatch.disconnect();
+            watched = facts.row;
+            if (watched === null) return;
+            if (typeof ResizeObserver === 'function') {
+              sizeWatch = new ResizeObserver(sync);
+              sizeWatch.observe(watched);
+              sizeWatch.observe(button);
+            }
+            if (typeof MutationObserver === 'function') {
+              childWatch = new MutationObserver(sync);
+              childWatch.observe(watched, { childList: true, subtree: true, attributeFilter: ['style', 'class', 'hidden'] });
+            }
+          } finally {
+            applying = false;
+          }
+        };
+        sync();
+        window.addEventListener('resize', sync);
+        return () => {
+          window.removeEventListener('resize', sync);
+          if (sizeWatch !== null) sizeWatch.disconnect();
+          if (childWatch !== null) childWatch.disconnect();
+        };
+      }, [wide]);
+
+      const icon = seat.form === 'icon';
+      return h(React.Fragment, null,
+        h('button', {
+          ref: buttonRef,
+          type: 'button',
+          className: 'atb_foot' + (icon ? ' atb_foot_icon' : '') + (seat.shared ? ' atb_foot_shared' : ''),
+          'aria-expanded': state.open === true,
+          'aria-controls': WIN_ID,
+          title: t('nav'),
+          'aria-label': t('nav'),
+          onClick: () => winPatch({ open: !winSnapshot().open }),
+        },
+          h(BookmarkGlyph, { size: icon ? 18 : 16, active: state.open === true }),
+          icon ? null : h('span', { className: 'atb_foot_label' }, t('nav')),
+        ),
+        state.open === true ? portalToBody(h(BookmarkWindow, props)) : null,
+      );
+    }
+
+    /** 侧栏脚按钮与设置页导航共用的书签图标（不重注册 DSH 的 sidebar.panel.icon 工厂）。 */
     function BookmarkGlyph(props) {
       const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18;
       const active = props.active === true;
@@ -1694,9 +2278,8 @@ window.__ModuleLoader__.load({
         ),
       );
 
-      // 两个入口、一个页面：侧边栏点它 → 同名 main 面板；「更多 → 设置」点它 → settings.section。
-      // 图标就是这里注册的组件 —— DSH 的 sidebar.panel.icon 工厂会按 id 回头渲染它。
-      // main 面板没有内边距/滚动，所以用 BookmarkManagerPanel 这层壳补上，和 Adg 设置的 as_page 同口径。
+      // 一个入口、一个页面：侧栏脚那颗按钮（sidebar.footer.action）开的浮窗，与「更多 → 设置」里的区块
+      // 共用同一份 managerFace 与同一个 BookmarkManagerPage —— 数据只走既有聚合路由，页面只有一份实现。
       const managerFace = () => ({
         t,
         sessions: ctx.get('sessions'),
@@ -1709,17 +2292,18 @@ window.__ModuleLoader__.load({
         },
       });
 
-      ctx.slots.inject('main', () =>
+      // 入口：侧栏脚的公开动作席位（渲染在 .footArea > .footerActions、设置席之上，宽窄两态都在）。
+      // 这里注册的是**自家按钮**：点它只往 body 里 portal 一个浮窗，既不换主列，也不碰宿主的点击。
+      ctx.slots.inject('sidebar.footer.action', () =>
         ctx.slots.register(
-          { name: 'main', key: SECTION_ID, locale: NS, inject: managerFace },
-          BookmarkManagerPanel,
-        ),
-      );
-
-      ctx.slots.inject('sidebar.panellist', () =>
-        ctx.slots.register(
-          { name: 'sidebar.panellist', id: SECTION_ID, order: 5, label: () => t('nav'), locale: NS },
-          BookmarkGlyph,
+          {
+            name: 'sidebar.footer.action',
+            id: SECTION_ID,
+            order: 50,
+            locale: NS,
+            inject: () => Object.assign(managerFace(), { close: () => winPatch({ open: false }) }),
+          },
+          SidebarFootAction,
         ),
       );
 
