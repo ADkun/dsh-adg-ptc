@@ -95,7 +95,7 @@ whenToUse: 要为项目编写/维护/评审 AGENTS.md、docs/design.md、docs/ro
 
 - 按所属单元落位：design / testing-guide（及二者的子文档、`.artifact.md`）、glossary、adr 随所属单元住它的 `docs/`——单模块治理域就是根 `docs/`，子模块就是 `<子模块>/docs/`（子模块可自带 `docs/adr/`、`docs/glossary.md`）。roadmap / glossary-map / coding-standards 是治理域级唯一一份，住根 `docs/`。同一模块的文档只放一处。
 - 子模块的 `AGENTS.md` 仍按「独立命令 / 模块特有红线 / 跨模块路由」三信号决定建不建；不建时它的文档照样住 `<子模块>/docs/`。
-- 过程件属临时区，仍住 git 排除的 `docs-work/`（与 `docs/` 平级、不进 `docs/`），不受本条约束。README / LICENSE / CONTRIBUTING 等仓库惯用文件不属本体系文档，不受本条约束。
+- 过程件属临时区，仍住 git 排除的 `docs-work/`（与 `docs/` 平级、不进 `docs/`），不受本条约束。README / LICENSE / CONTRIBUTING 等仓库惯用文件不属本体系文档，不受本条约束。agent-sediment 的工作记录账本（`.agents/`：认知/发现/决策的派生记忆）同样不属本体系文档，机检整目录不扫。
 - 引用随之变化：从根 AGENTS.md 指向文档写 `docs/design.md` 或链接 `[设计](docs/design.md)`；同在 `docs/` 内互链仍写同级相对路径；子模块文档相对仓库根写 `<子模块>/docs/design.md`。
 
 # 文档类型总表（版本区 / 临时区）

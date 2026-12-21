@@ -16,6 +16,7 @@
  *   12 引用形式：无本机绝对路径 / 跨仓库无 ../ / 行号引用 / 跨仓 URL 缺 ref 或裸 main/HEAD / 链接指向被 .gitignore 排除的内容
  *   15 roadmap 机械合规：四节齐、每条有验收判据、状态词表、行数
  *   16 未归类 .md 提示：非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards 又非过程件的 .md → WARN(UNCLASSIFIED)；.artifact.md 单一制件行数预算降 WARN
+ *      不参与判据的 .md：`.agents/`（agent-sediment 的工作记录账本，派生记忆不是版本区文档）与整份被 .gitignore 排除的文件（临时区，克隆后就不存在）
  *   17 目录布局：除 AGENTS.md 外的版本区文档必须位于某个 docs/ 目录下（治理域根 docs/ 或 <子模块>/docs/）；躺在仓库根或模块根即 ERROR(LAYOUT)，并提示应移到的路径。机检只判「在某个 docs/ 下」，归属正确性留 [评] R17
  *   基线豁免仅收「引用形式」类（行号/绝对路径/跨仓/死链）；BUDGET/FRONTMATTER/STATUS/ROADMAP/ROOT/PROCESS/LAYOUT 恒不入基线
  *
@@ -41,16 +42,20 @@ for (let i = 0; i < argv.length; i++) {
 const root = resolve(rootArg || process.cwd());
 if (!existsSync(root) || !statSync(root).isDirectory()) { console.error('[FATAL] 根目录不可读: ' + root); process.exit(2); }
 
-const COVERAGE = '机检覆盖：7 行数预算（.artifact.md 单一制件豁免为 WARN）/ 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规 / 17 目录布局(LAYOUT：除AGENTS.md外的版本区文档必须在某个 docs/ 下) / 未归类 .md 提示(UNCLASSIFIED)。基线仅豁免引用形式类（预算/结构类不入基线）。不覆盖：[评]/[人] 语义项。';
+const COVERAGE = '机检覆盖：7 行数预算（.artifact.md 单一制件豁免为 WARN）/ 8 frontmatter+status / 9 根AGENTS存在 / 10 相对链接·图片存在（--strict-refs 额外反引号路径 WARN）/ 11 过程件隔离 / 12 引用形式(绝对路径·跨仓../·行号·跨仓URL裸分支·链接指向gitignore) / 15 roadmap机械合规 / 17 目录布局(LAYOUT：除AGENTS.md外的版本区文档必须在某个 docs/ 下) / 未归类 .md 提示(UNCLASSIFIED；`.agents` 账本与 git 忽略的 .md 不参与)。基线仅豁免引用形式类（预算/结构类不入基线）。不覆盖：[评]/[人] 语义项。';
 if (showRule) { console.log(COVERAGE); if (!rootArg) process.exit(0); }
 
 const SKIP_DIR = new Set(['node_modules', '.git', '.hg', '.svn', 'bundle', 'dist', 'build', '.next', 'coverage', 'docs-work']);
+// .agents：agent-sediment 的工作记录账本（认知/发现/决策的派生记忆），不属版本区文档——与构建产物一样整目录不扫
+const LEDGER_DIRS = new Set(['.agents']);
+const SKIP_WALK = (name) => SKIP_DIR.has(name) || LEDGER_DIRS.has(name);
 const TEMP_DIR = 'docs-work';
 const STATUS_WORDS = new Set(['draft', 'current', 'deprecated']);
 const isFrontmatterDoc = (n) => /^design(-.+)?\.md$/.test(n) || /^testing-guide(-.+)?\.md$/.test(n) || n === 'roadmap.md';
 const isArtifact = (n) => /^(design|testing-guide)-.+\.artifact\.md$/.test(n);
 const NON_BASELINEABLE = new Set(['BUDGET', 'FRONTMATTER', 'STATUS', 'ROADMAP', 'ROOT', 'PROCESS', 'LAYOUT']);
-const UNCLASSIFIED_ALLOW = new Set(['README.md', 'README.zh.md', 'CONTRIBUTING.md', 'LICENSE.md', 'CHANGELOG.md', 'CODE_OF_CONDUCT.md']);
+const UNCLASSIFIED_ALLOW = new Set(['CONTRIBUTING.md', 'LICENSE.md', 'CHANGELOG.md', 'CODE_OF_CONDUCT.md']);
+const README_RE = /^readme(\.[\w-]+)?\.md$/i; // README 及其语言变体（README.en.md 等）是仓库惯用文件，不是版本区文档
 const PROCESS_NAMES = new Set(['changelog.md', 'handoff.md', 'pending.md']);
 const ROADMAP_STATUS = new Set(['approved', 'in-progress', 'needs-decision']);
 const DOCREF_SKIP_PREFIX = ['node_modules/', 'bundle/', 'dist/', 'build/', '.next/', 'coverage/', 'docs-work/', '.git/'];
@@ -85,7 +90,7 @@ function budgetFor(rel) {
 }
 function walk(dir, out) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) { if (SKIP_DIR.has(e.name)) continue; walk(join(dir, e.name), out); }
+    if (e.isDirectory()) { if (SKIP_WALK(e.name)) continue; walk(join(dir, e.name), out); }
     else if (e.isFile() && e.name.endsWith('.md') && e.name !== 'SKILL.md') out.push(join(dir, e.name));
   }
 }
@@ -134,8 +139,19 @@ function isIgnored(abs) {
   if (!IS_GIT) return false;
   try { execFileSync('git', ['-C', root, 'check-ignore', '-q', abs], { stdio: 'ignore' }); return true; } catch { return false; }
 }
+// 版本区只含被跟踪的内容：整份被 .gitignore 排除的 .md（_tmp/ 等临时区）克隆后就不存在，
+// 既不该进预算，也不该被当"未归类文档"提示。一次 check-ignore 批处理，不逐文件开进程。
+function dropIgnored(docs) {
+  if (!IS_GIT || !docs.length) return docs;
+  try {
+    const out = execFileSync('git', ['-C', root, 'check-ignore', '--stdin'], { input: docs.map((f) => relPosix(f)).join('\n'), encoding: 'utf8' });
+    const hit = new Set(out.split(/\r?\n/).filter(Boolean).map((p) => resolve(root, p)));
+    return docs.filter((f) => !hit.has(resolve(f)));
+  } catch { return docs; } // 一条都没命中时 git 以退出码 1 结束
+}
+const docs = dropIgnored(files);
 
-for (const f of files) {
+for (const f of docs) {
   const rel = relPosix(f);
   const text = readFileSync(f, 'utf8');
   const nLines = countLines(text);
@@ -151,7 +167,7 @@ for (const f of files) {
     if (isArtifact(name)) add('WARN', 'BUDGET', rel, null, '单一制件豁免行数预算（' + nLines + ' 行 > ' + budget + '，请评审确认确为不可再分制件：' + name + '）');
     else add('ERROR', 'BUDGET', rel, null, '行数 ' + nLines + ' 超预算 ' + budget + '（' + name + '）');
   }
-  if (!isVersioned(rel) && !ADR_LIKE_RE.test(rel) && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name)) {
+  if (!isVersioned(rel) && !ADR_LIKE_RE.test(rel) && !PROCESS_NAMES.has(name) && !UNCLASSIFIED_ALLOW.has(name) && !README_RE.test(name)) {
     add('WARN', 'UNCLASSIFIED', rel, null, '未归类的 .md（既非 AGENTS/design/testing-guide/roadmap/glossary/adr/coding-standards）：若属版本区文档，请改用对应规范名并放入所属单元的 docs/，或移入临时区');
   }
 
@@ -274,7 +290,7 @@ for (const f of files) {
 const allFiles = [];
 (function walkAll(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) { if (SKIP_DIR.has(e.name)) continue; walkAll(join(dir, e.name)); }
+  if (e.isDirectory()) { if (SKIP_WALK(e.name)) continue; walkAll(join(dir, e.name)); }
     else allFiles.push(join(dir, e.name));
   }
 })(root);
