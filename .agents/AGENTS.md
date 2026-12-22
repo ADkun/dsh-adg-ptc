@@ -16,6 +16,7 @@
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `turn-bookmarks` | 3 | 2026-12-22 | `knowledge/turn-bookmarks/` |
 | `vendored-copy` | 1 | 2026-12-16 | `knowledge/vendored-single-author-version.md` |
+| `verif` | 1 | 2026-12-22 | `knowledge/execute-framework-renamed-verif.md` |
 
 ## findings
 

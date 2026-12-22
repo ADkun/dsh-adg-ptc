@@ -2,7 +2,7 @@
 title: super-power 模块设计 —— 超能开关（adg-super-power）
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-22
 ---
 
 # design.md — super-power（`adg-super-power`）
@@ -141,6 +141,7 @@ last_reviewed: 2026-12-17
 3. 部署由 `install.*` 的 2b / 4c 段承担（文件集从 `package.json` 推导，加文件只需进 `files`）；`defaults/adg-super-power.txt` 进包的 `files` 清单（否则装进 profile 少文件，`check-subplugin-deploy.mjs` 会拦）。
 4. 2026-12-16：`skills/agsi-elegance/SKILL.md` 的 `## 执行框架`（含 `### 验证子代理`）与 `## 用户暗号` 两节**删掉**，正文并进超能正文（order 99 那段，`defaults/adg-super-power.txt` 同步）；三份技能（agsi-elegance / agent-sediment / thinking-framework）同日加 `disable-model-invocation: true`（用户主动执行；两处注入都直接读文件，不受影响）。两处代价：① 这两节原先只在**仅调度者组**里（子代理读不到），进了超能正文后**子代理也读得到**—— 而「（必须）子代理独立对抗检查」是它们没有 `delegate` 就办不到的事；② 种子只在目标文件不存在时种一次，**已有装机**的 `$DSH_HOME/adg-super-power.md` 仍是旧文（没有这两节），跑完 `install.*` 之后这两节会整段消失 —— 要生效就得手动用当时的种子覆盖上去。
 5. **2026-12-17 重构（撤两段 section → 整份 md + pre-step 提醒）**：① 注入源改为**整份** `$DSH_HOME/adg-super-power.md`；种子 `defaults/adg-super-power.txt` 现含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的 `## 预算` + 完整思维规范框架 + 定稿尾句（`test/seed.test.mjs` 钉围栏、尾句与一级标题）。② 撤掉 `systemPrompt` 的 order 99 预算 / 101 框架两段 section，改由 `agent/pre-step` waterfall 往 `decision.messages` 追加一条 user 角色提醒（`source.kind='super-power'`，form `full`/`follow`/`stop`），状态机与内存投影在 `lib/projection.mjs`。③ **不再读 `skills/thinking-framework/SKILL.md`**（框架正文已在种子里）。④「执行框架（含验证子代理）+ 用户暗号」从超能正文拆成独立用户技能 `skills/execute-framework/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单）。⑤ `install.*` 改为**每次安装都用种子整份覆盖** `$DSH_HOME/adg-super-power.md`（不再"只种一次、之后归用户改"，定稿以本条为准）。上面第 2、4 条里「thinking-framework 由本插件现读」「种子只承载 order 99 正文」「种子只种一次」的表述自此**废止**，由本条取代。
+6. **2026-12-22：验证技能更名 `verif`，任务四问并入 agsi-elegance**：原独立用户技能 `skills/execute-framework/SKILL.md` 更名为 `skills/verif/SKILL.md`（frontmatter `name: verif`，description「主代理的任务验证准则」，收束句《验证准则》，用户手动 `/verif` 调用），只承载验证方式与「验证子代理」。原「执行框架」的四问（目标 / 为谁服务 / 范围 / 验证、验收标准）写在 `skills/agsi-elegance/SKILL.md` 的 `## 任务原则`，随 `agsi-elegance` 由 `adg-skill-inject` 出厂注入调度者。超能正文、种子与本插件不读取这两份技能；第 5 条④的旧名与旧路径自此废止。
 
 ## 已知边界
 
