@@ -533,14 +533,25 @@ const EXPECTED_ROWS = [
     name: '@deepseek-ai/dsh-compaction-basic',
     budgetKeys: Object.keys(FACTORY_DEFAULTS.compaction),
     // 该插件 BASIC_COMPACT_CONFIG_KEYS 导出的全部键；换插件版本时必须对着当前安装核对。
+    // 0.4.0-alpha.1 起：删了 compactionRetries（写它就是 unknown key，整行挂载失败），新增
+    // retainTail / quoteRatio / quoteTokens / minSummaryTokens 等（保留尾段改为「检查点里引用近期对话」）。
     allowedKeys: [
       'thresholdRatio',
+      'headroomTokens',
+      'retainTail',
       'retainRatio',
       'retainTokens',
+      'quoteRatio',
+      'quoteTokens',
+      'quoteBeforeSummary',
+      'includeFailedToolCalls',
       'summarizationProvider',
       'summarizationModel',
       'maxTokens',
-      'compactionRetries',
+      'minSummaryTokens',
+      'maxSummaryOmissions',
+      'summaryToolResultLimits',
+      'maxPressureFailures',
       'maxOverflowRetries',
       'modelPolicies',
       'auto',
@@ -557,14 +568,16 @@ const EXPECTED_ROWS = [
     missingRow: '`compaction` 组里找不到 `tool-result-pruner` 行：单条工具结果不会被裁剪，上下文体积会失控',
   },
   {
-    label: '顶层 tool-presentation',
-    idPrefix: 'tool-presentation',
-    name: '@deepseek-ai/dsh-agent-tool-presentation',
-    // 本行**没有**体积旋钮；它只有一个 `mode`，取值另有一条专用守卫（见下面的 EXPECTED_PRESENTATION_MODE）。
+    label: '顶层 tool-registry-ptc',
+    idPrefix: 'tool-registry-ptc',
+    name: '@deepseek-ai/dsh-tool-registry-ptc',
+    // 本行**没有**体积旋钮。
     budgetKeys: [],
-    // 该插件 Config 只导出一个键（`mode`，必填，无默认值）；换插件版本时必须对着当前安装核对。
-    allowedKeys: ['mode'],
-    missingRow: '找不到 `tool-presentation` 行：本 preset 会退回部署默认的 `native` 呈现 —— 工具目录照旧按原生 schema 摊开，PTC 的省法整个失效',
+    // 该注册表 Config 只认两个程序调用上限键（`dsh-tool-registry-ptc` 的 config.d.ts，
+    // 0.3.0-rc.4 与 0.4.0-alpha.1 同）；本 preset 不写 config，呈现模式由「挂哪个注册表」决定 ——
+    // 不再有 `mode` 键（那个 selector 包 0.4.0-alpha.1 起已被 dsh 移除）。
+    allowedKeys: ['maxSubCallsPerMinute', 'maxParallelSubCalls'],
+    missingRow: '找不到 `tool-registry-ptc` 行：本 preset 的 PTC 呈现由根部工具注册表决定，缺了这一行这个 agent 拿不到 PTC 根注册表',
   },
   {
     label: '顶层 tool-web',
@@ -739,25 +752,24 @@ for (const spec of EXPECTED_ROWS) {
   }
 }
 
-// ── 7b. 呈现模式必须是 ptc ─────────────────────────────────────────────────
-// `tool-presentation` 行的唯一键 `mode` 决定了这份 preset 到底走不走 PTC：
-//   - 省略整行 ⇒ 沿用部署默认（`native`），工具目录照旧按原生 schema 摊开；
-//   - 写成 `native` ⇒ 行在、包名对，但**这条 preset 就不是 PTC 版了**，而结构守卫一条都不响；
-//   - 写成 `both` ⇒ 原生与 run_code 并存，省不省另说，但**通告面与可调用面不再一致**
-//     （纯 ptc 下直呼别的工具会解析成 UNKNOWN_TOOL，both 下不会），子代理行为与本仓库的
-//     文档口径直接对不上。
-// 所以取值必须单独守：这是本 preset 的**身份**，不是可调旋钮。
-const PRESENTATION_MODE = 'ptc'
-const presentationRow = rowsOf('tool-presentation')[0]
-if (presentationRow !== undefined) {
-  const modePath = directPath(presentationRow, 'mode')
-  if (modePath === undefined) {
-    fail(`第 ${presentationRow.line} 行 ${presentationRow.id}：没有直接挂在 config: 下的 mode —— 该插件的 mode 是必填项（无默认值），缺了它整行挂载即抛错`)
-  } else {
-    const mode = presentationRow.paths.get(modePath)
-    if (mode !== PRESENTATION_MODE) {
-      fail(`第 ${presentationRow.line} 行 ${presentationRow.id}：mode 应为 ${PRESENTATION_MODE}，实际 ${mode ?? '（空）'}——本 preset 的身份就是 PTC 呈现，写成 native / both 都不是这个仓库要交付的东西`)
-    }
+// ── 7b. 呈现模式必须是 PTC ─────────────────────────────────────────────────
+// PTC 呈现由**挂的是哪个根注册表**决定（0.4.0-alpha.1 起；升级指南 `v0.3.0-rc.4/tool-registry-selector`）。
+// 三种绕法都让这份 preset 不再是 PTC 版，而结构守卫一条都不会响：
+//   - 缺 `tool-registry-ptc` 行 ⇒ 见 EXPECTED_ROWS 的 missingRow；
+//   - 换成 `@deepseek-ai/dsh-tool-registry-native` ⇒ 根工具表成了原生那份，工具目录照旧按
+//     原生 schema 摊开，PTC 的省法整个失效；
+//   - 还写着已移除的 `@deepseek-ai/dsh-agent-tool-presentation` ⇒ 那包 0.4.0-alpha.1 起不在
+//     dsh 里，解析不到名字，整份 preset 判定 broken（新会话里直接选不到 Adg 模式）。
+// 这是本 preset 的**身份**，不是可调旋钮。
+const REMOVED_SELECTOR = '@deepseek-ai/dsh-agent-tool-presentation'
+const NATIVE_REGISTRY = '@deepseek-ai/dsh-tool-registry-native'
+for (const [index, line] of lines.entries()) {
+  const nameLine = /^\s*name:\s*['"]?(@deepseek-ai\/[a-z0-9-]+)['"]?\s*$/.exec(line)
+  if (nameLine?.[1] === REMOVED_SELECTOR) {
+    fail(`第 ${index + 1} 行还写着 ${REMOVED_SELECTOR}：DSH 0.4.0-alpha.1 起那个包已从 dsh 移除，整份 preset 会判成 broken —— 直接挂 @deepseek-ai/dsh-tool-registry-ptc（id: tool-registry-ptc）`)
+  }
+  if (nameLine?.[1] === NATIVE_REGISTRY) {
+    fail(`第 ${index + 1} 行写着 ${NATIVE_REGISTRY}：本 preset 的身份是 PTC 呈现，挂原生根注册表等于把根工具表换成 native 那一份`)
   }
 }
 

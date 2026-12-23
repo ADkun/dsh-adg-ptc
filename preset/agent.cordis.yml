@@ -83,18 +83,20 @@
 #   - 中间结果留在程序局部、不进对话，只有 `return` / `console.log` 的那一点进上下文；
 #   - 串/并行由模型在一次程序里自己编排，不占对话轮次。
 #
-# 声明落在**挂载 scope**上（`ctx.tools.presentAs('ptc')`）：preset 的常驻挂载覆盖每个加入
-# 它的 agent，子代理按 scope parentage 一并变 PTC —— 所以子代理也只能经 `run_code` 调工具。
-# 一个 agent 只许声明一次（第二次被拒）；缺 `ctx.ptcRuntime` 时本行停在 pending，
-# `dsh-agent-preset-registry` 会**指名本 id 拒绝挂载整份 preset**（不是等第一条 prompt）。
-# 运行时由 host 组合提供：`dsh-base/cordis.patch.yml` 的 `- id: ptc-runtime`
-# （`@deepseek-ai/dsh-ptc-runtime-node`），本文件不重复声明。
+# 挂的是**根部工具注册表**（DSH 0.4.0-alpha.1 起，升级指南 `v0.3.0-rc.4/tool-registry-selector`）：
+# `@deepseek-ai/dsh-agent-tool-presentation` 已随那一版从 dsh 移除，呈现改由每个 scope 的注册表
+# 决定 —— PTC 版就是 `@deepseek-ai/dsh-tool-registry-ptc`（`native` 版是同一家的 `…-native`，
+# 本 preset 不挂它）。这一行**不写 config**：该插件只认两个程序调用上限键，用出厂值即可。
+# 注册表按 scope 生效：preset 的常驻挂载覆盖每个加入它的 agent，子代理按 scope parentage
+# 一并变 PTC —— 所以子代理也只能经 `run_code` 调工具。
+# 缺 `ctx.ptcRuntime` 时本行停在 pending，`dsh-agent-preset-registry` 会**指名本 id 拒绝挂载
+# 整份 preset**（不是等第一条 prompt）。运行时由 host 组合提供：`dsh-base/cordis.patch.yml`
+# 的 `- id: ptc-runtime`（`@deepseek-ai/dsh-ptc-runtime-node`），本文件不重复声明。
 #
-# `tools/check-preset.mjs` 的 EXPECTED_ROWS 里有一条 spec 守着本行（包名 + `mode: ptc`）。
-- id: tool-presentation
-  name: '@deepseek-ai/dsh-agent-tool-presentation'
-  config:
-    mode: ptc
+# `tools/check-preset.mjs` 的 EXPECTED_ROWS 里有一条 spec 守着本行（包名 + 不许出现 native
+# 注册表行 + 已移除的 selector 包名），`tools/check-dsh-compat.mjs` 守着它在当前 dsh 安装里存在。
+- id: tool-registry-ptc
+  name: '@deepseek-ai/dsh-tool-registry-ptc'
 
 # ── shell ───────────────────────────────────────────────────────────────────
 

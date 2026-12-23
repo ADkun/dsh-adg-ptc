@@ -15,6 +15,11 @@ node tools/check-preset.mjs
 # 技能根求值：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍（exit 0 / 1 / 2）。
 # 为什么非跑不可：check-preset 只扫形状，表达式到底解析出什么只有它看得见 —— 照抄 standard 的 baseUrl 写法会让整份 preset 变 broken。
 node tools/check-skill-root.mjs
+# DSH 兼容预检（升级 dsh 之前先跑）：19 份清单的 engines.dsh 全等且接受这棵安装树的版本，且 preset /
+# 子插件点到的 @deepseek-ai/* 包名都在这棵树里存在。不带参数查 PATH 上的 dsh；--install 指任意候选树。
+node tools/check-dsh-compat.mjs
+node tools/check-dsh-compat.mjs --install <npm 前缀 | @deepseek-ai 目录 | dsh 包目录>
+node --test tools/check-dsh-compat.test.mjs      # 它的范围求值器与两条 CLI 判据
 # pstack 全量镜像的本地门（lock、60 个 SKILL.md、跨 skill 引用、Cursor-only 残留）与升级流程单测：
 node tools/pstack-upstream.mjs verify
 node --test tools/pstack-upstream.test.mjs
@@ -96,7 +101,7 @@ node tools/gen-preset-bundle.mjs
 | `subplugins/effort-scrub/` 任何文件 | 重装子插件即生效（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包）—— **界面半边不需要重启 dsh、也不需要刷新页面**（2026-12-14 用户验收确认）；宿主半边是空壳，故整个插件改完即生效 | `cd subplugins/effort-scrub && node --test test`；再在真实会话里按住模型位左右拖一次（档位变、松手才生效、不拖就开菜单；改界面后不用重启不用刷新，改完直接拖即可；判据见 `subplugins/effort-scrub/testing-guide.md` 的「真机闭环」M1–M6） |
 | `subplugins/windows-notifier/`、`subplugins/subagent-mgm/`、`subplugins/bigger-choice/`、`subplugins/git-bash/`、`subplugins/maximize/` 任何文件（并入本仓库维护的上游插件） | 重装子插件 + **重启 dsh** + 新会话（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包） | 有测试的各自跑：`cd subplugins/windows-notifier && node --test test`（上游既有 1 例失败，见 Quality Gates）、`node subplugins/subagent-mgm/verify.mjs`（378 checks）、`cd subplugins/maximize && node --test test`（词条随作用域清理）；再在重启后的会话里核对应界面 / 工具（`bash` 工具、模型选择框、右侧栏子智能体面板、全屏按钮、桌面通知） |
 | `subplugins/delegate/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（装法见「子插件的装法」一节） | `cd subplugins/delegate && node --test test`；再在新会话里让调度者用一次 `delegate`（给 `description` / `prompt` 与要拿的工具名），核对返回的 `tools` / `tools_note` 与子代理实际拿到的工具面（给了 `tools` 时它会自动补入本机注册过的上下文工具，`tools_note` 里那句「另自动补入上下文工具 N 个」要与子代理自报的工具面对得上） |
-| composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级**改名**，改完必须真实挂载 | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
+| composition 里写的 `@deepseek-ai/*` 包名 | 包名会随 dsh 升级**改名 / 移除**（0.4.0-alpha.1 就移除了 `dsh-agent-tool-presentation`），改完必须真实挂载 | 先跑 `node tools/check-dsh-compat.mjs`（包名在这棵安装树里存在、`engines.dsh` 接受这版）；再真实挂载：`agentPresets.resolve('adg-ptc')` 的 `.broken` 为空；用旧名会报 `… never started` |
 | `browser/` 任何文件 | **重新跑一次 `install.*` 即生效，不用重启** —— 它是用户根下的普通文件，不是 preset 也不是插件 | `node "${DSH_HOME:-$HOME/.dsh}/browser/cli.mjs" profile` |
 | `desktop/` 任何文件 | 同 `browser/` 口径：**重跑一次 `install.*` 即生效，不用重启**（用户根下的普通文件）；但真正驱动普通用户窗口的那一次会话必须跑在完全权限（`danger-full-access`）下 —— 受限会话的 Low 完整性级别会被 UIPI 拦下且**静默丢事件**（细节见 `desktop/AGENTS.md` 的「生效方式」节） | `node "${DSH_HOME:-$HOME/.dsh}/desktop/cli.mjs" profile`；注入类命令只认 `CHANGED=true` 与 `CURSOR_LANDED=true` |
 | `skills/` 任何文件 | **重跑一次 `install.*` 即生效，不用重启** —— 技能目录是整目录拷到 `$DSH_HOME/skills/`（先删后拷，不是链接），所以改仓库**不会**自动传播；漏跑这一步，模型在新会话里读到的仍是旧技能 | `diff -rq skills/adg-doc-criterion "$HOME/.dsh/skills/adg-doc-criterion"` 无差异；新会话的技能描述已是新版 |
@@ -104,7 +109,7 @@ node tools/gen-preset-bundle.mjs
 
 ## 外部依赖与 ref 解析
 
-外部依赖的**能力与接口**一律按契约制品引用（包名 + 配置键名 / 导出符号名 / 契约文件名，可 grep），不引对方文档、不引实现行；**版本字面量只在本节的表里出现**，其余文档写"以本节的解析结果为准"，这样本机一直升到最新版时只改这一处。指向对方仓库的文件时用 `<org>/<repo>@<ref>:<path>` 形式，**禁止裸 `main` / `HEAD`**（对方一改就静默指向别处）。
+外部依赖的**能力与接口**一律按契约制品引用（包名 + 配置键名 / 导出符号名 / 契约文件名，可 grep），不引对方文档、不引实现行；**版本字面量只出现两处**：本节的表，与 19 份包清单的 `engines.dsh`（逐字相同，机检 `node tools/check-dsh-compat.mjs`），其余文档写"以本节的解析结果为准"，这样本机一直升到最新版时只改这两处。指向对方仓库的文件时用 `<org>/<repo>@<ref>:<path>` 形式，**禁止裸 `main` / `HEAD`**（对方一改就静默指向别处）。
 
 | 依赖包名 | 解析命令（运行时取值） | 当前解析结果 | 引用形式示例 |
 |---|---|---|---|
@@ -112,6 +117,7 @@ node tools/gen-preset-bundle.mjs
 | `@deepseek-ai/dsh-*`（`dsh-subagent` / `dsh-tool-subagent` / `dsh-compaction-basic` …） | 与 `@deepseek-ai/dsh` 同一版本发布、装在同一个 npm 树里（npm 安装时在 `<dsh 包>/node_modules/@deepseek-ai/<包名>/package.json`）；逐个核就读那个 `package.json` 的 `version` | 与上面同一个值（本机逐个核过） | 正文只写契约名（如 `toolFilter.allow`、`restrict()`、`auto`），要写版本时写"同 `@deepseek-ai/dsh` 的解析结果" |
 
 - **ref 的派生规则**：上游 tag 名 = `dsh-v` + `dsh --version` 的值（**不是** `v<版本>` —— 形状实测全是 `dsh-v*`）。升级后按解析命令重取，不要手抄。**不许取 `ls-remote` 输出的最后一条**：输出按 refname 字典序排，最后一条是比本机**新**的发版（写这条时实测为 `dsh-v0.3.0-rc.1`），引用落在它上面等于指错源码 —— 只认与 `dsh --version` 同名的那一个，并核它在 `ls-remote` 里存在。
+- **`engines.dsh` 的口径**：18 个子插件清单 + `preset/bundle.package.json` 都声明**同一条**范围（19 份逐字相同，机检 `node tools/check-dsh-compat.mjs`；改一处漏一处的后果是那个包在升级后被单独拒掉）。dsh 用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判它，不满足就是 `incompatible-version`、插件不加载（`engines.dsh` 在场时 `peerDependencies` 的 dsh 范围不再参与）。写法 `^<旧线> || ^<新线>`：升级**前**两条线都得过（本机还在旧线时插件照常加载，装上目标版后一行不用改），所以换线时先把新线加进来、跑一次机检与一次真实挂载；等彻底不再需要旧线了，删掉旧线那项再跑一次。**不写 `engines.dsh` 等于对任何版本都放行** —— 那样升级后的失败只会在挂载时以别的样子出现。
 - **无仓库可引的本机插件**（`dsh-plugin-save-token`、`billion-context`、`dsh-compaction-weave`）：只引契约制品或版本号，例如 `dsh-plugin-save-token` 的 `package.json` 里 `dsh.bundle.patch = ./cordis.patch.yml`、`billion-context` 注册的全局工具名 `compress` / `acp_status`、`dsh-compaction-weave` 注册的 `context_compact` / `history_list` / `history_search` / `history_read`（替换官方压缩引擎的那一组，见 `subplugins/delegate/lib/context-tools.mjs` 的目录表）。
 - 包名会随 dsh 升级**改名**，所以每次升级后按本表重核一遍 composition 里的包名 —— 改名会让整份 preset 变成 `broken` 而不可用。
 
@@ -122,6 +128,7 @@ node tools/gen-preset-bundle.mjs
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
 | 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。三件：`deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）、`install.ps1` 与 `install.sh` 都调用它、两份脚本里没有第二份手写清单。ERROR = 那份计划或脚本漏了文件（装进 profile 必然启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何 install.* 或给模块加删文件之后必跑** |
 | 技能根真能解析 | 机检：`node tools/check-skill-root.mjs` | exit 0。真实安装位置解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也对）、目录里其余技能都在 `tool-skill` 的 `excludedSkills` 里、拿不到 `profileContext` 时兜底不抛且指不到真实目录。`check-preset.mjs` 只扫形状，**这条表达式真解析出什么只有它看得见**（照抄 standard 的 `baseUrl` 会让整份 preset 变 broken） |
+| DSH 版本兼容 | 机检：`node tools/check-dsh-compat.mjs`（升级前加 `--install <候选安装树>`；它自己的用例 `node --test tools/check-dsh-compat.test.mjs`） | exit 0。19 份清单的 `engines.dsh` 逐字相同且接受这棵安装树的版本；preset、各 `cordis.patch.yml`、`dsh.client.inject` 与 `peerDependencies` 里点到的 `@deepseek-ai/*` 包名都在这棵树里存在。**它不是行为证明**：事件 / 服务 / DOM 契约 / config 键集靠各模块单测、`check-preset.mjs` 与升级指南 |
 | 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |

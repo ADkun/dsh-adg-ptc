@@ -14,6 +14,9 @@ node tools/check-preset.mjs
 # 技能根求值（要一台装着 dsh 的机器）：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍。
 # 改过那一行、或升级过 dsh 之后必跑 —— check-preset 只扫形状，表达式真解析出什么只有它看得见。
 node tools/check-skill-root.mjs
+# DSH 兼容预检：19 份清单的 engines.dsh 接受这棵安装树的版本 + 本文件与各 patch 点到的 @deepseek-ai/* 包名都存在。
+# 升级 dsh 之前必跑（--install 指向候选安装树）；它不判 API 行为。
+node tools/check-dsh-compat.mjs
 
 # 味道清单（味道键 / 稳定目录名 / 生成旗标）只有一份，在 tools/flavors.mjs：--list 逐行打印全部味道
 node tools/resolve-flavor.mjs --list

@@ -13,10 +13,15 @@ last_reviewed: 2026-10-05
 
 ## 用例总表
 
-用例 ID：`T-*` = `check-preset.mjs`，`G-*` = `gen-preset-bundle.mjs`，`F-*` = `check-bundle-flavor.mjs` 与各味道，`P-*` = 探测与味道映射（`has-bundle.mjs` / `resolve-flavor.mjs`），`D-*` = 部署计划与部署一致性（`deploy-plan.mjs` / `check-subplugin-deploy.mjs`），`S-*` = 段次序（`check-section-order.mjs`），`Z-*` = 覆盖层层号（`check-overlay-layers.mjs`），`V-*` = vendored 副本（`vendored.mjs`），`R-*` = 人工 review 项。「对应不变量」列沿用 [`design.md`](design.md) 的 I1..I9 与两个状态机（`KnobRow →` / `ExitStatus →`）。
+用例 ID：`T-*` = `check-preset.mjs`，`G-*` = `gen-preset-bundle.mjs`，`F-*` = `check-bundle-flavor.mjs` 与各味道，`P-*` = 探测与味道映射（`has-bundle.mjs` / `resolve-flavor.mjs`），`D-*` = 部署计划与部署一致性（`deploy-plan.mjs` / `check-subplugin-deploy.mjs`），`S-*` = 段次序（`check-section-order.mjs`），`Z-*` = 覆盖层层号（`check-overlay-layers.mjs`），`V-*` = vendored 副本（`vendored.mjs`），`K-*` = DSH 兼容预检（`check-dsh-compat.mjs`；单元用例在 `tools/check-dsh-compat.test.mjs`），`R-*` = 人工 review 项。「对应不变量」列沿用 [`design.md`](design.md) 的 I1..I9 与两个状态机（`KnobRow →` / `ExitStatus →`）。
 
 | 用例 | 对象 | 断言内容 | 对应不变量/迁移 | 载体 |
 |---|---|---|---|---|
+| K-1 | 范围求值器 | `node --test tools/check-dsh-compat.test.mjs`：`^0.3.0-rc.4 \|\| ^0.4.0-alpha.1` 接住 0.3.0-rc.4 / 0.3.0-rc.5 / 0.4.0-alpha.1 / 0.4.0、挡住 0.5.0 与 0.2.3；单条 `^0.4.0-alpha.1` 不接 0.3.0-rc.4；`latest` 这种认不出的形状返回 undefined | 范围求值器 = 兼容判定的核心，直接对照 dsh 的 semver.satisfies | 机检：全绿 |
+| K-2 | 版本不接受 | 造一棵只有 `dsh`（version `0.9.0`）的假安装树，`node tools/check-dsh-compat.mjs --install <那棵树>` | engines.dsh 不接受运行时版本 ⇒ incompatible-version | 机检：exit `1`，stdout 有 `不接受这棵安装树的版本 0.9.0` |
+| K-3 | 被引用的包缺失 | 造一棵 `dsh` 版本 `0.4.0-alpha.1` 的假安装树（别的包都不在）跑同一条 | 被引用的包名必须存在于安装树 | 机检：exit `1`，逐条点名缺失的包与引用方（如 `@deepseek-ai/dsh-tool-registry-ptc … 引用方：preset/agent.cordis.yml`） |
+| K-4 | 安装树定位失败 | `--install` 指一个不存在的目录 | 找不到安装树 ≠ 不兼容 | 机检：exit `2`（不是不兼容，是没找到安装树） |
+| K-5 | 19 份清单同一条 `engines.dsh` | `node --test tools/check-dsh-compat.test.mjs` 的「仓库自己的 19 份清单」用例 | 19 份 manifest 的 engines.dsh 单一书写 | 机检：18 个子插件 + `preset/bundle.package.json` 全部有 `engines.dsh`，值唯一 |
 | T-1 | `allow` 里的策略性越界名 | 给夹具 A 的委派行（`- id: agent` 那一段，本身刻意不写 `allow`）临时补一段 `allow:` 并加 `agent`、`delegate`、`bash`、`read_image`、`subagent_codex`、`workflow`、`ralph`，逐个跑 `node tools/check-preset.mjs <夹具>` | I1 | 机检：`agent` / `delegate` / `bash` / `read_image` / `subagent_codex` 各自只出现一条 `WARN`、退出码 `0`；`workflow` / `ralph` 各一条 `ERROR`（这两个名字不在 composition 的注册面里）、退出码 `1` |
 | T-2 | `allow` 里的未注册名 | 同上加 `not_a_tool_name` | I1 | 机检：`ERROR ... allow 里的 "not_a_tool_name" 不是本组合注册过的工具名`，退出码 `1` |
 | T-3 | 委派行不唯一 | 复制 `- id: agent` 那一行块（同 `toolName` 两条） | I1 | 机检：`ERROR … 有 2 个 toolName: agent 的委派入口（…）：委派入口必须唯一，能力面由 delegate 在委派时给`、退出码 `1` |

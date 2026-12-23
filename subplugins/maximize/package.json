@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": { "test": "node --test test" },
   "exports": { ".": "./index.js", "./client": "./client.js" },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4 || ^0.4.0-alpha.1"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

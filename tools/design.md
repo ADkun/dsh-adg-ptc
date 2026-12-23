@@ -98,6 +98,7 @@ last_reviewed: 2026-10-05
 | `node tools/check-section-order.mjs` | 无参数 | `0` 通过 / `1` 有 ERROR / `2` 读不到受检文件 |
 | `node tools/check-overlay-layers.mjs` | 无参数 | `0` 通过（跨包同号给 WARN）/ `1` 有 ERROR / `2` 读不到 `subplugins/` 或受检文件 |
 | `node tools/vendored.mjs` | `--list` / `--check` / `--write` | `0` 通过（`--list` 恒 `0`）/ `1` 有 ERROR / `2` 用法错或读不到作者版 |
+| `node tools/check-dsh-compat.mjs` | 可选 `--install <安装树>`（npm 前缀 / `@deepseek-ai` 目录 / dsh 包目录）；也可用 `DSH_ANCHOR` 或 PATH 上的 `dsh` 垫片定位 | `0` 通过 / `1` 有不兼容（`engines.dsh` 不一致或不接受这棵安装树的版本、被引用的 `@deepseek-ai/*` 包缺失）/ `2` 找不到或读不了安装树 |
 
 `check-preset.mjs` 的 stdout 里两行是生效值摘要：`体积旋钮（生效值）` 与 `裁剪后实际吐出（按生效配置算）`。`check-bundle-flavor.mjs` 的 stdout 固定两行：`context-tools[absent|LEAK N]` 与 `compaction-basic[auto=未写|false]`。正常通过时第一行恒是 `context-tools[absent]`；残留旧说明时变成 `context-tools[LEAK N]` 并配一条 ERROR。**它钉的是那一句说明本身**（`**本会话的上下文工具` 是唯一 marker）：那句会点名工具、还会让模型自己照抄进 `tools`，所以整段退场、出现即错。不做逐名扫描是刻意的 —— `fold` / `delay` / `budget` 是通用英文词，扫产物会把注释一起误伤（现成的证据：plain 产物里就有一句 `keys every fold by Session`，那是动词，来自 `preset/agent.cordis.yml` 关于 `tokenMeter` 的英文注释）；"名字有没有被写进源 `allow`"由 `check-preset.mjs` 那一侧拦。
 
@@ -156,6 +157,15 @@ last_reviewed: 2026-10-05
 十九个第一方子插件把各自的 `<style>` 注入**同一个** `document`，`z-index` 因此是跨包共用的命名空间。四带（语义定先后，不是区间凑出来的）：`30` 页内装饰（`super-power` 的 ring 30 / band 31 / hint 32，`maximize` 的 `.mz-dock` 30 与之**同占**，同层靠 DOM 顺序分先后）、`100` 浮层（`pinned-sessions` 的 tip 100 / menu 101 / toast 102 / modal 103，`subagent-mgm` 的 `.smgm-menu` 100）、`1199` / `1200` 控件弹层（`effort-scrub` 的 hint / popup）、`2147483000` 置顶（`turn-bookmarks` 的 `.atb_mgr_tip`）。另有一张 `LOCALS` 表登记容器内部的叠放（`-1` / `1` 之类），判据是**不许落进任何一带**。
 
 扫法是状态机只取**字符串字面量内容**（注释里的 `z-index:9` 因此天然跳过），段内再等长涂白 CSS 注释，用 `{ } ;` 三个边界回找选择器。检查项：值等于登记值、落在所属带、带号严格递增、同包不同选择器不许同号、登记项必须在源码里找得到、未登记的 `z-index` 即 ERROR；**跨包同号只给 WARN**（同层靠 DOM 顺序是有意的）。`COMPOSER_SEAT_Z = 9` 是平台 `.composerSeat` 的读数，作为 `decor.min > 9` 的下界。
+
+## DSH 兼容预检（`check-dsh-compat.mjs`）
+
+升级 dsh（或想把一份候选安装先摸一遍）时跑它。它只判两件事，都是「名字级」的、静态可判的：
+
+1. **`engines.dsh` 一条、19 份逐字相同**（18 个子插件清单 + `preset/bundle.package.json`），且**接受这棵安装树的版本** —— dsh 在 `dsh-app-boot` 里用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判，不满足就是 `incompatible-version`、插件不加载。脚本带一个只认 `^x.y.z[-pre]` 与比较器（`>=a <b`）写法的范围求值器：认不出的写法按 ERROR 报（fail-closed），免得脚本比 dsh 自己更宽。
+2. **被引用的 `@deepseek-ai/*` 包名都在这棵树里存在** —— 扫四处：`preset/agent.cordis.yml` 与各 `subplugins/*/cordis.patch.yml` 的 `name:`、各子插件清单的 `dsh.client.inject` 与 `peerDependencies`。dsh 升级会改名 / 移除包（0.4.0-alpha.1 移除了 `dsh-agent-tool-presentation`，换成 `dsh-tool-registry-ptc`），名字不存在 = 整份 preset 判 broken 或插件装不进 profile。
+
+**它不判 API 行为**（事件、服务、DOM 契约、config 键集）：那些靠各模块单测、`check-preset.mjs` 的 `EXPECTED_ROWS` 与被引用的 dsh 升级指南。安装树可能把兄弟包放在两处（npm 本地安装是 `dsh` 的兄弟；npm 全局安装是 `dsh/node_modules/@deepseek-ai`）——两处都看。
 
 ## vendored 副本（`vendored.mjs`）
 
