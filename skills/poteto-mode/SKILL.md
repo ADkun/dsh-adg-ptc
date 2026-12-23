@@ -8,7 +8,7 @@ color: yellow
 
 # Poteto mode
 
-Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt.
+Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt. When a compaction or fold has dropped a skill or playbook body out of the context, read it again from its absolute path before you apply or cite it. A summary does not keep the steps.
 
 ## Non-negotiables
 

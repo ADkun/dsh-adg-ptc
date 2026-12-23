@@ -1,5 +1,5 @@
 diff --git a/skills/poteto-mode/SKILL.md b/skills/poteto-mode/SKILL.md
-index 82a1941..6923ffb 100644
+index 82a1941..3f76f0e 100644
 --- a/skills/poteto-mode/SKILL.md
 +++ b/skills/poteto-mode/SKILL.md
 @@ -8,7 +8,7 @@ color: yellow
@@ -7,7 +7,7 @@ index 82a1941..6923ffb 100644
  # Poteto mode
  
 -Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
-+Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt.
++Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt. When a compaction or fold has dropped a skill or playbook body out of the context, read it again from its absolute path before you apply or cite it. A summary does not keep the steps.
  
  ## Non-negotiables
  

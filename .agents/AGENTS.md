@@ -29,5 +29,6 @@
 | `install` | 3 | 2026-12-20 | `findings/install/` |
 | `preset-coverage` | 4 | 2026-12-20 | `findings/preset-coverage/` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
+| `skill-reinject` | 1 | 2026-12-23 | `findings/poteto-subskills-not-reinjected.md` |
 | `test-seam` | 1 | 2026-12-16 | `findings/browser-half-no-mount-seam.md` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
