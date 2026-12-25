@@ -1,4 +1,4 @@
-// 30 个 test()（夹具编号 1–35）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 33 个 test()（夹具编号 1–38）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -306,13 +306,13 @@ test('夹具30：help 是命令入口：help / --help / 无参数打总览，hel
   const root = ledger({});
   const top = run(['help'], root);
   assert.equal(top.status, 0);
-  for (const c of ['topics', 'dedupe', 'check', 'index', 'migrate', 'retopic', 'help']) assert.ok(top.stdout.includes(c), '总览要列 ' + c);
+  for (const c of ['topics', 'dedupe', 'search', 'check', 'index', 'migrate', 'retopic', 'help']) assert.ok(top.stdout.includes(c), '总览要列 ' + c);
   assert.ok(top.stdout.trimEnd().split('\n').length <= 30, '总览 ≤ 30 行');
   assert.ok(top.stdout.trimEnd().split('\n').every((l) => [...l].length <= 100), '行宽 ≤ 100');
   const bare = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
   assert.equal(bare.stdout, top.stdout, '无参数也打总览');
   assert.equal(run(['--help'], root).stdout, top.stdout, '--help 同总览');
-  for (const c of ['topics', 'dedupe', 'check', 'index', 'migrate', 'retopic']) {
+  for (const c of ['topics', 'dedupe', 'search', 'check', 'index', 'migrate', 'retopic']) {
     const d = run(['help', c], root);
     assert.equal(d.status, 0);
     assert.ok(d.stdout.includes(c), 'help ' + c + ' 要提到自己');
@@ -410,5 +410,58 @@ test('夹具35：落盘链把 index 与 check 写成一条命令，正文与 hel
   const top = run(['help'], root);
   assert.ok(top.stdout.includes('index && check'), 'help 总览的落盘链要写 index && check');
   assert.ok(run(['help', 'index'], root).stdout.includes('index && check'), 'help index 也要说连写');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具36：search 两路——中文问题按标题＋结论排序，符号词与 sources 路径靠字面命中并给出命中行', () => {
+  const root = ledger({
+    '.agents/knowledge/a.md': doc('deploy', '**结论**：部署计划由清单推导').replace(/\n$/, '') + '\n\n具体：install.ps1 要保 BOM。\n',
+    '.agents/knowledge/b.md': doc('deploy', '**结论**：提示词段的次序是跨包契约'),
+    '.agents/knowledge/c.md': doc('deploy', '**结论**：浮窗要用模糊，不是降透明度').replace('sources: 2026-12-25 用户确认', 'sources: docs/design-reminders.md'),
+  });
+  assert.equal(run(['index'], root).status, 0);
+  const q1 = run(['search', '提示词', '次序'], root);
+  assert.equal(q1.status, 0, q1.stdout);
+  assert.ok(q1.stdout.includes('knowledge/deploy/b.md'), '中文问题要找到 b：' + q1.stdout);
+  assert.ok(!q1.stdout.includes('knowledge/deploy/a.md'), '不相干的不该进榜：' + q1.stdout);
+  const q2 = run(['search', 'BOM'], root);
+  assert.equal(q2.status, 0, q2.stdout);
+  assert.ok(q2.stdout.includes('knowledge/deploy/a.md'), '只在正文出现的符号词也要召回：' + q2.stdout);
+  assert.match(q2.stdout, /↳ .*BOM/, '要给出命中的那一行：' + q2.stdout);
+  assert.match(q2.stdout, /只在字面命中/, 'A 路没排到的要标出来：' + q2.stdout);
+  const q3 = run(['search', 'design-reminders.md'], root);
+  assert.equal(q3.status, 0, q3.stdout);
+  assert.ok(q3.stdout.includes('knowledge/deploy/c.md'), 'sources 里的路径也要搜得到：' + q3.stdout);
+  const none = run(['search', 'qqqq'], root);
+  assert.equal(none.status, 0, '没命中也是 0');
+  assert.match(none.stdout, /无命中/);
+  const bare = run(['search'], root);
+  assert.equal(bare.status, 1);
+  assert.match(bare.stdout, /→ sediment\.mjs help search/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具37：正文把读时检索写成规矩（找已有之前先跑 search）', () => {
+  const body = readFileSync(fileURLToPath(new URL('../SKILL.md', import.meta.url)), 'utf8');
+  assert.ok(body.includes('`search <词…>`'), '正文要有 search 的入口写法');
+  assert.match(body, /找已有[^\n]*先跑它/, '正文要有「找已有之前先跑」这条读时规矩');
+});
+
+test('夹具38：search 的边界——空词与非正整数 --limit 走用法错，过半条目都有的词不撑命中数', () => {
+  const root = ledger({
+    '.agents/knowledge/a.md': doc('deploy', '**结论**：部署计划由清单推导').replace(/\n$/, '') + '\n\n补充：见下。\n',
+    '.agents/knowledge/b.md': doc('deploy', '**结论**：提示词段的次序是跨包契约').replace(/\n$/, '') + '\n\n补充：见下。\n',
+    '.agents/knowledge/c.md': doc('deploy', '**结论**：浮窗要用模糊，不是降透明度').replace(/\n$/, '') + '\n\n补充：见下。\n',
+  });
+  assert.equal(run(['index'], root).status, 0);
+  const blank = run(['search', '']);
+  assert.equal(blank.status, 1, blank.stdout);
+  assert.match(blank.stdout, /→ sediment\.mjs help search/, '空词也要说用法：' + blank.stdout);
+  const bad = run(['search', '部署', '--limit', '0']);
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stdout, /→ sediment\.mjs help search/);
+  const common = run(['search', '见下']);
+  assert.equal(common.status, 0, common.stdout);
+  assert.match(common.stdout, /无命中/, '三条都有的词不该算命中：' + common.stdout);
   rmSync(root, { recursive: true, force: true });
 });

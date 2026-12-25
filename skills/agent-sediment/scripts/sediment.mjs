@@ -255,7 +255,7 @@ export function load(root) {
     const topicProblemText = rawTopics.map(topicProblem).find(Boolean) || '';
     const c = conclusionOf(doc.body);
     out.push({
-      abs, rel, text,
+      abs, rel, text, body: doc.body,
       book: segs[0],
       slug: segs[segs.length - 1].replace(/\.md$/, ''),
       kind: doc.fields.kind || '',
@@ -549,6 +549,83 @@ function cmdTopics(root) {
   return 0;
 }
 
+/* 读时检索两路：A 路（slug＋结论）排序——问题与条目都是那一句结论，实测榜首 7/7；
+   B 路（字面扫正文与 sources）补符号词（BOM / backdrop-filter 只在正文出现）、按文件名找
+   （sources 里常写着路径）并给出「命中行」。正文不参与 BM25 打分：实测把正文并进来会把榜首拉歪。 */
+function sourceLines(text) {
+  const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return [];
+  const out = [];
+  let inSrc = false;
+  for (const l of m[1].split(/\r?\n/)) {
+    if (/^sources:/.test(l)) { inSrc = true; const v = l.slice(8).trim(); if (v) out.push(v); continue; }
+    if (inSrc && /^\s+\S/.test(l)) { out.push(l.trim()); continue; }
+    inSrc = false;
+  }
+  return out;
+}
+
+export function literalHits(query, entries) {
+  const terms = String(query).trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const hay = entries.map((e) => ({
+    e,
+    slug: e.slug.toLowerCase(),
+    lines: String(e.body || '').split(/\r?\n/).concat(sourceLines(e.text)),
+  }));
+  const has = (h, low) => h.slug.includes(low) || h.lines.some((l) => l.toLowerCase().includes(low));
+  // 出现在过半条目里的词没有辨识力（「的」「一次」这种）只会有噪声，不计数——同 contentHit 的 WEAK_DF 口径。
+  const useful = terms.filter((t) => { const n = hay.filter((h) => has(h, t.toLowerCase())).length; return n > 0 && !(entries.length > 1 && n > entries.length * WEAK_DF); });
+  const out = [];
+  for (const h of hay) {
+    let count = 0;
+    let line = '';
+    for (const t of useful) {
+      const low = t.toLowerCase();
+      const hit = h.lines.find((l) => l.toLowerCase().includes(low));
+      if (!hit && !h.slug.includes(low)) continue;
+      count++;
+      if (!line && hit) line = hit.trim();
+    }
+    if (count) out.push({ e: h.e, count, line });
+  }
+  out.sort((a, b) => b.count - a.count || a.e.rel.localeCompare(b.e.rel));
+  return out;
+}
+
+const clip = (s, n) => { const a = [...String(s)]; return a.length <= n ? String(s) : a.slice(0, n - 1).join('') + '…'; };
+
+function cmdSearch(root, query, opts) {
+  const words = String(query || '').trim();
+  const syntax = '用法：search <词…> [--limit N]';
+  if (!words) return usage('search', syntax);
+  const rawLimit = opts.limit === undefined ? 10 : Number(opts.limit);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1) return usage('search', syntax);
+  const entries = load(root);
+  const limit = rawLimit;
+  const lit = literalHits(words, entries);
+  const litOf = new Map(lit.map((x) => [x.e.rel, x]));
+  const rows = [];
+  const seen = new Set();
+  for (const s of contentHit(words, entries, limit)) {
+    seen.add(s.entry.rel);
+    rows.push({ e: s.entry, line: (litOf.get(s.entry.rel) || {}).line || '', literal: false });
+  }
+  for (const x of lit) if (!seen.has(x.e.rel)) rows.push({ e: x.e, line: x.line, literal: true });
+  if (!rows.length) {
+    say('无命中：「' + words + '」（账本 ' + entries.length + ' 条）。换词，或看 sediment.mjs topics 的主题表。');
+    return 0;
+  }
+  const shown = rows.slice(0, limit);
+  say('查询「' + words + '」→ 命中 ' + rows.length + ' 条' + (rows.length > shown.length ? '（只列前 ' + shown.length + ' 条，--limit 调大）' : ''));
+  for (const r of shown) {
+    say('  ' + r.e.rel + (r.e.status ? '  [' + r.e.status + ']' : '') + (r.literal ? '  （只在字面命中）' : ''));
+    if (r.e.conclusion) say('    ' + clip(r.e.conclusion, 160));
+    if (r.line) say('    ↳ ' + clip(r.line, 140));
+  }
+  return 0;
+}
+
 function cmdDedupe(root, slug, opts) {
   const entries = load(root);
   const groups = group(entries);
@@ -692,6 +769,7 @@ const HELP = `sediment.mjs — .agents 账本（工作记录）的机器判定
   topics                                列主题表：主题 / 条目数 / 账本（[桶] = 该主题成桶）
   dedupe <slug> --topic <主题> [--conclusion "<一句话>"] [--new-topic]
                                         写前查重（只报候选，不判合并）
+  search <词…> [--limit N]              读时检索：先按 slug＋结论排序，再按字面扫正文与 sources 找命中行
   index [--dry-run]                     对齐形状：按 topic 搬文件、重写两层索引、补根指针
   check                                 只判结构，不判内容
   migrate --dry-run                     列还没有 topic 的文件（人工定主题）
@@ -719,6 +797,11 @@ const HELP_BY_CMD = {
 写前查重：打印主题表、该主题已有条目、拼写 / 内容两路近似候选。
 exit 0 = 无近似，可落盘；1 = 主题不在表里（看近邻；确要新开加 --new-topic）或 topic 非法；3 = 有近似候选 → 先合并。
 - --conclusion 只写一句（塞长会摊薄覆盖率）。弱重合（未达强命中）只作提示，不算命中。`,
+  search: `search <词…> [--limit N]
+
+读时检索（只读）：先按 slug＋结论排序（BM25），再按字面扫正文与 sources 找符号词与「命中行」
+（过半条目都有的词不计数）。输出：路径 / 状态 / 结论 / 命中行；--limit 默认 10，须正整数。
+exit 0 = 跑完（有没有命中都 0）；1 = 没给词或 --limit 非法。`,
   index: `index [--dry-run]
 
 对齐形状：按 topic 搬文件、重写两层索引、补根 AGENTS.md 指针。
@@ -760,7 +843,7 @@ export function main(argv) {
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--apply') opts.apply = true;
     else if (a === '-h' || a === '--help') opts.help = true;
-    else if (a === '--root' || a === '--topic' || a === '--map' || a === '--conclusion') opts[a.slice(2)] = argv[++i];
+    else if (a === '--root' || a === '--topic' || a === '--map' || a === '--conclusion' || a === '--limit') opts[a.slice(2)] = argv[++i];
     else rest.push(a);
   }
   const root = resolve(opts.root || process.cwd());
@@ -776,6 +859,7 @@ export function main(argv) {
     }
     case 'topics': return cmdTopics(root);
     case 'dedupe': return rest[0] ? cmdDedupe(root, rest[0], opts) : usage('dedupe', '用法：dedupe <slug> --topic <主题> [--conclusion "<一句话>"] [--new-topic]');
+    case 'search': return rest.length ? cmdSearch(root, rest.join(' '), opts) : usage('search', '用法：search <词…> [--limit N]');
     case 'check': return cmdCheck(root);
     case 'index': return guarded(root, () => {
       const entries = load(root);
