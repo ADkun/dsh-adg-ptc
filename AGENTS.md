@@ -134,6 +134,7 @@ node tools/gen-preset-bundle.mjs
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |
 | vendored 副本没漂移 | 机检：`node tools/vendored.mjs --check` | exit 0。七份 `lib/settings-file.mjs` 与 `tools/vendored/settings-file.mjs` 逐字节相同 |
+| DSH_HOME 双引号 ~ 没被误写 | 机检：`node tools/check-dsh-home.mjs` | exit 0。可跑命令不许把 `${DSH_HOME:-~/.dsh}` 前缀塞进双引号（~ 不展开、node 报 MODULE_NOT_FOUND），要写 `${DSH_HOME:-$HOME/.dsh}`；散文里的落点说明不受限。用例 `node --test tools/check-dsh-home.test.mjs` |
 | 各味道的生成物都注入正确 | 机检：以 `node tools/resolve-flavor.mjs --list` 为准，逐条 `gen-preset-bundle.mjs … && node tools/check-bundle-flavor.mjs … <味道键>`（命令见 `preset/AGENTS.md` 与 `tools/AGENTS.md` 的「命令」节；**改了 `preset/agent.cordis.yml` / `tools/gen-preset-bundle.mjs` / `tools/flavors.mjs` 时必须全跑**） | 每条都 exit 0。`check-preset.mjs` 只看源文件，产物是它的盲区，只跑 plain 证明不了注入生效 |
 | preset 真的挂得上 | 机检：按 `README.md`「真实挂载验证」一节做一次**真实挂载** | `agentPresets.resolve('adg-ptc')` 的 `.broken` 为空，且委派行**恰好一条、`toolName` 唯一**。静态自检证明不了挂载 |
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |
