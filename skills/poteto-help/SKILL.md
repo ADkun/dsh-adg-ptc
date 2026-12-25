@@ -36,7 +36,7 @@ When Adg 设置 → 子模型选择 is off and model choice matters, mention onc
 2. First read `${DSH_HOME:-~/.dsh}/skills/setup-pstack/SKILL.md`, then follow it (/setup-pstack). It is a read-only note: DSH has no model-rule file. Model choice lives in Adg 设置 → 子模型选择.
 3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
 
-Every skill is invoked manually: type `/name`, or tell the agent to read its SKILL.md path. DSH does not load skills from the user's words; `/poteto-mode` reads the skills its playbook steps call.
+Every skill is invoked manually: type `/name`, or tell the agent to load it with the `skill` tool. DSH does not load skills from the user's words; `/poteto-mode` loads the skills its playbook steps call.
 
 If cost is the worry, pstack spends extra tokens on subagents and review panels. Turn Adg 设置 → 子模型选择 off to make every delegate inherit the parent model. Save `/poteto-mode` for work that needs rigor.
 

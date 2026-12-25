@@ -1,17 +1,19 @@
 diff --git a/skills/poteto-mode/SKILL.md b/skills/poteto-mode/SKILL.md
-index 82a1941..3f76f0e 100644
+index 82a1941..85bed56 100644
 --- a/skills/poteto-mode/SKILL.md
 +++ b/skills/poteto-mode/SKILL.md
-@@ -8,7 +8,7 @@ color: yellow
+@@ -8,29 +8,29 @@ color: yellow
  
  # Poteto mode
  
 -Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
-+Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt. When a compaction or fold has dropped a skill or playbook body out of the context, read it again from its absolute path before you apply or cite it. A summary does not keep the steps.
++Load another skill by its exact name with the `skill` tool before you follow it. Load a file inside a skill directory, such as a playbook or a reference, the same way as `<skill>/<relative path>`, for example `poteto-mode/playbooks/prototype`. Put the absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` in every `poteto-agent` prompt, since a subagent can only read by path. When a compaction or fold has dropped a skill or playbook body out of the context, load it again with the `skill` tool before you apply or cite it. A summary does not keep the steps.
  
  ## Non-negotiables
  
-@@ -17,14 +17,14 @@ The Principles section below grounds every trigger. In your reply, name each pri
+-The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
++The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you loaded this session.
+ 
  The remaining triggers live only here:
  
  - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
@@ -29,6 +31,13 @@ index 82a1941..3f76f0e 100644
 +- PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.
  - Bot review comments → judge each on its merits.
  - Long or unattended work → **show-me-your-work**.
+ 
+ ## Principles
+ 
+-Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
++Load the leaf skill in full with the `skill` tool for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
+ 
+ **Core**
  
 @@ -83,19 +83,13 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
  
@@ -59,7 +68,7 @@ index 82a1941..3f76f0e 100644
  ## Playbooks
  
 -Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todolist tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
-+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into `todo_write` first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
++Match the task to a playbook and load its steps with the `skill` tool as `poteto-mode/playbooks/<title>`, with the title in kebab case. Copy its steps into `todo_write` first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
  
  Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
 diff --git a/skills/poteto-mode/playbooks/authoring-a-skill.md b/skills/poteto-mode/playbooks/authoring-a-skill.md

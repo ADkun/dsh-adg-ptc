@@ -1,0 +1,45 @@
+{
+  "name": "adg-skill-tool",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Adg 技能工具插件：在 adg-ptc 调度者的 agent scope 上遮蔽官方 skill 工具（按精确技能名加载任意已安装技能，含 disable-model-invocation 的仅用户调用技能；也支持 <技能名>/<相对 .md 路径> 加载技能目录内的 .md 文件）并注册无参工具 list_all_skills 列出全部可加载技能；只给 adg-ptc 调度者，绝不给子代理",
+  "license": "MIT",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./lib/skill-tool.mjs": "./lib/skill-tool.mjs",
+    "./lib/preset-gate.mjs": "./lib/preset-gate.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "lib/skill-tool.mjs",
+    "lib/preset-gate.mjs",
+    "cordis.patch.yml",
+    "AGENTS.md",
+    "docs/design.md",
+    "docs/testing-guide.md"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4 || ^0.4.0-alpha.1"
+  },
+  "scripts": {
+    "test": "node --test test"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "skill",
+    "skill-tool",
+    "adg-ptc"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

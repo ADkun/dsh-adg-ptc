@@ -8,11 +8,11 @@ color: yellow
 
 # Poteto mode
 
-Read another skill by its absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` before you follow it. Put that absolute path in every `poteto-agent` prompt. When a compaction or fold has dropped a skill or playbook body out of the context, read it again from its absolute path before you apply or cite it. A summary does not keep the steps.
+Load another skill by its exact name with the `skill` tool before you follow it. Load a file inside a skill directory, such as a playbook or a reference, the same way as `<skill>/<relative path>`, for example `poteto-mode/playbooks/prototype`. Put the absolute path `${DSH_HOME:-~/.dsh}/skills/<name>/SKILL.md` in every `poteto-agent` prompt, since a subagent can only read by path. When a compaction or fold has dropped a skill or playbook body out of the context, load it again with the `skill` tool before you apply or cite it. A summary does not keep the steps.
 
 ## Non-negotiables
 
-The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
+The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you loaded this session.
 
 The remaining triggers live only here:
 
@@ -30,7 +30,7 @@ The remaining triggers live only here:
 
 ## Principles
 
-Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
+Load the leaf skill in full with the `skill` tool for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
 
 **Core**
 
@@ -99,6 +99,6 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 ## Playbooks
 
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into `todo_write` first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+Match the task to a playbook and load its steps with the `skill` tool as `poteto-mode/playbooks/<title>`, with the title in kebab case. Copy its steps into `todo_write` first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
 Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.

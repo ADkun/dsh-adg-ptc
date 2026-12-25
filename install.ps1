@@ -290,7 +290,7 @@ if (Test-Path -LiteralPath $desktopSrc) {
   $desktopNote = "未找到 $desktopSrc，跳过 desktop/ 工具链部署"
 }
 
-# ── 2b. 18 枚子插件：稳定副本（表驱动；文件集只由 tools\deploy-plan.mjs 推导）─────────────────
+# ── 2b. 19 枚子插件：稳定副本（表驱动；文件集只由 tools\deploy-plan.mjs 推导）─────────────────
 # 与 preset bundle 的区别（别混成一条，两者是不同的加载路径）：
 #   preset bundle 靠 profile 里的 `link:` 依赖 + dsh.profile.bundles 装载；
 #   子插件是**普通插件包**，靠 profile 里的 `file:` 依赖 + dsh.profile.bundles 装载。
@@ -339,7 +339,7 @@ if ($planExit -ne 0) {
 }
 if ($planFailed) {
   Write-Host "部署计划算不出来（node 不在 PATH 上，或 tools\deploy-plan.mjs 报错）：$($planLines -join ' ')" -ForegroundColor Yellow
-  Write-Host "  18 枚子插件一枚都不会被部署 —— 先修好 node 再重跑本脚本。" -ForegroundColor Yellow
+  Write-Host "  19 枚子插件一枚都不会被部署 —— 先修好 node 再重跑本脚本。" -ForegroundColor Yellow
 }
 foreach ($row in $deployPlan) {
   if ($SkipPackages) { $row.Note = '跳过（-SkipPackages）'; $row.Skipped = $true; continue }
@@ -556,7 +556,7 @@ foreach ($name in $Profiles) {
     $packageFailed = $true
   }
 
-  # 4c. 18 枚子插件装进这个 profile：`dsh plugin --profile <n> add file:<稳定副本>`，然后读回来断言。
+  # 4c. 19 枚子插件装进这个 profile：`dsh plugin --profile <n> add file:<稳定副本>`，然后读回来断言。
   # **这是硬依赖，不是可选项**：notify_user / delegate / ask_user 这些名字都在全局层，调度者随时可能
   # 把它们写进某次委派的 `tools` —— 哪个 profile 装了 bundle 却没装这些插件，那次委派当场报
   # `names unknown global tool …`；而 delegate 缺失时整套 PTC 模式静默退回单智能体（不报错，只是没了能力）。
@@ -749,7 +749,7 @@ Write-Host "下一步：重启 dsh，然后在新建对话里选择「Adg PTC �
 Write-Host "（preset 走的是一条独立的 patch 层：`dsh --profile <name> --dump-config` 能确认它被读到，但只有真的新建一个会话才算挂载成功 —— 静态文件与 --dump-config 都证明不了挂载。）"
 Write-Host "（browser/ 与 desktop/ 工具链又是另一回事：用户根下的普通文件，重新跑本脚本即生效，不用重启 dsh。）"
 Write-Host "  desktop 的自检：node `"$desktopDest\cli.mjs`" profile —— 要真正驱动普通用户窗口，得在完全权限的会话里调它。"
-Write-Host "（18 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关不用重启，只改 $root\adg-super-power.md 的正文后下一次 pre-step 会补发新版全文并在消息里说明取代早先版本，也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
+Write-Host "（19 枚子插件都要重启 dsh 才注册 —— loader 按解析路径缓存 ES 模块；带浏览器半边的还要重启后新建会话才看得到界面。两个例外：adg-effort-scrub 的界面半边改完即生效、不用重启也不用刷新；adg-super-power 只改开关不用重启，只改 $root\adg-super-power.md 的正文后下一次 pre-step 会补发新版全文并在消息里说明取代早先版本，也不用重启。每枚的职责、漏装后果与判据见各自稳定副本里的 AGENTS.md / README.md。）"
 if ($packageFailed) {
   Write-Host ""
   Write-Host "注意：至少有一步 pnpm 没成功，$bundleName 可能还没装进 profile（上面的 profile 行里写明了）。" -ForegroundColor Yellow

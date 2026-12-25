@@ -1,5 +1,5 @@
 diff --git a/skills/poteto-help/SKILL.md b/skills/poteto-help/SKILL.md
-index 62d7b73..d1180ae 100644
+index 62d7b73..4b43e68 100644
 --- a/skills/poteto-help/SKILL.md
 +++ b/skills/poteto-help/SKILL.md
 @@ -8,9 +8,9 @@ disable-model-invocation: true
@@ -40,7 +40,7 @@ index 62d7b73..d1180ae 100644
 -Installing changes nothing until the user invokes a skill. Only `/setup-pstack` loads from the user's words. The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 -
 -If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/poteto-mode` for work that needs rigor.
-+Every skill is invoked manually: type `/name`, or tell the agent to read its SKILL.md path. DSH does not load skills from the user's words; `/poteto-mode` reads the skills its playbook steps call.
++Every skill is invoked manually: type `/name`, or tell the agent to load it with the `skill` tool. DSH does not load skills from the user's words; `/poteto-mode` loads the skills its playbook steps call.
  
 -pstack is built for Cursor, and it also installs in Claude Code with `/plugin marketplace add cursor/plugins`, then `/plugin install pstack@cursor-plugins`. There, each command takes a `pstack:` prefix, such as `/pstack:poteto-mode`. The [Claude Code adapter](../../docs/harness/claude-code.md) maps the Cursor names, and a step that needs a Cursor-only feature, such as Bugbot or Automations, is skipped with a one-line note.
 +If cost is the worry, pstack spends extra tokens on subagents and review panels. Turn Adg 设置 → 子模型选择 off to make every delegate inherit the parent model. Save `/poteto-mode` for work that needs rigor.

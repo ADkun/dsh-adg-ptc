@@ -70,7 +70,7 @@ test('CLI：路径不对退 2（不是「不兼容」，是没找到安装树）
   assert.equal(run.status, 2)
 })
 
-test('仓库自己的 19 份清单声明了同一条 engines.dsh', async () => {
+test('仓库自己的 20 份清单声明了同一条 engines.dsh', async () => {
   const { readFileSync, readdirSync } = await import('node:fs')
   const root = resolve(here, '..')
   const files = readdirSync(join(root, 'subplugins'), { withFileTypes: true })
@@ -78,7 +78,7 @@ test('仓库自己的 19 份清单声明了同一条 engines.dsh', async () => {
     .map((entry) => join(root, 'subplugins', entry.name, 'package.json'))
   files.push(join(root, 'preset', 'bundle.package.json'))
   const ranges = new Set(files.map((file) => JSON.parse(readFileSync(file, 'utf8')).engines?.dsh))
-  assert.equal(files.length, 19)
+  assert.equal(files.length, 20)
   assert.equal(ranges.size, 1)
   assert.match([...ranges][0], /^\^0\.3\.0-rc\.4 \|\| \^0\.4\.0-alpha\.1$/)
 })

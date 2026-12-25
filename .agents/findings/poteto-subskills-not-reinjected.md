@@ -2,7 +2,7 @@
 kind: finding
 status: confirmed
 topic: skill-reinject
-updated: 2026-12-23
+updated: 2026-12-25
 sources:
   - "2026-12-23 落地：`skills/poteto-mode/SKILL.md` L11 增一句折后重读指示；sidecar `tools/pstack-adaptation/poteto-mode.patch` 与 `tools/pstack-upstream.lock.json` 的 dshFiles 已同步；`node tools/pstack-upstream.mjs verify` 与 `node --test tools/pstack-upstream.test.mjs` 全绿"
   - "dsh-adg-compact `plugin/lib/skill-reinject.mjs` 的 `loadsOfEvent`（L93–143）只认三种 skill 加载：user/message source.kind=skill-invocation、经典 tool/call(name=skill)+tool/result 含 `<skill_content>`、PTC tool/ptc-dispatch name=skill；普通 `read` 不匹配"
@@ -16,7 +16,10 @@ sources:
 
 **结论**：poteto 子技能用「绝对路径 `read` `${DSH_HOME}/skills/<name>/SKILL.md`」加载，而 dsh-adg-compact 的 skill 重注入只识别三种 skill 加载事件形态（skill-invocation / skill 工具 / PTC skill dispatch），一次普通 read 不匹配 → 折叠后这些子技能正文不会被补回，只有 `/poteto-mode` 本体（skill-invocation）会被重注入。因此「把 poteto 技能改成模型可调用」既非充分条件（还得把 poteto-mode 路由从 read 改成 skill 工具），又撞本仓库既有 verify 门（`tools/pstack-upstream.mjs` L120 要求 60 个 pstack 技能全部 `disable-model-invocation: true`）。**PTC 并非障碍**：PTC 下 read 记在融合的 `tool/ptc-dispatch`（name='read'）事件里，加一个 name='read' 分支即可覆盖。
 
-## 决定（2026-12-23，用户拍板）
+## 2026-12-25 更新：已由产侧替换解决（12-23 的自愈决定被取代）
+
+用户第二轮拍板：不做「自愈」这条路，改为新子插件 `adg-skill-tool`（`subplugins/skill-tool/`）在 adg-ptc 调度者的 agent scope 遮蔽官方 `skill` 工具，poteto-mode / poteto-help 文本改调 `skill` 工具（含 `<技能名>/<相对路径>` 读技能目录内 .md），于是 poteto 的子技能加载变成 dsh-adg-compact 认得的事件形状 → fold 后会被重注入。**根因分析（官方 skill 工具拒 user-only、read 不进重注入）仍然成立**；决定详情见 `knowledge/skill-tool-replacement-feasibility.md`。真机 fold 验证待重启 dsh 后完成。
+## 决定（2026-12-23，用户拍板；**已于 2026-12-25 被产侧替换取代**）
 
 放弃「认引擎」的识别补丁（改 `dsh-adg-compact` 的 `loadsOfEvent` 加 read 分支）。改用 poteto 自愈：`skills/poteto-mode/SKILL.md` L11 明确一句 —— 压缩或折叠把某份技能或 playbook 的正文挤出上下文后，应用或引用它之前从绝对路径重读；摘要不带步骤。这条随技能副本走，任何压缩引擎下都成立，零耦合、不碰引擎、不破 verify。交付三件已同步：交付文件 `SKILL.md`、sidecar `tools/pstack-adaptation/poteto-mode.patch`、`tools/pstack-upstream.lock.json` 的 `dshFiles`。`node tools/pstack-upstream.mjs verify` 与 `node --test tools/pstack-upstream.test.mjs` 全绿；`SKILL.md` 已拷入 `~/.dsh/skills/poteto-mode/`。
 

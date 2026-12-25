@@ -2,7 +2,7 @@
 // DSH 兼容预检：换一台 dsh 安装（升级到新版、或在 _tmp 里解出一份候选包）之前先跑它。
 //
 // 它钉三件「升级一定会踩、又不报错或只在挂载时才报」的事：
-//   1. engines.dsh —— 18 个子插件 + preset bundle 的清单都写了同一条范围（单一书写的机检），
+//   1. engines.dsh —— 19 个子插件 + preset bundle 的清单都写了同一条范围（单一书写的机检），
 //      而且那条范围接受**这棵安装树的版本**（`dsh-app-boot` 用 semver.satisfies(version, range,
 //      { includePrerelease: true }) 判定；不满足就是 incompatible-version，插件不加载）；
 //   2. 包名存在 —— preset 组合与每个子插件 cordis.patch.yml 里的 @deepseek-ai/* 包名、

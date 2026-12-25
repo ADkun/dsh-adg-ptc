@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-adg-ptc
 
-Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十八个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）、`subplugins/windows-notifier/`（Windows 桌面提醒，事件驱动）、`subplugins/subagent-mgm/`（子智能体目录倒序 + 右侧栏自动开关）、`subplugins/bigger-choice/`（放大模型选择框）、`subplugins/git-bash/`→`bash`、`subplugins/maximize/`（会话全屏边缘按钮）；其中 notify / delegate / git-bash 注册工具，其余十五个不注册工具）、八十二份用户技能（`skills/`：本仓库自建 8 份（含新增的沉淀准则 `agent-sediment` 与用户验证准则 `verif`，均适用于任意工作区）+ Matt Pocock 原文技能 14 份 + Cursor pstack 全量原文技能 60 份（605 个源文件；另将上游两份 agent persona 收进对应技能目录）；出厂由 `adg-skill-inject` 的仅调度者组把 `agsi-elegance`、`agent-sediment` 正文依次只注入调度者；统一组出厂为空，子代理默认不收任何技能，需要共享时手动把技能加入统一组；`thinking-framework` 与 `verif` 都不在任何出厂注入清单 —— 前者整份正文已搬进超能种子（超能开关控制它发不发），文件保留供手动调用；后者由用户手动 `/verif`；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
+Adg PTC 模式：一份 DSH agent preset（一个调度智能体 + 它按需派出的通用子代理；子代理的目标、边界、验收标准与工具面都在委派那一刻由调度者经 `delegate` 现给，没有固定专家名册），外加两条本机操作工具链（`browser/`：无头 Chromium 系浏览器驱动；`desktop/`：零依赖 Windows 桌面操控 CLI）、十九个仓库内部第一方子插件（`subplugins/notify/`→`notify_user`、`subplugins/delegate/`→`delegate`+`ask_user`、`subplugins/settings/`、`subplugins/skill-inject/`、`subplugins/tool-parallel/`、`subplugins/turn-bookmarks/`、`subplugins/harness-identity/`、`subplugins/sandbox-notice/`、`subplugins/tool-timeout-mgm/`、`subplugins/pinned-sessions/`、`subplugins/scroll-memory/`、`subplugins/super-power/`、`subplugins/effort-scrub/`（模型位上按住左右拖即改推理等级，星云滑块）、`subplugins/windows-notifier/`（Windows 桌面提醒，事件驱动）、`subplugins/subagent-mgm/`（子智能体目录倒序 + 右侧栏自动开关）、`subplugins/bigger-choice/`（放大模型选择框）、`subplugins/git-bash/`→`bash`、`subplugins/maximize/`（会话全屏边缘按钮）、`subplugins/skill-tool/`（`adg-skill-tool`：给 adg-ptc 调度者的 agent scope 遮蔽官方 `skill` 工具并注册 `list_all_skills`）；其中 notify / delegate / git-bash / skill-tool 注册工具，其余十五个不注册工具）、八十三份用户技能（`skills/`：本仓库自建 9 份（含沉淀准则 `agent-sediment` 与用户验证准则 `verif`，均适用于任意工作区；另有仅用户调用的技能查找入口 `find-skill`，依赖 `adg-skill-tool`）+ Matt Pocock 原文技能 14 份 + Cursor pstack 全量原文技能 60 份（605 个源文件；另将上游两份 agent persona 收进对应技能目录）；出厂由 `adg-skill-inject` 的仅调度者组把 `agsi-elegance`、`agent-sediment` 正文依次只注入调度者；统一组出厂为空，子代理默认不收任何技能，需要共享时手动把技能加入统一组；`thinking-framework` 与 `verif` 都不在任何出厂注入清单 —— 前者整份正文已搬进超能种子（超能开关控制它发不发），文件保留供手动调用；后者由用户手动 `/verif`；`thinking-framework` 管「怎么想」，`agsi-elegance` 管「做成什么样」）、一个静态自检脚本与一个 bundle 生成脚本、两个安装脚本。每个模块的职责、包名、注册的工具与红线见其 `AGENTS.md`；文件在哪、改一块读哪份用 `dk` 代码索引定位（见文末「认知与导航」）。
 
 本文件是**给改这个仓库的人/agent 看的常驻约束**：只写命令、红线、生效方式、外部依赖 ref 规则、质量门与能力边界；模块在哪、改一块读哪份文件这类导航交给 `dk` 代码索引（见文末「认知与导航」）。**给人看的项目总览与安装/使用说明在 `README.md`**（改任何东西之前先读它对应的小节）。
 
@@ -15,7 +15,7 @@ node tools/check-preset.mjs
 # 技能根求值：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍（exit 0 / 1 / 2）。
 # 为什么非跑不可：check-preset 只扫形状，表达式到底解析出什么只有它看得见 —— 照抄 standard 的 baseUrl 写法会让整份 preset 变 broken。
 node tools/check-skill-root.mjs
-# DSH 兼容预检（升级 dsh 之前先跑）：19 份清单的 engines.dsh 全等且接受这棵安装树的版本，且 preset /
+# DSH 兼容预检（升级 dsh 之前先跑）：20 份清单的 engines.dsh 全等且接受这棵安装树的版本，且 preset /
 # 子插件点到的 @deepseek-ai/* 包名都在这棵树里存在。不带参数查 PATH 上的 dsh；--install 指任意候选树。
 node tools/check-dsh-compat.mjs
 node tools/check-dsh-compat.mjs --install <npm 前缀 | @deepseek-ai 目录 | dsh 包目录>
@@ -67,7 +67,7 @@ node tools/gen-preset-bundle.mjs
 13. **pstack 的 60 个技能是上游快照 + 可重放补丁，不手改、不改成一锤子副本。** 上游升级走 `node tools/pstack-upstream.mjs check | plan | apply`（冲突见 `.agents/skills/pstack-upgrade/SKILL.md`）；DSH 适配改动要同时更新 `tools/pstack-adaptation/<slug>.patch` 与 `tools/pstack-upstream.lock.json` 的 `dshFiles`，源文件 sha 不是可改对象。
     来源：pstack 全量移植的用户确认（Q1–Q10）；载体：[机检] `node tools/pstack-upstream.mjs verify` + `node --test tools/pstack-upstream.test.mjs`。
 
-## 子插件的装法（18 枚两个循环，没有手写清单）
+## 子插件的装法（19 枚两个循环，没有手写清单）
 
 装一枚子插件是两件事，`install.ps1` 与 `install.sh` 各有一段、逻辑相同：
 
@@ -80,7 +80,7 @@ node tools/gen-preset-bundle.mjs
 2. **加文件不改脚本**：给任何模块加文件，让它进 `package.json` 的 `files`（或让它被 import）即可；脚本里禁止再出现第二份清单 —— `node tools/check-subplugin-deploy.mjs` 两个方向都拦。
 3. **装完重启 + 新会话验收**：`dsh plugin add` 只在下次启动时被 bundle 装载遍历到，运行中的 agent 不会补挂 section、也不会补挂 `tools/execute` 监听。例外两处：`effort-scrub` 的界面半边改完即生效（不用重启、不用刷新），`super-power` 只改开关或正文也不用重启（pre-step 每步现读开关与 mtime 缓存，下一步即按新状态发消息）。
 
-`install.sh` 覆盖同一批 18 枚；Windows 上仍以 `install.ps1` 为准 —— git-bash 下 `pnpm add link:` 会把 `/d/…` 当相对路径、生成坏链接（既有毛病，与本次无关）。
+`install.sh` 覆盖同一批 19 枚；Windows 上仍以 `install.ps1` 为准 —— git-bash 下 `pnpm add link:` 会把 `/d/…` 当相对路径、生成坏链接（既有毛病，与本次无关）。
 
 ## 生效方式（口径不同，别承诺错）
 
@@ -90,6 +90,7 @@ node tools/gen-preset-bundle.mjs
 | 只切换注入组 / 味道（同一份源文件按组组合分多种味道、每种一个稳定落点） | 重新生成 + 重装 bundle + **重启 dsh** + 新会话 | 先看该 profile 的 `node_modules/dsh-adg-ptc` 链接的是哪一份稳定目录，再用 `tools/check-bundle-flavor.mjs <那份文件> <味道键>` 断言那一份（`install.*` 装完已经这么断言） |
 | `subplugins/notify/` 任何文件 | 重装子插件 + **重启 dsh** + 新会话（稳定副本 + `dsh plugin --profile <p> add` 的步骤号见 `subplugins/notify/AGENTS.md` 的「生效方式」） | `cd subplugins/notify && node --test test`；再在新会话里把 `notify_user` 写进那次委派的 `tools`、让它真调一次 |
 | `subplugins/skill-inject/` 任何文件 | 重装子插件 + **重启 dsh** + **新 Adg 会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册） | `cd subplugins/skill-inject && node --test test`；再在新 Adg 会话里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M13 核：出厂统一组为空；调度者默认只收仅调度者组的 `agsi-elegance`、`agent-sediment` 两份正文（依次），子代理默认没有技能；仅调度者组的技能永不出现在任何子代理结果中（写入统一组的才共享），自定义正文仅开 `skillInjectTextSubagent` 才收；两组顺序、跨组统一优先去重、总开关与旧设置硬切均按该表。内容设置保存后下一次组装生效，改预设白名单只影响新会话 |
+| `subplugins/skill-tool/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧会话不补挂 —— 两个工具在 agent 创建那一刻按 scope 注册、空白会话切 preset 时随切换进出；`install.sh` 覆盖同一批包） | `cd subplugins/skill-tool && node --test test`；再在重启后的**新 Adg 会话**里跑：`/find-skill` → 调度者调 `list_all_skills` → 用 `skill` 按精确名加载一个 `disable-model-invocation: true` 的仅用户调用技能；`/poteto-mode` → `skill` 加载某个 principle 与 `poteto-mode/playbooks/<title>`；确认 `<available_skills>` 技能目录里仍只有模型可调用的技能（仅用户调用技能不进目录），子代理那侧两个名字都不出现（判据见 `subplugins/skill-tool/` 自己的测试指南） |
 | `subplugins/tool-parallel/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；**每个** agent 都挂，呈现模式只决定正文变体） | `cd subplugins/tool-parallel && node --test test`；再在**新会话**里核对系统提示词出现「## 并行执行（一次输出里多做）」段 —— **标准模式（native）与 Adg 模式都应有**；PTC 会话里另多一句 `run_code` 特例（标准模式**不应**出现 `run_code`）；派出的子代理系统提示词里**也有**这一段（判据见 `subplugins/tool-parallel/testing-guide.md` 的 M 系列） |
 | `subplugins/turn-bookmarks/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；`install.sh` 覆盖同一批包） | `cd subplugins/turn-bookmarks && node --test test`；再在重启后的新会话里聊过 3 轮、收藏一轮，核对右侧轨道条变粉、左键点它跳到该轮、右键点它切换收藏、正文提问行左侧出现粉线（判据见 `subplugins/turn-bookmarks/testing-guide.md` 的「未观测项」） |
 | `subplugins/harness-identity/` 任何文件 | 重装子插件 + **重启 dsh** + **新会话**（装法见「子插件的装法」一节；运行中的旧 agent 不补挂 —— section 在 agent 创建那一刻注册；`install.sh` 覆盖同一批包） | `cd subplugins/harness-identity && node --test test`；再在新 Adg 会话里读系统提示词，确认那三段（开头 `You are an AI agent…` 一行、checkout 段、Web GUI 段）都不再出现（子代理也无，判据见 `subplugins/harness-identity/testing-guide.md` 的 M1 / M2）；抹词默认开时另确认保留文本里的品牌词已中性化、两条值行消失（判据 M4） |
@@ -109,7 +110,7 @@ node tools/gen-preset-bundle.mjs
 
 ## 外部依赖与 ref 解析
 
-外部依赖的**能力与接口**一律按契约制品引用（包名 + 配置键名 / 导出符号名 / 契约文件名，可 grep），不引对方文档、不引实现行；**版本字面量只出现两处**：本节的表，与 19 份包清单的 `engines.dsh`（逐字相同，机检 `node tools/check-dsh-compat.mjs`），其余文档写"以本节的解析结果为准"，这样本机一直升到最新版时只改这两处。指向对方仓库的文件时用 `<org>/<repo>@<ref>:<path>` 形式，**禁止裸 `main` / `HEAD`**（对方一改就静默指向别处）。
+外部依赖的**能力与接口**一律按契约制品引用（包名 + 配置键名 / 导出符号名 / 契约文件名，可 grep），不引对方文档、不引实现行；**版本字面量只出现两处**：本节的表，与 20 份包清单的 `engines.dsh`（逐字相同，机检 `node tools/check-dsh-compat.mjs`），其余文档写"以本节的解析结果为准"，这样本机一直升到最新版时只改这两处。指向对方仓库的文件时用 `<org>/<repo>@<ref>:<path>` 形式，**禁止裸 `main` / `HEAD`**（对方一改就静默指向别处）。
 
 | 依赖包名 | 解析命令（运行时取值） | 当前解析结果 | 引用形式示例 |
 |---|---|---|---|
@@ -117,7 +118,7 @@ node tools/gen-preset-bundle.mjs
 | `@deepseek-ai/dsh-*`（`dsh-subagent` / `dsh-tool-subagent` / `dsh-compaction-basic` …） | 与 `@deepseek-ai/dsh` 同一版本发布、装在同一个 npm 树里（npm 安装时在 `<dsh 包>/node_modules/@deepseek-ai/<包名>/package.json`）；逐个核就读那个 `package.json` 的 `version` | 与上面同一个值（本机逐个核过） | 正文只写契约名（如 `toolFilter.allow`、`restrict()`、`auto`），要写版本时写"同 `@deepseek-ai/dsh` 的解析结果" |
 
 - **ref 的派生规则**：上游 tag 名 = `dsh-v` + `dsh --version` 的值（**不是** `v<版本>` —— 形状实测全是 `dsh-v*`）。升级后按解析命令重取，不要手抄。**不许取 `ls-remote` 输出的最后一条**：输出按 refname 字典序排，最后一条是比本机**新**的发版（写这条时实测为 `dsh-v0.3.0-rc.1`），引用落在它上面等于指错源码 —— 只认与 `dsh --version` 同名的那一个，并核它在 `ls-remote` 里存在。
-- **`engines.dsh` 的口径**：18 个子插件清单 + `preset/bundle.package.json` 都声明**同一条**范围（19 份逐字相同，机检 `node tools/check-dsh-compat.mjs`；改一处漏一处的后果是那个包在升级后被单独拒掉）。dsh 用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判它，不满足就是 `incompatible-version`、插件不加载（`engines.dsh` 在场时 `peerDependencies` 的 dsh 范围不再参与）。写法 `^<旧线> || ^<新线>`：升级**前**两条线都得过（本机还在旧线时插件照常加载，装上目标版后一行不用改），所以换线时先把新线加进来、跑一次机检与一次真实挂载；等彻底不再需要旧线了，删掉旧线那项再跑一次。**不写 `engines.dsh` 等于对任何版本都放行** —— 那样升级后的失败只会在挂载时以别的样子出现。
+- **`engines.dsh` 的口径**：19 个子插件清单 + `preset/bundle.package.json` 都声明**同一条**范围（20 份逐字相同，机检 `node tools/check-dsh-compat.mjs`；改一处漏一处的后果是那个包在升级后被单独拒掉）。dsh 用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判它，不满足就是 `incompatible-version`、插件不加载（`engines.dsh` 在场时 `peerDependencies` 的 dsh 范围不再参与）。写法 `^<旧线> || ^<新线>`：升级**前**两条线都得过（本机还在旧线时插件照常加载，装上目标版后一行不用改），所以换线时先把新线加进来、跑一次机检与一次真实挂载；等彻底不再需要旧线了，删掉旧线那项再跑一次。**不写 `engines.dsh` 等于对任何版本都放行** —— 那样升级后的失败只会在挂载时以别的样子出现。
 - **无仓库可引的本机插件**（`dsh-plugin-save-token`、`billion-context`、`dsh-compaction-weave`）：只引契约制品或版本号，例如 `dsh-plugin-save-token` 的 `package.json` 里 `dsh.bundle.patch = ./cordis.patch.yml`、`billion-context` 注册的全局工具名 `compress` / `acp_status`、`dsh-compaction-weave` 注册的 `context_compact` / `history_list` / `history_search` / `history_read`（替换官方压缩引擎的那一组，见 `subplugins/delegate/lib/context-tools.mjs` 的目录表）。
 - 包名会随 dsh 升级**改名**，所以每次升级后按本表重核一遍 composition 里的包名 —— 改名会让整份 preset 变成 `broken` 而不可用。
 
@@ -128,7 +129,7 @@ node tools/gen-preset-bundle.mjs
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
 | 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。三件：`deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）、`install.ps1` 与 `install.sh` 都调用它、两份脚本里没有第二份手写清单。ERROR = 那份计划或脚本漏了文件（装进 profile 必然启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何 install.* 或给模块加删文件之后必跑** |
 | 技能根真能解析 | 机检：`node tools/check-skill-root.mjs` | exit 0。真实安装位置解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也对）、目录里其余技能都在 `tool-skill` 的 `excludedSkills` 里、拿不到 `profileContext` 时兜底不抛且指不到真实目录。`check-preset.mjs` 只扫形状，**这条表达式真解析出什么只有它看得见**（照抄 standard 的 `baseUrl` 会让整份 preset 变 broken） |
-| DSH 版本兼容 | 机检：`node tools/check-dsh-compat.mjs`（升级前加 `--install <候选安装树>`；它自己的用例 `node --test tools/check-dsh-compat.test.mjs`） | exit 0。19 份清单的 `engines.dsh` 逐字相同且接受这棵安装树的版本；preset、各 `cordis.patch.yml`、`dsh.client.inject` 与 `peerDependencies` 里点到的 `@deepseek-ai/*` 包名都在这棵树里存在。**它不是行为证明**：事件 / 服务 / DOM 契约 / config 键集靠各模块单测、`check-preset.mjs` 与升级指南 |
+| DSH 版本兼容 | 机检：`node tools/check-dsh-compat.mjs`（升级前加 `--install <候选安装树>`；它自己的用例 `node --test tools/check-dsh-compat.test.mjs`） | exit 0。20 份清单的 `engines.dsh` 逐字相同且接受这棵安装树的版本；preset、各 `cordis.patch.yml`、`dsh.client.inject` 与 `peerDependencies` 里点到的 `@deepseek-ai/*` 包名都在这棵树里存在。**它不是行为证明**：事件 / 服务 / DOM 契约 / config 键集靠各模块单测、`check-preset.mjs` 与升级指南 |
 | 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |
@@ -138,6 +139,7 @@ node tools/gen-preset-bundle.mjs
 | 浏览器工具链 | 机检：`cd browser && node --test test`；改了 `browser/` 再按 `browser/testing-guide.md` 的「交付前的最小闭环」一节跑一次真机闭环 | 单元测试全绿；真机闭环每步的 `STATE=` 与期望一致 |
 | 通知子插件 | 机检：`cd subplugins/notify && node --test test` | 全绿（零依赖，不弹窗） |
 | 注入插件 | 机检：`cd subplugins/skill-inject && node --test test`（纯函数，零依赖）；消费方漂移与设置页文案再跑 `cd subplugins/settings && node --test test`；改了判据或接线后安装，再在新 Adg 会话里按 `subplugins/skill-inject/testing-guide.md` 的 M1–M13 核（默认调度者依次收仅调度者组 `agsi-elegance`、`agent-sediment` → 非空自定义正文，统一组出厂为空；子代理只收统一组、默认没有技能，`skillInjectTextSubagent` 只控制追加自定义正文；跨组同名统一组优先只收一次；其他预设不注入；旧两键硬切不回流） | 单元测试全绿；安装后 M1–M13 与期望一致 |
+| 技能工具插件 | 机检：`cd subplugins/skill-tool && node --test test`（沙箱里加 `--test-isolation=none`）；改了工具注册或加载判据再在**重启后的新 Adg 会话**里核（调度者用 `skill` 按精确名加载仅用户调用技能、用 `<技能名>/<相对路径>` 取技能目录内的 .md、`list_all_skills` 列出全部可加载技能；子代理那侧两个名字都不在） | 单元测试全绿；`skill` 与 `list_all_skills` 只在 adg-ptc 调度者的 agent scope 注册（遮蔽官方 `skill` 工具），子代理永不拿到；`<available_skills>` 技能目录仍只有模型可调用技能 |
 | 委派插件 | 机检：`cd subplugins/delegate && node --test test`（沙箱里加 `--test-isolation=none`）；再在**新会话**里让调度者真用一次 `delegate` | 单元测试全绿；返回的 `tools` / `tools_note` 与子代理实际拿到的工具面一致（点名未知名要被逐条剔除并记进 `tools_note`，点 `run_code` 当场抛错；给了 `tools` 时上下文工具自动补入，见红线 10） |
 | 并行执行提示插件 | 机检：`cd subplugins/tool-parallel && node --test test`（沙箱里加 `--test-isolation=none`）；改了判据、section 或正文再在**新会话**里核对系统提示词出现「## 并行执行（一次输出里多做）」段（**标准模式与 Adg 模式都看**，子代理那侧也应有；PTC 会话多一句 `run_code` 特例、标准模式不含 `run_code`） | 单元测试全绿；动态工具清单随各 agent 当前可见的工具变化（清单不写死在正文里）；正文主体与过渡句里没有硬编码的工具名 |
 | 轮次书签插件 | 机检：`cd subplugins/turn-bookmarks && node --test test`（沙箱里加 `--test-isolation=none`）；改了选择器或映射再在**重启后的新会话**里按 `subplugins/turn-bookmarks/testing-guide.md` 的「未观测项」逐条核（两侧入口 / 轨道变粉 / 点击跳转 / 正文粉线 / 星标出现与取消 / 刷新后仍在） | 单元测试全绿；未观测项逐条与期望一致 |

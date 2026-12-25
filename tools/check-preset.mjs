@@ -125,6 +125,11 @@ const KNOWN_TOOLS = new Set([
   'document_recalculate',
   // adg-notify（本仓库的第一方插件包，profile 级安装）
   'notify_user',
+  // adg-skill-tool（本仓库的第一方插件包，profile 级安装）：**只注册给 adg-ptc 调度者**的 agent scope
+  // —— 子代理不注册、也不该拿到（`delegate` 的 `tools` 里点名它属于策略越界，见下面那条 WARN）。
+  // 同一层它把官方的 `skill` 工具遮蔽掉：可按精确名加载任一技能（含 `disable-model-invocation:
+  // true` 的仅用户调用技能），也可 `<技能名>/<相对路径>` 取技能目录内的 .md。
+  'list_all_skills',
 ])
 
 /**
@@ -308,9 +313,15 @@ for (const row of activeRows) {
     if (seen.has(tool)) continue
     fail(`第 ${row.line} 行 ${row.id}：allow 里的 "${tool}" 不是本组合注册过的工具名——restrict() 会抛 "names unknown global tool"`)
   }
-  // 委派行不写 allow，所以这条只在有人给委派行写回 allow 时提示（技能面口径随之失效）。
+  // 委派行不写 allow，所以这两条只在有人给委派行写回 allow 时提示（技能面口径随之失效）。
   if (row.allow.includes('skill')) {
     warn(`第 ${row.line} 行 ${row.id}：allow 里的 "skill" 不该出现在委派行（技能面口径，见 preset/design.md）——技能面只归调度智能体；要用技能就把技能**绝对路径**写进委派 prompt 并要它先 read（完整口径见 preset/design.md 的 R25）`)
+  }
+  // 同源的一条：`list_all_skills` 由第一方插件 `adg-skill-tool` 只注册给 adg-ptc 调度者的 agent scope，
+  // 子代理永不拿到。**刻意仍判 WARN**：`restrict()` 认不认这个名字取决于那一刻运行期的注册表，
+  // 静态扫不出来（与 `skill` 同一档，见 tools/AGENTS.md 红线 1）。
+  if (row.allow.includes('list_all_skills')) {
+    warn(`第 ${row.line} 行 ${row.id}：allow 里的 "list_all_skills" 不该出现在委派行 —— 它由第一方插件 adg-skill-tool 只注册给 adg-ptc 调度者，子代理永不拿到；技能面只归调度智能体（完整口径见 preset/design.md 的 R25）`)
   }
 }
 

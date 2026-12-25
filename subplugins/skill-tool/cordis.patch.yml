@@ -1,0 +1,20 @@
+# adg-skill-tool 的 bundle 层（dsh-adg-ptc 仓库内部的第一方插件）。
+#
+# 一行 `insert` 落在**顶层**（＝ global 层）：它注册的不是全局工具、而是一个监听 `agent/created` 的
+# 插件；两个工具 `skill` / `list_all_skills` 由插件在 agent 创建那一刻逐 agent 注册到**那一个 agent** 的
+# `agent.ctx`（own layer，近层遮蔽官方 `skill`）。不写进 preset/agent.cordis.yml 的理由：preset
+# composition 里的 scoped 行会经 composeFrom 一并落到子代理，而 dsh-tools 的 `restrict()` 只裁继承层、
+# 不动 own layer —— 那样注册等于把两个名字漏给子代理，绕过根 AGENTS.md 对子代理工具面的红线。
+# 所以它必须在全局层、由插件自己判定目标：只有 preset 身份是 `adg-ptc` 且不是子代理的 agent 才注册
+# （身份拿不到 / 非字符串 / 空串一律不注册）。见 docs/design.md 的「注册门控」。
+#
+# `excludedSkills` 默认 `[dsh-upgrade-plugin]`：与官方 tool-skill 在 preset 里的配置保持一致（读不到
+# 官方那份配置，所以两处各写一份）；技能名按 `/^[a-z0-9]+(?:-[a-z0-9]+)*$/` 校验，非法名会让插件挂载失败。
+#
+# 行 `id` 必须等于 index.mjs 的 `export const name`；`name` 是包名（无版本）。
+- insert:
+    - id: adg-skill-tool
+      name: adg-skill-tool
+      config:
+        excludedSkills:
+          - dsh-upgrade-plugin

@@ -21,7 +21,7 @@ last_reviewed: 2026-10-05
 | K-2 | 版本不接受 | 造一棵只有 `dsh`（version `0.9.0`）的假安装树，`node tools/check-dsh-compat.mjs --install <那棵树>` | engines.dsh 不接受运行时版本 ⇒ incompatible-version | 机检：exit `1`，stdout 有 `不接受这棵安装树的版本 0.9.0` |
 | K-3 | 被引用的包缺失 | 造一棵 `dsh` 版本 `0.4.0-alpha.1` 的假安装树（别的包都不在）跑同一条 | 被引用的包名必须存在于安装树 | 机检：exit `1`，逐条点名缺失的包与引用方（如 `@deepseek-ai/dsh-tool-registry-ptc … 引用方：preset/agent.cordis.yml`） |
 | K-4 | 安装树定位失败 | `--install` 指一个不存在的目录 | 找不到安装树 ≠ 不兼容 | 机检：exit `2`（不是不兼容，是没找到安装树） |
-| K-5 | 19 份清单同一条 `engines.dsh` | `node --test tools/check-dsh-compat.test.mjs` 的「仓库自己的 19 份清单」用例 | 19 份 manifest 的 engines.dsh 单一书写 | 机检：18 个子插件 + `preset/bundle.package.json` 全部有 `engines.dsh`，值唯一 |
+| K-5 | 20 份清单同一条 `engines.dsh` | `node --test tools/check-dsh-compat.test.mjs` 的「仓库自己的 20 份清单」用例 | 20 份 manifest 的 engines.dsh 单一书写 | 机检：19 个子插件 + `preset/bundle.package.json` 全部有 `engines.dsh`，值唯一 |
 | T-1 | `allow` 里的策略性越界名 | 给夹具 A 的委派行（`- id: agent` 那一段，本身刻意不写 `allow`）临时补一段 `allow:` 并加 `agent`、`delegate`、`bash`、`read_image`、`subagent_codex`、`workflow`、`ralph`，逐个跑 `node tools/check-preset.mjs <夹具>` | I1 | 机检：`agent` / `delegate` / `bash` / `read_image` / `subagent_codex` 各自只出现一条 `WARN`、退出码 `0`；`workflow` / `ralph` 各一条 `ERROR`（这两个名字不在 composition 的注册面里）、退出码 `1` |
 | T-2 | `allow` 里的未注册名 | 同上加 `not_a_tool_name` | I1 | 机检：`ERROR ... allow 里的 "not_a_tool_name" 不是本组合注册过的工具名`，退出码 `1` |
 | T-3 | 委派行不唯一 | 复制 `- id: agent` 那一行块（同 `toolName` 两条） | I1 | 机检：`ERROR … 有 2 个 toolName: agent 的委派入口（…）：委派入口必须唯一，能力面由 delegate 在委派时给`、退出码 `1` |
@@ -74,7 +74,7 @@ last_reviewed: 2026-10-05
 | P-4 | 补丁文件名来源 | `node -p "require('<profile>/node_modules/<包名>/package.json').dsh.bundle.patch"` | — | 机检：应打印该包自己声明的补丁文件名（`dsh-plugin-save-token` 是 `./cordis.patch.yml`）；`flavors.mjs` 的 `probeBundle` 从包自己的 `package.json` 读，读不到才退回 `dsh.bundle.patch.yml`。写死历史名会把装了它的 profile 判成"没装"。位置按环境变量读（`$env:USERPROFILE` 或 `${DSH_HOME}`），账户名以本机为准 |
 | P-5 | 未知味道键不静默降级 | 读 `flavors.mjs` 的 `parseFlavorKey` | — | 人：未知键**抛错**，不返回 `plain`（静默降级会让安装脚本把错味道的产物选给 profile） |
 | P-6 | 味道清单自洽（安装脚本的生成表来源） | `node tools/resolve-flavor.mjs --list`；再 `node tools/resolve-flavor.mjs --list --billion-context` | — | 机检：行数 = 2^组数、每行三列 TSV；把每行第一列还原成组集合再单跑一次，输出与那一行逐字相同；`--list` 与别的参数混用时退出码 `2` |
-| D-1 | 干净树上跑 | `node tools/deploy-plan.mjs --verify` 与 `node tools/check-subplugin-deploy.mjs` | — | 机检：两条都 exit 0（前者报计划完整，后者报 18 枚 / 文件总数） |
+| D-1 | 干净树上跑 | `node tools/deploy-plan.mjs --verify` 与 `node tools/check-subplugin-deploy.mjs` | — | 机检：两条都 exit 0（前者报计划完整，后者报 19 枚 / 文件总数） |
 | D-2 | 计划漏一个被 import 的文件（复现原故障） | 临时把 `subplugins/turn-bookmarks/lib/outline.mjs` 从「被 import 且已进 `files`」改成只在 `files` 外被 import（或直接删 `files` 那一项） | — | 机检：`--verify` exit 1，报「`index.mjs` 运行期 import 了 `lib/outline.mjs`，计划里没有」 |
 | D-3 | 靠 `exports` 加载的文件（`client.js`） | 从 `subplugins/turn-bookmarks/package.json` 的 `files` 删掉 `client.js` | — | 机检：`--verify` exit 1，报 `exports` 指向的 `client.js` 不在计划里 —— 专抓"不经 import、靠 manifest 加载"的盲区 |
 | D-4 | `cli.mjs` 这种不在 index 图上的入口 | 从 `subplugins/notify/package.json` 的 `dsh.deploy.extra` 删掉 `cli.mjs` | — | 机检：`--verify` exit 1，报 `cli.mjs` 不在计划里（它只被 `scripts.toast` 调用、刻意不进 `files`，`extra` 是它唯一的来路） |

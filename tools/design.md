@@ -162,7 +162,7 @@ last_reviewed: 2026-10-05
 
 升级 dsh（或想把一份候选安装先摸一遍）时跑它。它只判两件事，都是「名字级」的、静态可判的：
 
-1. **`engines.dsh` 一条、19 份逐字相同**（18 个子插件清单 + `preset/bundle.package.json`），且**接受这棵安装树的版本** —— dsh 在 `dsh-app-boot` 里用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判，不满足就是 `incompatible-version`、插件不加载。脚本带一个只认 `^x.y.z[-pre]` 与比较器（`>=a <b`）写法的范围求值器：认不出的写法按 ERROR 报（fail-closed），免得脚本比 dsh 自己更宽。
+1. **`engines.dsh` 一条、20 份逐字相同**（19 个子插件清单 + `preset/bundle.package.json`），且**接受这棵安装树的版本** —— dsh 在 `dsh-app-boot` 里用 `semver.satisfies(运行时版本, engines.dsh, { includePrerelease: true })` 判，不满足就是 `incompatible-version`、插件不加载。脚本带一个只认 `^x.y.z[-pre]` 与比较器（`>=a <b`）写法的范围求值器：认不出的写法按 ERROR 报（fail-closed），免得脚本比 dsh 自己更宽。
 2. **被引用的 `@deepseek-ai/*` 包名都在这棵树里存在** —— 扫四处：`preset/agent.cordis.yml` 与各 `subplugins/*/cordis.patch.yml` 的 `name:`、各子插件清单的 `dsh.client.inject` 与 `peerDependencies`。dsh 升级会改名 / 移除包（0.4.0-alpha.1 移除了 `dsh-agent-tool-presentation`，换成 `dsh-tool-registry-ptc`），名字不存在 = 整份 preset 判 broken 或插件装不进 profile。
 
 **它不判 API 行为**（事件、服务、DOM 契约、config 键集）：那些靠各模块单测、`check-preset.mjs` 的 `EXPECTED_ROWS` 与被引用的 dsh 升级指南。安装树可能把兄弟包放在两处（npm 本地安装是 `dsh` 的兄弟；npm 全局安装是 `dsh/node_modules/@deepseek-ai`）——两处都看。
@@ -180,7 +180,7 @@ last_reviewed: 2026-10-05
 - 禁止把"文本扫描通过"说成"挂载成功"（来源：`exit 0` 与真实挂载是两件事，静态扫描看不见包解析与 realm 发布）。
 - 禁止教人传"已安装的那一份"路径，也禁止把 `$DSH_HOME/bundles/` 或 `bundle/` 下的生成物当校验对象的真相源（来源：仓库里那份源文件是**唯一**文本真相源；生成物每次安装都被覆盖）。
 - 改 tool 行必须同步 `KNOWN_TOOLS`（来源：`restrict()` 实测抛 `names unknown global tool`——漏同步会让合法名字被误报，或让拼错的名字漏报）。
-- **`KNOWN_TOOLS` 里有名字不来自 preset 包本身时，必须同时核实"每个目标 profile 都装了供给它的那个包"。** 现役三个名字：`notify_user` 由本仓库第一方插件包 `adg-notify`（`subplugins/notify/` 模块），`delegate` 与 `ask_user` 由 `adg-delegate`（`subplugins/delegate/` 模块）在**全局层**注册（`delegate` 只有调度者拿得到；`ask_user` 是给子代理的提问通道，owner 是派它的调度者）—— 都是 profile 级 `file:` 安装、顶层 `insert` 行落在全局层，所以 `restrict()` 认它们；`restrict()` 是**挂载期**判据——`allow` 写了名字、profile 却没装那个包，**每一次委派都抛 `names unknown global tool "notify_user"`**。当前前提成立：`install.ps1` / `install.sh` 在**同一次运行**里既部署并安装 `adg-notify` / `adg-delegate`、又生成并链接 preset bundle。**若将来把"装 bundle"与"装插件"拆成可分别跳过的两步，这条义务就变成真实缺陷**——那时要么回滚这些行，要么把插件安装变成硬前置。
+- **`KNOWN_TOOLS` 里有名字不来自 preset 包本身时，必须同时核实"每个目标 profile 都装了供给它的那个包"。** 现役四个名字：`notify_user` 由本仓库第一方插件包 `adg-notify`（`subplugins/notify/` 模块），`delegate` 与 `ask_user` 由 `adg-delegate`（`subplugins/delegate/` 模块）在**全局层**注册（`delegate` 只有调度者拿得到；`ask_user` 是给子代理的提问通道，owner 是派它的调度者）—— 这三个都是 profile 级 `file:` 安装、顶层 `insert` 行落在全局层，所以 `restrict()` 认它们；第四个是 `list_all_skills`，由 `adg-skill-tool`（`subplugins/skill-tool/` 模块）注册在 **adg-ptc 调度者的 agent scope**（同一层它还把官方 `skill` 工具遮蔽掉），同样随 profile 级 `file:` 安装而来，但**只有调度者那一层有** —— 子代理不注册，写进某次委派的 `allow` / `tools` 属于策略越界（`check-preset.mjs` 判 WARN）；`restrict()` 是**挂载期**判据——`allow` 写了名字、profile 却没装那个包，**每一次委派都抛 `names unknown global tool "notify_user"`**。当前前提成立：`install.ps1` / `install.sh` 在**同一次运行**里既部署并安装 `adg-notify` / `adg-delegate`、又生成并链接 preset bundle。**若将来把"装 bundle"与"装插件"拆成可分别跳过的两步，这条义务就变成真实缺陷**——那时要么回滚这些行，要么把插件安装变成硬前置。
 - 禁止在校验过程中写目标文件（来源：评审决定——校验器必须能在只读介质上跑）。
 - **禁止在任何地方再写一份「拷哪些文件」的清单**：文件集只由 `tools/deploy-plan.mjs` 从模块自己的 `package.json` 与 import 闭包算出，两份安装脚本只消费它（来源：`install.ps1` 的 `$tbFiles` 漏 `lib\outline.mjs` ⇒ `adg-turn-bookmarks` 启动即 `ERR_MODULE_NOT_FOUND`；尾部 `$stableSpecs` 漏 `adg-super-power` ⇒ 那一枚的稳定副本从此没人核，且不报错。载体：`node tools/check-subplugin-deploy.mjs` 的第三判据）。
 - **禁止改段次序号或覆盖层号而不登记**：两套都是跨包契约，改错不报错（来源：这两类数字此前只活在各自的注释里；载体：`check-section-order.mjs` 的 `WRITERS` 表、`check-overlay-layers.mjs` 的 `LAYERS` / `LOCALS` 表）。

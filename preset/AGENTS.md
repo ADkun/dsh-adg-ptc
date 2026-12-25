@@ -14,7 +14,7 @@ node tools/check-preset.mjs
 # 技能根求值（要一台装着 dsh 的机器）：把 skill-filesystem 的 customSkillDirs 那行 !!js 用真实安装位置跑一遍。
 # 改过那一行、或升级过 dsh 之后必跑 —— check-preset 只扫形状，表达式真解析出什么只有它看得见。
 node tools/check-skill-root.mjs
-# DSH 兼容预检：19 份清单的 engines.dsh 接受这棵安装树的版本 + 本文件与各 patch 点到的 @deepseek-ai/* 包名都存在。
+# DSH 兼容预检：20 份清单的 engines.dsh 接受这棵安装树的版本 + 本文件与各 patch 点到的 @deepseek-ai/* 包名都存在。
 # 升级 dsh 之前必跑（--install 指向候选安装树）；它不判 API 行为。
 node tools/check-dsh-compat.mjs
 
@@ -36,10 +36,10 @@ node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-plugin-save-token
 node tools/has-bundle.mjs ~/.dsh/profiles web --package=dsh-compaction-weave
 node tools/resolve-flavor.mjs --billion-context --save-token --compaction-weave   # → `<味道键>\t<稳定目录名>\t<gen 旗标>`
 
-# 首装或重装（技能 + preset bundle + browser / desktop 工具链 + 子插件：install.sh 装 notify / delegate / settings / skill-inject 四枚，
-# install.ps1 另加 tool-parallel / turn-bookmarks / harness-identity / sandbox-notice / tool-timeout-mgm /
-# pinned-sessions / scroll-memory / super-power / effort-scrub / windows-notifier / subagent-mgm / bigger-choice /
-# git-bash / maximize，共十八枚 —— 十四枚只在 ps1 里装）
+# 首装或重装（技能 + preset bundle + browser / desktop 工具链 + 子插件：两份脚本装的是同一批 ——
+# tools/deploy-plan.mjs 现算的整张表，共十九枚：notify / delegate / settings / skill-inject / tool-parallel /
+# turn-bookmarks / harness-identity / sandbox-notice / tool-timeout-mgm / pinned-sessions / scroll-memory /
+# super-power / effort-scrub / windows-notifier / subagent-mgm / bigger-choice / git-bash / maximize / skill-tool）
 sh install.sh                                                     # macOS / Linux
 powershell -ExecutionPolicy Bypass -File .\install.ps1            # Windows
 # 只给某个 profile 用 bili 注入版：sh install.sh --billion-context=on web  /  ... -BillionContext on -Profiles web
