@@ -686,7 +686,7 @@ const HELP = `sediment.mjs — .agents 账本（工作记录）的机器判定
 
 用法：sediment.mjs <命令> [选项]   --root <dir> 工作区根，默认当前目录
 
-落盘链：dedupe → 写 → index → check
+落盘链：dedupe → 写 → index && check（后两步一行连写）
 
 命令：
   topics                                列主题表：主题 / 条目数 / 账本（[桶] = 该主题成桶）
@@ -722,7 +722,8 @@ exit 0 = 无近似，可落盘；1 = 主题不在表里（看近邻；确要新�
   index: `index [--dry-run]
 
 对齐形状：按 topic 搬文件、重写两层索引、补根 AGENTS.md 指针。
-写操作有 .agents/.index.lock 互斥；撞同名不覆盖（exit 1）。空账本不搭骨架。`,
+写操作有 .agents/.index.lock 互斥；撞同名不覆盖（exit 1）。空账本不搭骨架。
+写完接着 check；两条连写成一条命令：index && check。`,
   check: `check
 
 只判结构：索引与磁盘一致 / 落位 / 同书内 slug 同名 / topic 合法 / 结论行 / kind 与账本。

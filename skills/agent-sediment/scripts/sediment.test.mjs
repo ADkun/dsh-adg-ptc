@@ -1,4 +1,4 @@
-// 29 个 test()（夹具编号 1–34）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 30 个 test()（夹具编号 1–35）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -399,5 +399,16 @@ test('夹具34：migrate --dry-run 只列还没有 topic 的文件，不猜主�
   assert.ok(r.stdout.includes('no-topic.md'), '要列待补的文件');
   assert.ok(!r.stdout.includes('has-topic.md'), '已有 topic 的不列');
   assert.ok(!/建议 topic/.test(r.stdout), '不再猜主题');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具35：落盘链把 index 与 check 写成一条命令，正文与 help 都要说', () => {
+  // 第一次用的模型只看得到正文与 help：写成 `index` → `check`，它就会分两次调，多一次 bash 往返（445ms）。
+  const body = readFileSync(fileURLToPath(new URL('../SKILL.md', import.meta.url)), 'utf8');
+  assert.ok(body.includes('`index && check`'), '正文的落盘链要写 index && check');
+  const root = ledger({});
+  const top = run(['help'], root);
+  assert.ok(top.stdout.includes('index && check'), 'help 总览的落盘链要写 index && check');
+  assert.ok(run(['help', 'index'], root).stdout.includes('index && check'), 'help index 也要说连写');
   rmSync(root, { recursive: true, force: true });
 });

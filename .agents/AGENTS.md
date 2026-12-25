@@ -12,7 +12,7 @@
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
-| `sediment` | 4 | 2026-12-25 | `knowledge/sediment/` |
+| `sediment` | 5 | 2026-12-25 | `knowledge/sediment/` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `turn-bookmarks` | 3 | 2026-12-22 | `knowledge/turn-bookmarks/` |
@@ -23,7 +23,7 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
-| `dk-index` | 1 | 2026-12-16 | `findings/dk-index-stale-cards.md` |
+| `dk-index` | 1 | 2026-12-25 | `findings/dk-index-stale-cards.md` |
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `harness-identity` | 1 | 2026-12-19 | `findings/harness-identity-chat-debrand-gap.md` |
