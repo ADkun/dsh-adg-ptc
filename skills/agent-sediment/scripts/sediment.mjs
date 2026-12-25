@@ -9,6 +9,9 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BOOKS = ['knowledge', 'findings'];
+// 正文写着这五个字段（夹具 29 断言两边逐项一致）；topic 另有自己的一道闸（旧结构走 ERROR、部分缺走 WARN）。
+export const FIELDS = ['kind', 'status', 'topic', 'sources', 'updated'];
+export const KINDS = ['knowledge', 'finding', 'decision', 'question'];
 const NEAR = 0.45;     // 拼写近义阈值：假阳性便宜（多看一眼），假阴性贵（分桶碎掉）
 const K1 = 1.2;
 const B = 0.75;
@@ -255,6 +258,8 @@ export function load(root) {
       abs, rel, text,
       book: segs[0],
       slug: segs[segs.length - 1].replace(/\.md$/, ''),
+      kind: doc.fields.kind || '',
+      fields: doc.fields,
       status: doc.fields.status || '',
       updated: doc.fields.updated || '',
       topics,
@@ -287,6 +292,9 @@ export function group(entries) {
   return groups;
 }
 
+// 表格单元格：竖线会把一格切成两格；结论与状态都是自由文本，生成时转义。
+const cell = (s) => String(s).replace(/\|/g, '\\|');
+
 export function renderTop(groups) {
   const lines = ['# .agents — 工作记录索引', ''];
   lines.push('工作记录（认知 / 发现 / 开放问题）的入口，不是交付物，不参与 \u0060.dk\u0060 索引（已在 \u0060.dkignore\u0060 排除）。');
@@ -311,7 +319,7 @@ export function renderTopic(g, extra) {
   lines.push('', '| 状态 | 结论 | 文件 |', '|---|---|---|');
   const items = [...g.items].sort((a, b) => a.slug.localeCompare(b.slug));
   for (const i of items) {
-    lines.push('| ' + (i.status || '—') + ' | ' + (i.conclusion || '缺结论行') + ' | \u0060' + i.slug + '.md\u0060 |');
+    lines.push('| ' + cell(i.status || '—') + ' | ' + cell(i.conclusion || '缺结论行') + ' | \u0060' + i.slug + '.md\u0060 |');
   }
   if (extra && extra.length) {
     lines.push('', '## 另见', '');
@@ -495,6 +503,15 @@ export function check(root) {
     const p = join(agDir, book, 'AGENTS.md');
     if (existsSync(p)) legacyBookIndex.push(rel(p));
   }
+  // 字段在场：单值字段要有值；sources 可为块列表（键在即算在）。没 frontmatter 的只归 noFront，不重复报。
+  const withFront = entries.filter((e) => e.text.startsWith('---'));
+  const missingFields = withFront.map((e) => {
+    const lack = FIELDS.filter((f) => f !== 'topic').filter((f) => !(f in e.fields) || (f !== 'sources' && !e.fields[f]));
+    return lack.length ? e.rel + '（缺 ' + lack.join(' / ') + '）' : '';
+  }).filter(Boolean);
+  // finding 只住 findings/，其余住 knowledge/：kind 与账本目录是一对重复分类，打架时必须有人报错。
+  const badKind = entries.filter((e) => e.kind && (!KINDS.includes(e.kind) || (e.kind === 'finding') !== (e.book === 'findings')))
+    .map((e) => e.rel + '（kind: ' + e.kind + ' 住在 ' + e.book + '/）');
   const topFile = join(agDir, 'AGENTS.md');
   return {
     entries,
@@ -508,6 +525,8 @@ export function check(root) {
     badTopic: entries.filter((e) => e.topicProblem).map((e) => e.rel + '（' + e.topicProblem + '）'),
     noConclusion: entries.filter((e) => e.shape === 'none').map((e) => e.rel),
     noFront: entries.filter((e) => !e.text.startsWith('---')).map((e) => e.rel),
+    missingFields,
+    badKind,
     heading: entries.filter((e) => e.shape === 'heading'),
     noTopic: entries.filter((e) => !e.topic),
     singles: groups.filter((g) => g.topic && !g.bucket).length,
@@ -570,9 +589,9 @@ function cmdDedupe(root, slug, opts) {
   }
   const probe = (slug + ' ' + (opts.conclusion || '')).trim();
   const nearText = contentHit(probe, entries, 3);
-  // 强命中：字面兜底（覆盖率 ≥0.6），或内容路覆盖率 ≥0.30（查询自身的权重被覆盖了多少）。
-  // 「至少两个词重合」在小账本里没有判别力：`是一`／`一个` 这类泛二元组一撞就误判。
-  const strong = nearText.filter((n) => n.why === 'cjk' || n.coverage >= 0.30);
+  // 强命中：字面兜底（覆盖率 ≥0.6），或内容路覆盖率 ≥0.30 且至少两个词命中。
+  // 只共享一个词一律算弱：小账本里缺词的权重小，一个通用词（plan）也能凑过 0.30，那是狼来了。
+  const strong = nearText.filter((n) => n.why === 'cjk' || (n.coverage >= 0.30 && n.hits.length >= 2));
   const weak = nearText.filter((n) => !strong.includes(n));
   if (strong.length) {
     code = 3;
@@ -580,7 +599,7 @@ function cmdDedupe(root, slug, opts) {
     for (const n of strong) say('  ' + n.score + ' 覆盖 ' + n.coverage + ' [' + n.hits.join(',') + ']  ' + n.entry.rel);
   }
   if (weak.length) {
-    say('弱重合（只共享一个词，只作提示、不算命中）：');
+    say('弱重合（未达强命中，只作提示、不算命中）：');
     for (const n of weak) say('  ' + n.score + ' 覆盖 ' + n.coverage + ' [' + n.hits.join(',') + ']  ' + n.entry.rel);
   }
   say(code === 3 ? '→ 有近似候选：先合并，别新建。' : '→ 无近似：可以落盘。');
@@ -603,6 +622,8 @@ function cmdCheck(root) {
   err('旧的三层索引（跑 index 会删掉）', r.legacyBookIndex);
   err('缺正文/结论行', r.noConclusion);
   err('缺 frontmatter', r.noFront);
+  err('缺 frontmatter 字段', r.missingFields);
+  err('kind 与账本不符', r.badKind);
   if (!allUntopiced && r.noTopic.length) say('WARN 部分条目缺 topic（写前闸会拦新写）：' + r.noTopic.length + ' 条');
   if (r.heading.length) say('WARN 结论行是标题形态（建议写成 \u0060**结论**：\u0060 一句）：' + r.heading.length + ' 条');
   if (r.rootPointer === 'noptr') say('WARN 根 AGENTS.md 缺 \u0060.agents/AGENTS.md\u0060 指针（跑 index 会追加一行）');
@@ -613,12 +634,10 @@ function cmdCheck(root) {
 function cmdMigrate(root, opts) {
   const entries = load(root);
   if (opts.dryRun || !opts.apply) {
-    say('path → 建议 topic（首词聚类，须人工确认）');
-    for (const e of entries) {
-      const guess = tokensOf(e.slug)[0] || '';
-      say('  ' + pad(e.rel, 58) + ' ' + (e.topic ? '当前 ' + e.topic : '—') + '  →  ' + guess);
-    }
-    say('把确认后的映射写成 JSON（路径 → topic），再 --apply --map <file>。');
+    const without = entries.filter((e) => !e.topic);
+    say('还没有 topic 的文件（' + without.length + ' / ' + entries.length + '）：');
+    for (const e of without) say('  ' + e.rel);
+    say('人工定主题，写成 {"<路径>": "<topic>"} JSON，再 --apply --map <file>。');
     return 0;
   }
   if (!opts.map) { say('--apply 需要 --map <json>：形如 {"findings/x.md": "install"}'); return 1; }
@@ -675,7 +694,7 @@ const HELP = `sediment.mjs — .agents 账本（工作记录）的机器判定
                                         写前查重（只报候选，不判合并）
   index [--dry-run]                     对齐形状：按 topic 搬文件、重写两层索引、补根指针
   check                                 只判结构，不判内容
-  migrate --dry-run                     列 path → 建议 topic 表（人工确认）
+  migrate --dry-run                     列还没有 topic 的文件（人工定主题）
   migrate --apply --map <json>          按 {"<路径>": "<topic>"} 写 topic，再 index
   retopic <旧主题> <新主题> [--dry-run] 合并主题：改 topic，再 index
   help [<命令>]                         本页，或只打这一条
@@ -687,6 +706,7 @@ const HELP = `sediment.mjs — .agents 账本（工作记录）的机器判定
   topic 必须 ASCII kebab-case（小写字母 / 数字 / 连字符）。
   同一 topic ≥2 条住 <账本>/<topic>/，单条留 <账本>/ 上层，永远两层。
   正文首行写 **结论**：…；索引行由它生成。frontmatter：kind / status / topic / sources / updated。
+  kind 定账本：finding 只住 findings/，其余住 knowledge/；缺 kind/status/sources/updated 报 ERROR。
   index 会搬文件、撞同名不覆盖（exit 1）；dedupe 有近似就合并，别新建。`
 
 const HELP_BY_CMD = {
@@ -698,18 +718,19 @@ const HELP_BY_CMD = {
 
 写前查重：打印主题表、该主题已有条目、拼写 / 内容两路近似候选。
 exit 0 = 无近似，可落盘；1 = 主题不在表里（看近邻；确要新开加 --new-topic）或 topic 非法；3 = 有近似候选 → 先合并。
---conclusion 只写一句（塞长会摊薄覆盖率）。弱重合只作提示，不算命中。`,
+- --conclusion 只写一句（塞长会摊薄覆盖率）。弱重合（未达强命中）只作提示，不算命中。`,
   index: `index [--dry-run]
 
 对齐形状：按 topic 搬文件、重写两层索引、补根 AGENTS.md 指针。
 写操作有 .agents/.index.lock 互斥；撞同名不覆盖（exit 1）。空账本不搭骨架。`,
   check: `check
 
-只判结构：索引与磁盘一致 / 落位 / 同书内 slug 同名 / topic 合法 / 结论行 / frontmatter。
+只判结构：索引与磁盘一致 / 落位 / 同书内 slug 同名 / topic 合法 / 结论行 / kind 与账本。
+frontmatter：缺 kind / status / sources / updated 报 ERROR；缺 topic 全缺 ERROR、个别缺 WARN。
 有 ERROR 时 exit 1；没有 .agents 目录 exit 2；其余只报数，exit 0。`,
   migrate: `migrate --dry-run | migrate --apply --map <json>
 
-旧账本迁移：--dry-run 列 path → 建议 topic 表（人工确认），把映射写成
+旧账本迁移：--dry-run 只列还没有 topic 的文件；人工定主题，把映射写成
 {"<路径>": "<topic>"} JSON 后 --apply --map；会顺带 index。`,
   retopic: `retopic <旧主题> <新主题> [--dry-run]
 

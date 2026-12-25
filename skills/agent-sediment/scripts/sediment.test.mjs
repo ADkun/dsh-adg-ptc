@@ -1,4 +1,4 @@
-// 25 个 test()（夹具编号 1–30）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
+// 29 个 test()（夹具编号 1–34）：脚本是这套规则里唯一有判断成分的地方，判据必须是可复跑的断言。
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, conclusionOf, contentHit, group, load, renderTop, slugNear, tokenize, withTopic } from './sediment.mjs';
+import { check, conclusionOf, contentHit, FIELDS, group, load, renderTop, slugNear, tokenize, withTopic } from './sediment.mjs';
 
 const CLI = fileURLToPath(new URL('./sediment.mjs', import.meta.url));
 const run = (args, root) => spawnSync(process.execPath, [CLI, ...args, '--root', root], { encoding: 'utf8' });
@@ -21,18 +21,34 @@ const ledger = (files) => {
   return root;
 };
 
-const doc = (topic, conclusion) => '---\nkind: finding\nstatus: confirmed' + (topic ? '\ntopic: ' + topic : '')
-  + '\nupdated: 2026-12-16\n---\n\n' + conclusion + '\n';
+const doc = (topic, conclusion, kind = 'knowledge') => '---\nkind: ' + kind + '\nstatus: confirmed'
+  + (topic ? '\ntopic: ' + topic : '') + '\nsources: 2026-12-25 用户确认\nupdated: 2026-12-16\n---\n\n' + conclusion + '\n';
 
-test('夹具1-6：拼写近义的命中与不命中', () => {
-  const near = (a, b) => slugNear(a, b).score >= 0.45;
-  assert.ok(near('deploy-plan', 'deploy-plans'), '复数归一');
-  assert.ok(near('section-order', 'order-sections'), '词序无关');
-  assert.ok(near('dsh-market-version', 'dsh-market-version-empty'), '前缀');
-  // 边界（实测 0.417 < 0.45）：只共享一个通用尾词（plan）不是同义证据。
-  assert.ok(!near('deploy-plan', 'install-plan'), '共享通用尾词不报');
-  assert.ok(!near('deploy-plan', 'section-order'), '无关对不该报');
-  assert.ok(!near('read-tool-elides-long-lines', 'http-fence-triplicated'), '负样本');
+test('夹具1-6：拼写近义的命中与不命中，走 dedupe 的出口判定', () => {
+  // 判的是模型真会碰到的东西：写前查重报不报近似。打分函数换算法而判定不变，这里照样绿。
+  const hits = ledger({
+    '.agents/knowledge/deploy-plan.md': doc('deploy', '**结论**：部署计划由清单推导'),
+    '.agents/knowledge/section-order.md': doc('deploy', '**结论**：提示词段的次序'),
+    '.agents/knowledge/dsh-market-version.md': doc('deploy', '**结论**：市场版本号的口径'),
+  });
+  const near = (slug) => {
+    const r = run(['dedupe', slug, '--topic', 'deploy'], hits);
+    assert.equal(r.status, 3, slug + ' 应报近似：' + r.stdout);
+    assert.match(r.stdout, /近义（拼写）/);
+  };
+  near('deploy-plans');                 // 复数归一
+  near('order-sections');               // 词序无关
+  near('dsh-market-version-empty');     // 前缀
+  const misses = ledger({
+    '.agents/knowledge/deploy-plan.md': doc('deploy', '**结论**：部署计划由清单推导'),
+    '.agents/knowledge/read-tool-elides-long-lines.md': doc('deploy', '**结论**：读工具截断长行'),
+  });
+  const far = (slug) => assert.equal(run(['dedupe', slug, '--topic', 'deploy'], misses).status, 0, slug + ' 不该报近似');
+  far('install-plan');                 // 只共享通用尾词 plan，不是同义证据
+  far('section-order');                // 无关对
+  far('http-fence-triplicated');       // 负样本
+  rmSync(hits, { recursive: true, force: true });
+  rmSync(misses, { recursive: true, force: true });
 });
 
 test('夹具7：同内容不同名走 BM25（拼写这一路确实不报）', () => {
@@ -85,8 +101,8 @@ test('夹具12：分词三轨：CJK 二元组、标识符拆词、混排', () =>
 
 test('夹具13：两文件成桶、单文件留上层，顶层不泄露桶内文件名', () => {
   const root = ledger({
-    '.agents/findings/a.md': doc('install', '**结论**：甲'),
-    '.agents/findings/b.md': doc('install', '**结论**：乙'),
+    '.agents/findings/a.md': doc('install', '**结论**：甲', 'finding'),
+    '.agents/findings/b.md': doc('install', '**结论**：乙', 'finding'),
     '.agents/knowledge/c.md': doc('deploy', '**结论**：丙'),
   });
   const gs = group(load(root));
@@ -115,8 +131,8 @@ test('夹具14：index 会真的搬文件，且幂等（索引与磁盘不许不
 
 test('夹具15：同名目标绝不覆盖（宁可报冲突也不静默丢记录）', () => {
   const root = ledger({
-    '.agents/findings/a/notes.md': doc('topic-a', '**结论**：ALPHA'),
-    '.agents/findings/b/notes.md': doc('topic-b', '**结论**：BETA'),
+    '.agents/findings/a/notes.md': doc('topic-a', '**结论**：ALPHA', 'finding'),
+    '.agents/findings/b/notes.md': doc('topic-b', '**结论**：BETA', 'finding'),
   });
   const r = run(['index'], root);
   assert.equal(r.status, 1, r.stdout + r.stderr);
@@ -279,6 +295,11 @@ test('夹具29：技能正文自带脚本锚点，别处不再留无前缀的相
   assert.ok(existsSync(fileURLToPath(new URL('./sediment.mjs', import.meta.url))), '锚点指向的脚本必须存在');
   // 移植说明（换 harness / 换技能根要改前缀）只住在 README 与账本：写进正文是每轮请求的常驻成本。
   assert.ok(!/harness/.test(body), '正文不写 harness 移植说明（那属 README 与账本）');
+  // 正文写的字段表 == load() 读的字段（FIELDS）：改一边漏另一边，在这里红。
+  const seg = body.match(/frontmatter 五字段：([^。]*)/);
+  assert.ok(seg, '正文要有「frontmatter 五字段：」那一句');
+  assert.deepEqual([...seg[1].replace(/（[^）]*）/g, '').matchAll(/`([^`]+)`/g)].map((m) => m[1]), FIELDS,
+    '正文的字段表与脚本读的字段不一致');
 });
 
 test('夹具30：help 是命令入口：help / --help / 无参数打总览，help <命令> 只打该条', () => {
@@ -303,5 +324,80 @@ test('夹具30：help 是命令入口：help / --help / 无参数打总览，hel
   const unknown = run(['nope'], root);
   assert.equal(unknown.status, 1);
   assert.match(unknown.stdout, /sediment\.mjs help 看全部/);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具31：结论里的竖线不会撑破主题索引表格', () => {
+  const root = ledger({
+    '.agents/knowledge/a.md': doc('deploy', '**结论**：甲 | 乙'),
+    '.agents/knowledge/b.md': doc('deploy', '**结论**：丙'),
+    '.agents/knowledge/c.md': doc('deploy', '**结论**：丁').replace('status: confirmed', 'status: ok|wip'),
+  });
+  assert.equal(run(['index'], root).status, 0);
+  const tbl = readFileSync(join(root, '.agents/knowledge/deploy/AGENTS.md'), 'utf8');
+  const row = tbl.split('\n').find((l) => l.includes('a.md'));
+  assert.ok(row.includes('甲 \\| 乙'), '竖线在单元格里要转义：' + row);
+  assert.equal(row.split(/(?<!\\)\|/).length, 5, '仍是 4 列：' + row);
+  const rowC = tbl.split('\n').find((l) => l.includes('c.md'));
+  assert.ok(rowC.includes('ok\\|wip'), '状态列同样转义：' + rowC);
+  assert.equal(rowC.split(/(?<!\\)\|/).length, 5, '状态列也是 4 列：' + rowC);
+  assert.equal(run(['check'], root).status, 0, 'index 与 check 同一口径写、同一口径读');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('夹具32：kind 与账本目录不符、kind 不在枚举里，都判 ERROR', () => {
+  const wrong = ledger({ '.agents/knowledge/a.md': doc('deploy', '**结论**：甲', 'finding') });
+  assert.equal(run(['index'], wrong).status, 0);
+  const c = run(['check'], wrong);
+  assert.equal(c.status, 1, c.stdout);
+  assert.match(c.stdout, /kind 与账本不符/);
+  const bogus = ledger({ '.agents/findings/a.md': doc('deploy', '**结论**：甲', 'defect') });
+  assert.equal(run(['index'], bogus).status, 0);
+  const c2 = run(['check'], bogus);
+  assert.equal(c2.status, 1, c2.stdout);
+  assert.match(c2.stdout, /kind 与账本不符/);
+  // question 也是合法 kind，但只住 knowledge/ —— 枚举漏了它或归属判反了都在这里红。
+  const q = ledger({ '.agents/knowledge/a.md': doc('deploy', '**结论**：甲', 'question') });
+  assert.equal(run(['index'], q).status, 0);
+  assert.equal(run(['check'], q).status, 0, 'question 住 knowledge/ 合法');
+  const qWrong = ledger({ '.agents/findings/a.md': doc('deploy', '**结论**：甲', 'question') });
+  assert.equal(run(['index'], qWrong).status, 0);
+  assert.match(run(['check'], qWrong).stdout, /kind 与账本不符/);
+  rmSync(q, { recursive: true, force: true });
+  rmSync(qWrong, { recursive: true, force: true });
+  rmSync(wrong, { recursive: true, force: true });
+  rmSync(bogus, { recursive: true, force: true });
+});
+
+test('夹具33：frontmatter 缺 kind / status / sources / updated 判 ERROR，块列表 sources 不算缺', () => {
+  const lines = ['kind: knowledge', 'status: confirmed', 'topic: deploy', 'sources: 2026-12-25 用户确认', 'updated: 2026-12-25'];
+  for (const drop of ['kind', 'status', 'sources', 'updated']) {
+    const fm = lines.filter((l) => !l.startsWith(drop + ':')).join('\n');
+    const root = ledger({ '.agents/knowledge/a.md': '---\n' + fm + '\n---\n\n**结论**：甲\n' });
+    assert.equal(run(['index'], root).status, 0);
+    const c = run(['check'], root);
+    assert.equal(c.status, 1, '缺 ' + drop + ' 要红：' + c.stdout);
+    assert.match(c.stdout, /缺 frontmatter 字段/);
+    assert.match(c.stdout, new RegExp(drop));
+    rmSync(root, { recursive: true, force: true });
+  }
+  const block = ledger({
+    '.agents/knowledge/a.md': '---\nkind: knowledge\nstatus: confirmed\ntopic: deploy\nsources:\n  - 2026-12-25 用户确认\nupdated: 2026-12-25\n---\n\n**结论**：甲\n',
+  });
+  assert.equal(run(['index'], block).status, 0);
+  assert.equal(run(['check'], block).status, 0, '块列表 sources 在场，不算缺');
+  rmSync(block, { recursive: true, force: true });
+});
+
+test('夹具34：migrate --dry-run 只列还没有 topic 的文件，不猜主题', () => {
+  const root = ledger({
+    '.agents/knowledge/has-topic.md': doc('deploy', '**结论**：甲'),
+    '.agents/knowledge/no-topic.md': '---\nkind: knowledge\nstatus: confirmed\nsources: 2026-12-25\nupdated: 2026-12-25\n---\n\n**结论**：乙\n',
+  });
+  const r = run(['migrate', '--dry-run'], root);
+  assert.equal(r.status, 0, r.stdout);
+  assert.ok(r.stdout.includes('no-topic.md'), '要列待补的文件');
+  assert.ok(!r.stdout.includes('has-topic.md'), '已有 topic 的不列');
+  assert.ok(!/建议 topic/.test(r.stdout), '不再猜主题');
   rmSync(root, { recursive: true, force: true });
 });
