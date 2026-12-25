@@ -134,11 +134,12 @@ last_reviewed: 2026-10-05
 
 `deploy-plan.mjs` 的推导是四路并集（全部来自模块自己的声明，不来自任何脚本）：① `package.json` 的 `files`（目录项递归展开，`*` 只支持最后一段）；② 入口声明 `main` / `bin` / `exports` / `dsh.bundle.patch`（`exports` 与 `dsh.client` 可以是字符串、数组或对象，递归取值）；③ 上述文件里的**相对 import** 闭包（`from` / `import()` / 副作用 `import`；裸 import 一律不跟——那些由 dsh 自己的解析拦截层满足，跟进去只会把 `node_modules` 拖进来）；④ `package.json` 自身（稳定副本要能被 `dsh plugin add file:…` 当包解析）加 `dsh.deploy.extra`（刻意不进 npm `files`、但安装时要带走，例如 `notify` 的 `cli.mjs`）。CLI 三个入口：`--list`（每行 `<包名>\t<源目录>\t<文件…>`）、`<包名|源目录>`（一行一个文件）、`--verify`（文件都在、闭包没漏、包名唯一）。
 
-`check-subplugin-deploy.mjs` 只判三件（每条一个 ERROR）：
+`check-subplugin-deploy.mjs` 只判四件（每条一个 ERROR）：
 
 1. 计划自身完整（函数入口是 `planAll()` + `verify()`，与 `--verify` 同一套判据）；
 2. `install.ps1` 与 `install.sh` 都调用 `tools/deploy-plan.mjs`；
-3. 两份脚本里**没有第二份手写清单** —— ps1 的 `$<键>Files = @(` 与 sh 的 `for <键>_rel in` 各是一条判据（写成其中任何一种即 ERROR）。
+3. 两份脚本里**没有第二份手写清单** —— ps1 的 `$<键>Files = @(` 与 sh 的 `for <键>_rel in` 各是一条判据（写成其中任何一种即 ERROR）；
+4. 两份脚本的**旧技能清理表逐项相同** —— ps1 的 `$staleName` 与 sh 的 `stale_name` 各解析出一份名单，缺表或两边不等即 ERROR（技能是「先删后拷」，仓库删掉的技能只有写进这张表才会从 `$DSH_HOME/skills` 清掉；2026-12-25 retro 并进 reflect 时两边就漂过一次）。
 
 判据的重心是「谁说了算」，不是「清单写全了没」：手写清单这一侧已经不存在了，剩下要判的只有**有没有人把它偷偷写回来**。**不负责**：证明拷贝动作真的成功（权限、盘满；`install.ps1` / `install.sh` 装完自己会按计划复查稳定副本）、证明装进 profile 后运行期效果（那是真实重启验收）。**边界**：推导只跟 ESM 静态 `import` / `from` / `import()`，`require('./x.cjs')` 与 `fs.readFileSync(new URL(...))` 这类字符串路径加载不在闭包里（当前全仓库 ESM、无此写法）；`walk()` 跳过 `node_modules` 与 `test`。
 

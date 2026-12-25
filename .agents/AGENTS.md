@@ -14,6 +14,7 @@
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 6 | 2026-12-25 | `knowledge/sediment/` |
 | `skill-reinject` | 1 | 2026-12-25 | `knowledge/skill-tool-replacement-feasibility.md` |
+| `skill-set` | 1 | 2026-12-25 | `knowledge/retro-reflect-merge.md` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
 | `turn-bookmarks` | 3 | 2026-12-22 | `knowledge/turn-bookmarks/` |
@@ -28,7 +29,7 @@
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `harness-identity` | 1 | 2026-12-19 | `findings/harness-identity-chat-debrand-gap.md` |
-| `install` | 3 | 2026-12-20 | `findings/install/` |
+| `install` | 4 | 2026-12-25 | `findings/install/` |
 | `preset-coverage` | 4 | 2026-12-20 | `findings/preset-coverage/` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `skill-reinject` | 1 | 2026-12-25 | `findings/poteto-subskills-not-reinjected.md` |

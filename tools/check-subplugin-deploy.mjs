@@ -13,7 +13,10 @@
 //   1. 计划自身完整 —— 交给 deploy-plan.mjs --verify（文件都在、闭包无遗漏、包名唯一、patch 与 client 进计划）；
 //   2. install.ps1 与 install.sh 都调用 tools/deploy-plan.mjs（少一处就等于那份脚本在装另一批文件）；
 //   3. 两份脚本里不许再出现手写文件清单（ps1 的 `$<键>Files = @(...)`、sh 的 `for <键>_rel in …`）——
-//      有第二份就会漂移，而漂移的表现是某个文件没装进 profile、插件启动即 ERR_MODULE_NOT_FOUND。
+//      有第二份就会漂移，而漂移的表现是某个文件没装进 profile、插件启动即 ERR_MODULE_NOT_FOUND；
+//   4. 两份脚本的「旧技能清理表」逐项相同（ps1 的 `$staleName`、sh 的 `stale_name`）—— 装技能是「先删后拷」，
+//      仓库里删掉或改名的技能只有写在表里才会从 $DSH_HOME/skills 清掉；两边各写一份，2026-12-25 retro 并进 reflect
+//      时就漂成 ps1 有、sh 没有。
 // 退出码：0 通过（可带 WARN）/ 1 有 ERROR / 2 读不到安装脚本。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,6 +77,30 @@ if (fs.existsSync(subRoot)) {
     const rel = `subplugins/${entry.name}`;
     if (!fs.existsSync(path.join(root, rel, 'package.json'))) continue;
     if (!planned.has(rel)) errors.push(`${rel} 有 package.json，但不在部署计划里 —— 装了也不会被部署`);
+  }
+}
+
+// 5. 两份安装脚本的旧技能清理表必须逐项相同。
+function parsePsStale(text) {
+  const m = text.match(/foreach\s*\(\s*\$staleName\s+in\s+@\(([^)]*)\)/);
+  if (!m) return null;
+  return m[1].split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+}
+function parseShStale(text) {
+  const m = text.match(/for\s+stale_name\s+in\s+([^;]+?)\s*;\s*do\b/);
+  if (!m) return null;
+  return m[1].split(/\s+/).filter(Boolean);
+}
+const psStale = parsePsStale(scripts['install.ps1']);
+const shStale = parseShStale(scripts['install.sh']);
+if (!psStale) errors.push('install.ps1 里找不到旧技能清理表（foreach ($staleName in @(...))）—— 删掉或改名的技能不会从安装目录清掉');
+if (!shStale) errors.push('install.sh 里找不到旧技能清理表（for stale_name in …; do）—— 删掉或改名的技能不会从安装目录清掉');
+if (psStale && shStale) {
+  const onlyPs = psStale.filter((x) => !shStale.includes(x));
+  const onlySh = shStale.filter((x) => !psStale.includes(x));
+  if (onlyPs.length || onlySh.length) {
+    const parts = [...onlyPs.map((x) => `install.ps1 独有 ${x}`), ...onlySh.map((x) => `install.sh 独有 ${x}`)];
+    errors.push(`两份安装脚本的旧技能清理表不一致：${parts.join('；')} —— 漂移的话旧技能会留在安装目录里，/旧名 仍可被敲出来`);
   }
 }
 

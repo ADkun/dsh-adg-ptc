@@ -235,7 +235,7 @@ AGENTS.md 是 agent 工具链按目录自动注入的入口共识：执行者进
 
 1. `docs/glossary.md`（术语唯一家，≤200 行，住所属单元的 docs/）：只写术语的规范名 + 定义 + 禁用/易混词；禁放实现细节、设计决策或规格（那属于 design.md / adr）。会话中每敲定一个术语就地增补，不攒批。多上下文时在治理域根 `docs/glossary-map.md`（≤60 行）指向各上下文自己的 `docs/glossary.md`；单上下文不建 map。
 2. `docs/adr/NNNN-slug.md`（决策日志，append-only，每篇 ≤80 行，住所属单元的 docs/adr/）：记「为什么当初这么选」，一次决策一条、编号递增、写后不改；被推翻时新写一条、其 status 标 superseded 并指向旧号。design.md / roadmap.md 只引 `adr-0007` 句柄，禁复述其内容。ADR 概念词按惯例写大写「ADR」，但目录/文件名一律小写。
-3. `docs/coding-standards.md`（每仓一份，住治理域根 docs/，≤200 行，评审期加载）：只收「判断类、无法机检」的编码/评审规则（跨文件一致性、「与周边风格一致」等）；凡能机检的（禁用 API、导入形状、文件位置、固定语法）一律落成 linter / CI / pre-commit，不写进本文件（retro 沉淀规则时按此分流）。
+3. `docs/coding-standards.md`（每仓一份，住治理域根 docs/，≤200 行，评审期加载）：只收「判断类、无法机检」的编码/评审规则（跨文件一致性、「与周边风格一致」等）；凡能机检的（禁用 API、导入形状、文件位置、固定语法）一律落成 linter / CI / pre-commit，不写进本文件（reflect 沉淀规则时按此分流）。
 
 # 过程与状态文件（临时工作目录）
 

@@ -82,6 +82,8 @@ last_reviewed: 2026-10-05
 | D-6 | sh 回填手写清单 | 在 `install.sh` 里加一段 `for delegate_rel in …` | — | 机检：`check-subplugin-deploy` exit 1，报「`install.sh` 里还有第二份手写清单」 |
 | D-7 | ps1 回填手写清单 | 在 `install.ps1` 里加一段 `$tbFiles = @(` | — | 机检：`check-subplugin-deploy` exit 1，报「`install.ps1` 里还有第二份手写清单」 |
 | D-8 | 脚本不消费计划 | 删掉 `install.sh` 里调用 `tools/deploy-plan.mjs` 的那一段 | — | 机检：`check-subplugin-deploy` exit 1，报「`install.sh` 没有调用 tools/deploy-plan.mjs」 |
+| D-9 | 旧技能清理表漂移 | 只从 `install.sh` 的 `for stale_name in …` 删掉 `retro` | — | 机检：`check-subplugin-deploy` exit 1，报「两份安装脚本的旧技能清理表不一致：install.ps1 独有 retro」（2026-12-25 实测） |
+| D-10 | 旧技能清理表整张没了 | 把 `install.sh` 的 `for stale_name in …; do` 改成 `true; do` | — | 机检：`check-subplugin-deploy` exit 1，报「`install.sh` 里找不到旧技能清理表」（2026-12-25 实测） |
 | S-1 | 干净树上跑 | `node tools/check-section-order.mjs` | — | 机检：exit 0 |
 | S-2 | 夹心散了 | 把 `subplugins/skill-inject/index.mjs` 的 `SECTION_ORDER` 改成 101 | — | 机检：exit 1，契约值与「99 < 100 < 101」双报 |
 | S-3 | 新写者未登记 | 在任一模块 `index.mjs` 里加一处 `.section(` | — | 机检：exit 1，报未登记写者并打印写者计数 |
@@ -142,7 +144,7 @@ last_reviewed: 2026-10-05
 | 在 `install.ps1` / `install.sh` 中检索它们引用的仓库内路径，逐个 `Test-Path` | 每条被引用的仓库内路径都存在（当前五项：`preset/preset.yml`、`preset/agent.cordis.yml`、`preset/bundle.package.json`、`skills/`（遍历其下每个 `SKILL.md`）、`subplugins/delegate/`（`adg-delegate` 稳定副本的源））；任一条不存在即为**脱钩** | 人（改脚本后必做） |
 | 把一个包从目标 profile 的 `node_modules` 里挪走，重跑 `install.*` | 脚本必须**只报告、不写** `dsh.profile.bundles`（"写进列表"与"包装上了"必须同时成立）；对 profile 层遗留的旧 `- insert:` 挂载行同样**只报告、不代删**（脚本不猜用户手改过的文件） | 机检 |
 | **dsh 正在运行时**重跑 `install.*`（有变更需要重装依赖时） | `pnpm add link:` 失败（`os error 32` / `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`），脚本**如实报告并继续**；包已在位不算失败。判据：包不在位即被上一条挡住 | 机检 |
-| 两份安装脚本只消费部署计划 | `node tools/check-subplugin-deploy.mjs` | 机检：exit 0。三件 —— `deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）；`install.ps1` 与 `install.sh` 都调用 `tools/deploy-plan.mjs`；两份脚本里没有第二份手写清单（`$<键>Files = @(` / `for <键>_rel in` 都算） |
+| 两份安装脚本只消费部署计划且旧技能清理表一致 | `node tools/check-subplugin-deploy.mjs` | 机检：exit 0。四件 —— `deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）；`install.ps1` 与 `install.sh` 都调用 `tools/deploy-plan.mjs`；两份脚本里没有第二份手写清单（`$<键>Files = @(` / `for <键>_rel in` 都算）；两份脚本的旧技能清理表（`$staleName` / `stale_name`）逐项相同且都在 |
 
 **怎么发现脱钩**：脱钩的表现是"脚本复制成功、但目标侧少了一样东西"，而 `check-preset.mjs` 只看 composition 的文本，**天生看不见脱钩**。脱钩有两种形态，各有自己的机检载体。① **计划漏文件**（`deploy-plan` 算少了）——`node tools/deploy-plan.mjs --verify` 判文件在不在、相对 import 闭包有没有漏、包名是否唯一，`check-subplugin-deploy.mjs` 再判两份脚本确实消费了它（`check-preset.mjs` 只看 composition 的文本，**天生看不见这一类**）；② **拷了却没到**（计划对、目标侧仍缺）——`install.ps1` 尾部的「稳定副本 ↔ profile 副本」逐文件核对会报出来，并且**直接从稳定副本补齐**（`dsh plugin add` 对 manifest 里已有的依赖是空操作，补不了缺文件）。
 

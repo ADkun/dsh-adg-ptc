@@ -24,7 +24,7 @@
 - **`subplugins/bigger-choice/`** —— 仓库内部第一方子插件 `dsh-bigger-choice`（并入自上游同名插件）：**不注册工具**，纯客户端：把输入框模型选择器的下拉框放大（一屏多看到十几个模型），加「免费」「收藏」两枚可叠加筛选开关与行内收藏星标，并按价格从低到高排序；
 - **`subplugins/git-bash/`** —— 仓库内部第一方子插件 `dsh-git-bash`（并入自上游同名插件）：在**全局层注册工具 `bash`**，直接调用本机 Git Bash（`bash.exe`，路径可在插件页配置）执行命令 —— 会话里那个 `bash` 工具就是它供给的；
 - **`subplugins/maximize/`** —— 仓库内部第一方子插件 `dsh-maximize`（并入自上游同名插件）：**不注册工具**，纯客户端：在会话页最右侧贴一条边缘悬浮按钮，点击进入 / 退出全屏（全屏时隐藏顶栏、底栏输入框与左侧栏，ESC 也可退出）；
-- **`skills/`** —— 八十三份技能（其中 Cursor pstack 全量 60 个），装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者用 `skill` 工具按精确名加载任一技能、含仅用户调用的技能，也能用 `<技能名>/<相对路径>` 读技能目录内的 .md；写进委派 prompt 的仍是技能文件的**绝对路径**，要子代理先 `read` 再动手 —— 子代理没有 `skill` 工具）。分四组：
+- **`skills/`** —— 八十二份技能（其中 Cursor pstack 全量 60 个），装到 `${DSH_HOME:-~/.dsh}/skills/`，按**渐进式披露**承载可复用经验（用法：调度者用 `skill` 工具按精确名加载任一技能、含仅用户调用的技能，也能用 `<技能名>/<相对路径>` 读技能目录内的 .md；写进委派 prompt 的仍是技能文件的**绝对路径**，要子代理先 `read` 再动手 —— 子代理没有 `skill` 工具）。分四组：
   - **本仓库自建**：
     - `adg-browser-use` —— 给**拿到浏览器工具链的子代理**看：`cli.mjs` 用法、默认无头与换模式的不变量、登录墙人工协议、profile 是资产、标签页纪律、**必须完全权限**与三家浏览器的失败签名去哪看；
     - `adg-computer-use` —— 给**拿到桌面工具链的子代理**看：`${DSH_HOME:-~/.dsh}/desktop/cli.mjs` 的子命令（`screen` / `windows` / `uia` / `click` / `type` / `key` / `invoke` / `verify`）、**必须完全权限**（受限令牌的 Low 完整性级别会被 UIPI **静默**拦下，只认 `CHANGED=` / `CURSOR_LANDED=`、不认返回值）、UIA pattern 的可得性边界；
@@ -42,7 +42,6 @@
     - `code-review` —— 双轴审 diff：规范（本仓库标准 + 坏味道）与 Spec（是否忠实实现原需求），两个子代理并行；
     - `improve-codebase-architecture` —— 扫全库找「加深模块」的机会，出可视化 HTML 报告（`HTML-REPORT.md`），再挑一条逐层拷问；
     - `research` —— 对高可信一手资料调研，产出带引用的 Markdown，可丢后台跑；
-    - `retro` —— 一次编码会话后复盘，按严重程度提环境改进（导航 / 自动检查 / 规范 / 工具）；
     - `handoff` —— 把当前对话压成交接文档，交给另一个 agent 接着干；
     - `wait-what` —— 上一句没听懂就发它：让 agent 带上缺失上下文、用大白话（ASD-STE100）重讲；
     - `prototype` —— 先定分支（问「逻辑/状态对不对」读 `LOGIC.md`、问「长什么样」读 `UI.md`）再写一个**丢弃式**原型回答一个设计问题：逻辑分支是双击即开的单文件 HTML 分享 demo（纯 reducer/状态机/纯函数、域语言标签、自由试玩 + 引导流程）；UI 分支是同路由 `?variant=` 切换的约 3 个结构迥异变体 + 底部浮动切换条；不写测试、不接真库、答完把结论并回真码、原型本身进丢弃分支留作一手证据（附 `LOGIC.md` / `UI.md`；上游无 disable-model-invocation，故进模型侧技能目录）；
@@ -50,8 +49,8 @@
   - **随附依赖**（上面几份「薄壳」原文按名字把活委派给它们，缺了就跑不动，故一并收录）：
     - `domain-modeling` —— 主动打磨领域模型：挑战术语、边缘场景压测，就地更新 `glossary.md` 与 ADR（附 `ADR-FORMAT.md` / `GLOSSARY-FORMAT.md`）；
     - `codebase-design` —— 深模块设计共用语汇：小接口藏大行为、放在干净接缝、可经接口测试（附 `DEEPENING.md` / `DESIGN-IT-TWICE.md`）；
-    - `writing-for-agents` —— 写给 agent 看的文档的写法：skill、`AGENTS.md` / `CLAUDE.md`（`retro` 会调用；附 `SKILL-MECHANICS.md`）。
-  - **Cursor pstack**（[cursor/plugins](https://github.com/cursor/plugins) 的 pstack 0.15.51 @ `6e5454d3122958dd6a90e7299668a37cf2440ec3`，MIT（© Lauren Tan））：**全量 60 个技能、605 个源文件**，连 playbooks / references / scripts / setup-pstack 一起收；另把上游 `pstack/agents/` 的两份 persona 收进对应技能目录（`poteto-mode/poteto-agent.md`、`no-comments/comment-sicko.md`）。60 个目录的 `SKILL.md` 全部合法且全部 `disable-model-invocation: true`（用户 `/name` 手动可用，模型目录隐藏）。旧的 Matt 版 `tdd` / `teach` 已换成 pstack 版。
+    - `writing-for-agents` —— 写给 agent 看的文档的写法：skill、`AGENTS.md` / `CLAUDE.md`（`reflect` 会调用；附 `SKILL-MECHANICS.md`）。
+  - **Cursor pstack**（[cursor/plugins](https://github.com/cursor/plugins) 的 pstack 0.15.51 @ `6e5454d3122958dd6a90e7299668a37cf2440ec3`，MIT（© Lauren Tan））：**全量 60 个技能、605 个源文件**，连 playbooks / references / scripts / setup-pstack 一起收；另把上游 `pstack/agents/` 的两份 persona 收进对应技能目录（`poteto-mode/poteto-agent.md`、`no-comments/comment-sicko.md`）。60 个目录的 `SKILL.md` 全部合法且全部 `disable-model-invocation: true`（用户 `/name` 手动可用，模型目录隐藏）。旧的 Matt 版 `tdd` / `teach` 已换成 pstack 版；旧的 Matt 版 `retro` 已并进 `reflect`（`reflect` 的 DSH 适配版保留它独有的复盘往期会话与七类环境改进）。
     - 入口：`/poteto-mode` —— 22 本 playbook 的主控编排，会按步骤加载其它技能；`/poteto-help` 按处境查表；`/setup-pstack` 是只读说明页（DSH 的模型选择在 Adg 设置 → 子模型选择，没有 model-rule 文件）。
     - 24 条 `principle-*`、其余情境技能与全部 playbook 都在 `skills/`；每条 `SKILL.md` 的 description 是一句话入口。
     - 适配：`tools/pstack-adaptation/<slug>.patch` 是每条被改技能的 unified diff（相对上游原文）；`tools/pstack-upstream.lock.json` 记上游 commit、plugin version、每个源文件 sha256 与每个 DSH 输出 sha256。更新按 `.agents/skills/pstack-upgrade/SKILL.md` 走：`node tools/pstack-upstream.mjs check | plan <sha> | apply <sha>`。

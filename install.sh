@@ -358,8 +358,9 @@ done
 # 清掉已从仓库移除 / 改名的旧技能，免得旧安装里残留同名目录：
 #   elegant-framework     —— 不再随包分发（技能注入改由设置页从可用技能里选）；
 #   adg-session-handoff   —— 已从仓库删除；
-#   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）。
-for stale_name in elegant-framework adg-session-handoff adg-grill-me; do
+#   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）；
+#   retro                 —— 2026-12-25 已并进 reflect（复盘往期会话与七类环境改进搬进 reflect 正文）。
+for stale_name in elegant-framework adg-session-handoff adg-grill-me retro; do
   rm -rf "$root/skills/$stale_name"
 done
 skill_note="用户技能 -> $root/skills（$skill_count 个技能目录，整目录拷贝）"
