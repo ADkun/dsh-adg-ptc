@@ -20,6 +20,13 @@ node tools/check-skill-root.mjs
 node tools/check-dsh-compat.mjs
 node tools/check-dsh-compat.mjs --install <npm 前缀 | @deepseek-ai 目录 | dsh 包目录>
 node --test tools/check-dsh-compat.test.mjs      # 它的范围求值器与两条 CLI 判据
+# 升级前还要按升级指南逐版核对（check-dsh-compat 只核包名/engines，不核行为差异）：先加载 dsh-doc 技能、
+# 读它的 references/upgrading.md 选对 docs/upgrade-guide/v<T>/ 目录（v<T>=被离开的版本、非目标；prerelease
+# 目标另核目标自己的 v<T>/，逐条对照本仓代码）；修复→重启用→验证的顺序见随包分发的 dsh-upgrade-plugin 技能。
+# 下面几条把上面这段做成可复跑：
+node tools/check-dsh-dom.mjs                            # 9 个 dsh 提供的客户端 data-* 契约是否还在已装 dsh 里（--install 同上）
+node tools/check-dsh-upgrade-guide.mjs --from <被离开版本>   # 选对 v<T> 目录并逐条扫本仓（--install / --target 可选）
+node tools/precheck-upgrade.mjs --from <被离开版本> [--install <树>]   # 一键：按序 check-dsh-compat → check-dsh-dom → check-dsh-upgrade-guide，给一句结论
 # pstack 全量镜像的本地门（lock、60 个 SKILL.md、跨 skill 引用、Cursor-only 残留）与升级流程单测：
 node tools/pstack-upstream.mjs verify
 node --test tools/pstack-upstream.test.mjs
@@ -129,7 +136,9 @@ node tools/gen-preset-bundle.mjs
 | preset 源文件的静态合规 | 机检：`node tools/check-preset.mjs` | exit 0。**允许 WARN**；ERROR 的含义只有一个 —— 这次委派必然抛错。跑完读它自己打印的摘要行，**不要把读数写进文档**（取值范围与结构性判据都在脚本里，读数会漂） |
 | 子插件部署清单与源码一致 | 机检：`node tools/check-subplugin-deploy.mjs` | exit 0。四件：`deploy-plan` 自证（文件都在、import 闭包没漏、包名唯一）、`install.ps1` 与 `install.sh` 都调用它、两份脚本里没有第二份手写清单、两份脚本的旧技能清理表（`$staleName` / `stale_name`）逐项相同（删技能时两边都加，漂移的话旧目录会留在安装里）。ERROR = 那份计划或脚本漏了文件（装进 profile 必然启动即 `ERR_MODULE_NOT_FOUND`，插件不激活，只打一行 warning）。**改了任何 install.* 或给模块加删文件之后必跑** |
 | 技能根真能解析 | 机检：`node tools/check-skill-root.mjs` | exit 0。真实安装位置解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也对）、目录里其余技能都在 `tool-skill` 的 `excludedSkills` 里、拿不到 `profileContext` 时兜底不抛且指不到真实目录。`check-preset.mjs` 只扫形状，**这条表达式真解析出什么只有它看得见**（照抄 standard 的 `baseUrl` 会让整份 preset 变 broken） |
-| DSH 版本兼容 | 机检：`node tools/check-dsh-compat.mjs`（升级前加 `--install <候选安装树>`；它自己的用例 `node --test tools/check-dsh-compat.test.mjs`） | exit 0。20 份清单的 `engines.dsh` 逐字相同且接受这棵安装树的版本；preset、各 `cordis.patch.yml`、`dsh.client.inject` 与 `peerDependencies` 里点到的 `@deepseek-ai/*` 包名都在这棵树里存在。**它不是行为证明**：事件 / 服务 / DOM 契约 / config 键集靠各模块单测、`check-preset.mjs` 与升级指南 |
+| DSH 版本兼容 | 机检：`node tools/check-dsh-compat.mjs`（升级前加 `--install <候选安装树>`；它自己的用例 `node --test tools/check-dsh-compat.test.mjs`） | exit 0。20 份清单的 `engines.dsh` 逐字相同且接受这棵安装树的版本；preset、各 `cordis.patch.yml`、`dsh.client.inject` 与 `peerDependencies` 里点到的 `@deepseek-ai/*` 包名都在这棵树里存在。**它不是行为证明**：事件 / 服务 / DOM 契约 / config 键集靠各模块单测、`check-preset.mjs`、升级指南与 `tools/check-dsh-dom.mjs`（DOM 契约另钉） |
+| DSH 客户端 DOM 契约 | 机检：`node tools/check-dsh-dom.mjs`（升级后加 `--install <候选安装树>`；用例 `node --test tools/check-dsh-dom.test.mjs`） | exit 0。9 个 dsh 提供的 `data-*` 契约（chat-anchor-key / turn-tail / chat-flow / chat-turn / conversation-scroll / conversation-session / conversation-content / composer-seat / sidebar-list-area）在已装 dsh 的 `dsh-client-*/lib/client.js` 里都还在（kebab 或 dataset camel 任一命中）。缺一个 = 那处界面会静默失效；**不是行为证明**，只挡 DOM 契约被删/改名 |
+| 升级指南选取与逐条筛查 | 机检：`node tools/check-dsh-upgrade-guide.mjs --from <被离开版本>`（升级后加 `--install <候选安装树>`；用例 `node --test tools/check-dsh-upgrade-guide.test.mjs`） | exit 0 并列出「应用的指南目录」= `from <= vT < target` 的每个 `v<T>/` 加上 prerelease target 自己的 `v<T>/`（`v<T>` 是**被离开**的版本、不是目标），再逐条给候选/clear（命中>20 次的通用词略去）。它是**筛查不是门**：命中≠破坏，人工判断 |
 | 部署计划自身完整 | 机检：`node tools/deploy-plan.mjs --verify` | exit 0。文件都在、import 闭包没漏、包名唯一；`--list` 是「这一枚会带走哪些文件」的唯一读数源，两份安装脚本与核对都以它为准 |
 | 提示词段次序没散 | 机检：`node tools/check-section-order.mjs` | exit 0。100 < 810 在位、shadow 段号与 settings 的镜像逐项相等、每处 `.section(` 都在 `WRITERS` 表里登记过、delegate 的 persona 次序不是字面数字；super-power 不应再出现在 `WRITERS` 里 |
 | 覆盖层层号不打架 | 机检：`node tools/check-overlay-layers.mjs` | exit 0（跨包同号只给 WARN）。每个 `z-index` 都登记过、落在所属带里、同包不同选择器不同号；改界面新增层号必须先登记 |

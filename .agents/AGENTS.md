@@ -8,7 +8,7 @@
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
-| `dsh-upgrade` | 1 | 2026-12-24 | `knowledge/dsh-0.4.0-alpha.1-precheck.md` |
+| `dsh-upgrade` | 2 | 2026-12-26 | `knowledge/dsh-upgrade/` |
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |

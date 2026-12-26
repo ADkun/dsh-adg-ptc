@@ -108,7 +108,7 @@ export function satisfiesRange(versionText, range) {
 //   · npm 本地安装 / 我们的 _tmp 探针树：<prefix>/node_modules/@deepseek-ai/<包>（dsh 的兄弟）
 //   · npm 全局安装：<prefix>/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/<包>（dsh 自己的依赖）
 /** 把任意指向安装树的路径归一成搜包根列表（第一个命中 `dsh/package.json` 的目录当锚）。 */
-function packagesDirsOf(input) {
+export function packagesDirsOf(input) {
   let dir = resolve(input)
   if (existsSync(dir) && statSync(dir).isFile()) dir = dirname(dir)
   const candidates = [
@@ -127,7 +127,7 @@ function packagesDirsOf(input) {
   return undefined
 }
 
-function findInstall(arg) {
+export function findInstall(arg) {
   if (arg !== undefined) return packagesDirsOf(arg)
   if (process.env.DSH_ANCHOR) {
     const found = packagesDirsOf(process.env.DSH_ANCHOR)
