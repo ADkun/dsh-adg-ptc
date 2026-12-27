@@ -1,6 +1,6 @@
 # AGENTS.md — super-power（`adg-super-power` 超能开关）
 
-本模块是仓库的第十三枚第一方子插件：包名 `adg-super-power`，`cordis.patch.yml` 的行 id 与它同名。它把「超能」做成**逐会话**的开关 —— 开着的会话在 **agent/pre-step** 被追加一条 user 角色提醒（整份 `$DSH_HOME/adg-super-power.md`，包在 `<system-reminder>` 里），并在浏览器里于**输入框（composer 卡片）**四周显示一圈绿色光晕；点光晕即关，关掉的会话**换成同形同宽的灰色光晕**（可点回）。另有**键盘快捷键**（默认 `Ctrl+Alt+Shift+S`，可在「Adg 设置」里重新绑定 / 恢复默认）直接开关当前会话。状态只记「关」，因此跨 dsh 重启、跨机器导入的会话默认都是开的；开着的会话其子代理**实时**跟着开。设计细节在 [design.md](design.md)，判据在 [testing-guide.md](testing-guide.md)。
+本模块是仓库的第十三枚第一方子插件：包名 `adg-super-power`，`cordis.patch.yml` 的行 id 与它同名。它把「超能」做成**逐会话**的开关 —— 开着的会话在 **agent/pre-step** 被追加一条 user 角色提醒（整份 `$DSH_HOME/adg-super-power.md`，包在 `<system-reminder>` 里），并在浏览器里于**输入框（composer 卡片）**四周显示一圈随主题配色的状态光晕（开为主题色柔光，关为珍珠白微光）；点光晕即关，关掉的会话显示珍珠白微光（可点回）。另有**键盘快捷键**（默认 `Ctrl+Alt+Shift+S`，可在「Adg 设置」里重新绑定 / 恢复默认）直接开关当前会话。状态只记「关」，因此跨 dsh 重启、跨机器导入的会话默认都是开的；开着的会话其子代理**实时**跟着开。设计细节在 [design.md](design.md)，判据在 [testing-guide.md](testing-guide.md)。
 
 它由两个半边组成：
 - **宿主半边** `index.mjs`：`agent/created` 时为每个 agent 建一份内存投影（`lib/projection.mjs` 的 `SuperPowerProjection`）并挂 `agent/pre-step` waterfall —— 每步入队前按开关与投影状态往 `decision.messages` 追加一条 user 提醒（整份正文或 follow/stop 一句话）；另开同源路由 `/api/adg-super-power/session`（读写某会话的开关）与 `/api/adg-super-power/config`（`GET` 当前快捷键的结构化载荷，见 `shortcutPayload()`）。
@@ -31,7 +31,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | R4 | 状态文件**只记「关」**（`{"v":1,"off":{"<sessionId>":<ms>}}`），上限 500 条按时刻淘汰；禁止改成"记开"。 | 记「开」会让表随使用无界增长（每个新会话一行），而「关」是明确动作、量级天然有限；默认开也是用户定稿的口径（历史会话一起生效，不搞装机扫目录）。 | `lib/state.mjs` 的 `toggleOff` / `trimOff`；`test/state.test.mjs` |
 | R5 | 子代理判据**只走一层且实时求值**：`origin === 'subagent'` 且 `parentSession` 存在 → 取父会话**此刻**的开关。禁止缓存成"出生快照"。 | 父会话中途关掉超能，正在跑的子代理应当立刻跟着停发这条提醒；缓存会让它继续背着。 | `lib/state.mjs` 的 `effectiveFor`；`test/state.test.mjs` 的「父会话开回来，下一次求值就跟着开」用例 |
 | R6 | 光晕必须由**真元素**承受点击。禁止只用 CSS `outline` / `box-shadow` 当点击目标。 | `outline` 那一圈不接点击，点上去会穿过到下面的内容 —— 看起来能点、其实点不着。所以装饰层 `pointer-events:none`，接点击的是四条真 `div`。 | `client.js` 的 `ensureDom` / `onBandClick`；`test/client.test.mjs` 的点击用例 |
-| R7 | 关闭态是**与开启态同形同宽的灰色光晕**（1.5px 描边 `rgba(148,163,184,.95)` + 18px 外发光 `.42`，只换颜色），悬停转绿并浮出「超能已关 · 点开」；不新增任何常驻控件（图标、按钮、设置项都不加）。 | 用户定稿两条：①不做常驻控件、关闭是常态；②第一版做成 1px 灰线后实测"关掉以后基本看不见，除非 hover" —— 形状不变只换色，既保住"关闭是常态"的分量，又始终看得见这里可以点回来。 | `client.js` 的 `CSS`（`[data-on="0"]` 那一档）；`test/client.test.mjs` 的 CSS 形状用例 |
+| R7 | 开启态为**主题色柔光**（`var(--dsw-alias-state-success-primary,#22c55e)` 三层贴边 `box-shadow`、无粗硬描边），关闭态为同位置低亮**珍珠白微光**（`var(--dsw-alias-label-primary,#f9fafb)` 更低不透明度）；光晕外扩离开卡片自带边框（圆角卡外扩 4px、同心圆角 r+4，直角卡外扩 3px、保持 0px 直角），悬停光晕加强并转主题色、浮出提示；四条 12px 命中带覆盖光晕外缘且 hover 不铺色块；不新增任何常驻控件（图标、按钮、设置项都不加）。 | 2026-12-27 用户从 3 案原型中选定 C「纯净光晕」，已在真实 rhine-lab 页面注入实测；旧 1px 硬描边 + 18px 灰蓝雾与皮肤的直角 1px 墨框、-9px 四角裁切方块及青柠主题冲突。主题变量保证原生绿 / 皮肤青柠自适应（`--dsw-*` 由主题设在 body 上，光晕 append 到 body 直接继承，纯 CSS var 兜底）。用户定稿的两条前提不变：不做常驻控件、关闭是常态；同位置同光形换色与亮度保证关态仍可见、可点回。 | `client.js` 的 `CSS` / `radiusOf` / `layout`；`test/client.test.mjs` 的 CSS 契约与几何用例 |
 | R8 | 浏览器半边只认公开 DOM 契约（`[data-conversation-content]` / `[data-conversation-session]` 取会话 id，`[data-composer-card]` 取输入框几何与圆角），禁止 import dsh 内部模块、禁止读别的插件的私有状态。 | 那是唯一跨版本稳定的接口；读内部模块会在升级时静默碎掉。另：光晕只裹输入框，不裹整页 —— 用户看过实物后的定稿。 | `client.js` 顶部注释；`test/client.test.mjs` 的假 DOM 只提供这三个契约 |
 | R9 | 禁止写死本机绝对路径或用户根。 | 默认路径按 `DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh` 逐级拼（`lib/state.mjs` 的 `homeDir`）。 | `lib/state.mjs` |
 | R10 | 禁止为装插件杀进程或重启正在跑的 dsh。 | dsh 在跑时 pnpm 报 `os error 32` 是**预期**；安装脚本如实报告并继续。 | `install.*` 的 2b / 4c 段 |
@@ -68,6 +68,6 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | **只**改 `defaults/adg-super-power.txt`（出厂种子） | **重跑 `install.*` 即覆盖**：安装每次都用种子整份覆盖 `$DSH_HOME/adg-super-power.md`，下一轮即生效、不用重启 | 重跑安装 → 看 `$DSH_HOME/adg-super-power.md` 与仓库种子逐字相同 |
 | 只改 `$DSH_HOME/adg-super-power.md` 的正文 | **下一步 pre-step 就生效，不用重启**（按 mtime 缓存现读）；但下次 `install.*` 会被种子覆盖，长期定制请改种子 | 改一行 → 下一条消息里看那条提醒的正文是否变了（正文变会带「取代早先版本」重发整份） |
 | 只改设置页里的「超能快捷键」 | **保存即生效、不用重启**：`/config` 每次现读 `adg-settings.json`；已打开会话靠 `adg:settings:saved` 事件重取 | 改绑定 → 回到会话按新组合键看光晕切换 |
-| 只改某个会话的开关（点光晕 / 快捷键） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕变同形灰光 → 再点回来 → 重启 dsh 后该会话仍是关的 |
+| 只改某个会话的开关（点光晕 / 快捷键） | **下一轮请求就生效，不用重启**；界面状态即时变 | 点关 → 光晕转关闭态微光 → 再点回来 → 重启 dsh 后该会话仍是关的 |
 | `skills/verif/SKILL.md`（用户技能，不属本插件） | **重跑一次 `install.*`（技能目录整目录拷）+ 新会话**；它不进任何注入清单，只供用户 `/verif` 手动调用 | 新会话里 `/verif` 看正文 |
 | 本模块任何 `.md` 文档 | 立即生效（只是文件） | 按 `adg-doc-criterion` 技能自检 |

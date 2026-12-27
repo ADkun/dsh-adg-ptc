@@ -1,14 +1,14 @@
-// adg-super-power 的浏览器半边：给「开着超能」的会话在**输入框（composer 卡片）**四周画一圈绿色
-// 光晕；点光晕即关，关掉后原地换成**同形同宽的灰色光晕**（用户定稿：不做常驻控件，但关闭态也要
+// adg-super-power 的浏览器半边：给「开着超能」的会话在**输入框（composer 卡片）**四周画一圈随主题
+// 配色的光晕（开为主题色柔光，关为珍珠白微光）；点光晕即关（用户定稿：不做常驻控件，但关闭态也要
 // 看得见 —— 一道几乎隐形的细线等于告诉用户"这里没有可以点的东西"）。
 //
 // 只认公开 DOM 契约：会话 id 从 [data-conversation-content] 读（id 在它自己身上或祖先的
-// [data-conversation-session] 上）；画在哪由 [data-composer-card] 的矩形决定（它自带圆角，
-// 光晕沿同一个圆角走）。不读别的插件的内部，不 import dsh 的任何模块。
+// [data-conversation-session] 上）；画在哪由 [data-composer-card] 的矩形与圆角决定（光晕按卡片
+// 圆角外扩几像素，离开卡片自带的边框）。不读别的插件的内部，不 import dsh 的任何模块。
 //
 // 为什么光晕是**真元素**而不是 CSS outline：outline 那一圈不接点击，点上去会穿过到下面的内容。
-// 所以热闹的部分（1.5px 绿描边 + 外发光）是 pointer-events:none 的装饰层，真正接点击的是贴在
-// 矩形**外面**的 6px 四条命中带 —— 贴在外面是为了不挡滚动条与拖选。
+// 所以柔光本身是 pointer-events:none 的装饰层，真正接点击的是贴在卡片矩形**外面**的 12px 四条
+// 命中带（覆盖外扩后的光环亮芯且不侵入卡片内部）—— 贴在外面是为了不挡滚动条与拖选。
 //
 // 只在输入框确实露在最上面时才画：手机端把左边栏收成抽屉时，抽屉连同遮罩会整块盖住输入框，
 // 那圈固定定位的光晕会浮到抽屉之上、把侧边栏糊住。所以每次重画前先用 elementFromPoint 问「卡片正中
@@ -29,14 +29,15 @@ window.__ModuleLoader__.load({
     const SESSION_SEL = '[data-conversation-session]';
     const SESSION_ATTR = 'data-conversation-session';
     // 抽屉开合只会改这两个属性（挂在 AppFrame 上）。它们本身**不参与判定**，只用来把重画提前到属性
-    // 一变的那一帧 —— 否则要等 600ms 轮询，展开侧栏的瞬间绿光晕会在侧边栏上残留小半秒、命中带也会
+    // 一变的那一帧 —— 否则要等 600ms 轮询，展开侧栏的瞬间光晕会在侧边栏上残留小半秒、命中带也会
     // 短暂压在上面吞点击。真被改名也不影响正确性：判定永远走 elementFromPoint，最坏退化成 600ms 轮询。
     const SIDEBAR_ATTRS = ['data-sidebar-collapsed', 'data-sidebar-drawer'];
     const RING_ATTR = 'data-adg-sp-ring';
     const BAND_ATTR = 'data-adg-sp-band';
     const HINT_ATTR = 'data-adg-sp-hint';
     const STYLE_ID = 'adg-super-power-style';
-    const BAND_PX = 6;
+    // 命中带贴在卡片外 12px：完整覆盖外扩后的光环亮芯，又不侵入卡片内部。
+    const BAND_PX = 12;
     const TICK_MS = 600;
     // 比这还窄/矮就不画（面板收起、分栏拖拽中的中间态），免得出现一条莫名其妙的细线。
     // 高度门槛压到 40px：输入框单行时实测只有 80~98px，卡在 80 会在某些主题下"看得见框却看不见光晕"。
@@ -51,23 +52,22 @@ window.__ModuleLoader__.load({
     // 手机端展开边栏抽屉时它是整块盖住输入框的（自带层号比这里高）；那种情况不靠压层号解决，交给
     // 下面 covered() 的「被盖住就不画」闸门兜住。
     const CSS = [
-      '[data-adg-sp-ring]{position:fixed;box-sizing:border-box;border-radius:12px;pointer-events:none;z-index:30;transition:border-color .16s linear,box-shadow .16s linear}',
-      '[data-adg-sp-ring][data-on="1"]{border:1.5px solid #22c55e;box-shadow:0 0 18px rgba(34,197,94,.45)}',
-      '[data-adg-sp-ring][data-on="0"]{border:1.5px solid rgba(148,163,184,.95);box-shadow:0 0 18px rgba(148,163,184,.42)}',
-      '[data-adg-sp-ring][data-on="0"][data-hover="1"]{border-color:#22c55e;box-shadow:0 0 18px rgba(34,197,94,.40)}',
+      '[data-adg-sp-ring]{position:fixed;box-sizing:border-box;border:0;background:transparent;border-radius:12px;pointer-events:none;z-index:30;transition:box-shadow .16s linear}',
+      '[data-adg-sp-ring][data-on="1"]{box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 68%,transparent),0 0 12px 0 color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 32%,transparent),0 0 32px -4px color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 26%,transparent)}',
+      '[data-adg-sp-ring][data-on="0"]{box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-label-primary,#f9fafb) 40%,transparent),0 0 10px 0 color-mix(in srgb,var(--dsw-alias-label-primary,#f9fafb) 20%,transparent),0 0 26px -4px color-mix(in srgb,var(--dsw-alias-label-primary,#f9fafb) 14%,transparent)}',
+      '[data-adg-sp-ring][data-on="1"][data-hover="1"],[data-adg-sp-ring][data-on="0"][data-hover="1"]{box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 90%,transparent),0 0 14px 0 color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 42%,transparent),0 0 36px -3px color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 34%,transparent)}',
       '[data-adg-sp-band]{position:fixed;z-index:31;background:transparent}',
       '[data-adg-sp-band][data-readonly="0"]{cursor:pointer}',
       '[data-adg-sp-band][data-readonly="1"]{cursor:default}',
-      '[data-adg-sp-band][data-on="0"][data-hover="1"]{background:rgba(34,197,94,.16)}',
-      '[data-adg-sp-hint]{position:fixed;z-index:32;pointer-events:none;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#b6e3c6;background:rgba(9,12,10,.92);border:1px solid rgba(34,197,94,.38);border-radius:6px;padding:4px 8px;white-space:nowrap;opacity:0;transition:opacity .12s linear}',
+      '[data-adg-sp-hint]{position:fixed;z-index:32;pointer-events:none;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dsw-alias-label-primary,#c8d3dd);background:var(--dsw-specific-tip,rgba(24,26,30,.96));border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 38%,transparent);border-radius:6px;padding:4px 8px;white-space:nowrap;opacity:0;transition:opacity .12s linear}',
       '[data-adg-sp-hint][data-show="1"]{opacity:1}',
-      '[data-adg-sp-hint][data-on="0"]{border-color:rgba(148,163,184,.35);color:#c8d3dd}',
+      '[data-adg-sp-hint][data-on="0"]{border-color:var(--dsw-alias-border-l2,rgba(148,163,184,.35))}',
     ].join('\n');
 
     // ─────────────────────────── 纯函数（无 DOM，导出给单测） ───────────────────────────
 
     /**
-     * 四条命中带：贴在目标矩形（输入框）**外面** 6px；贴到视口边（外面没地方）时退回内侧。
+     * 四条命中带：按传入 thickness 贴在目标矩形（输入框）**外面**（缺省用 BAND_PX）；贴到视口边（外面没地方）时退回内侧。
      * 返回 [{ side, left, top, width, height }]，side 依次是 top / bottom / left / right。
      */
     function bandsOf(rect, view, thickness) {
@@ -286,16 +286,16 @@ window.__ModuleLoader__.load({
         return doc.querySelector(COMPOSER_SEL);
       }
 
-      /** 卡片自己的圆角（28px 之类）照搬到光晕上；拿不到就退回 CSS 里的 12px。 */
+      /** 卡片自己的圆角数值 px：0 是合法直角，原样返回 0；抛错、NaN、负数才退回 12。 */
       function radiusOf(node) {
         try {
           const computed = win && typeof win.getComputedStyle === 'function' ? win.getComputedStyle(node) : null;
-          const radius = computed && computed.borderRadius;
-          if (typeof radius === 'string' && radius !== '' && radius !== '0px') return radius;
+          const value = parseFloat(computed && computed.borderRadius);
+          if (Number.isFinite(value) && value >= 0) return value;
         } catch (error) {
           // 取不到计算样式不影响画框：用兜底圆角。
         }
-        return '12px';
+        return 12;
       }
 
       function place(node, box, radius) {
@@ -340,7 +340,7 @@ window.__ModuleLoader__.load({
         const composer = content === null ? null : findComposer(content);
         el = composer;
         let box = null;
-        let radius = '12px';
+        let radius = 12;
         if (composer !== null && typeof composer.getBoundingClientRect === 'function') {
           const measured = composer.getBoundingClientRect();
           if (measured && (Number(measured.width) || 0) >= MIN_WIDTH && (Number(measured.height) || 0) >= MIN_HEIGHT) {
@@ -357,7 +357,10 @@ window.__ModuleLoader__.load({
           for (const band of bands) band.node.style.cssText = 'display:none';
           return;
         }
-        place(ring, box, radius);
+        const gap = radius === 0 ? 3 : 4;
+        const ringBox = { left: box.left - gap, top: box.top - gap, width: box.width + gap * 2, height: box.height + gap * 2 };
+        const ringRadius = (radius === 0 ? 0 : radius + gap) + 'px';
+        place(ring, ringBox, ringRadius);
         const boxes = bandsOf(box, { width: win.innerWidth, height: win.innerHeight }, BAND_PX);
         for (const band of bands) {
           let found = null;
@@ -374,7 +377,7 @@ window.__ModuleLoader__.load({
           place(band.node, found);
         }
         // 提示浮在输入框上沿之外，别盖住正在打的字；顶上没地方就压在内侧。
-        const above = Number(box.top) - 26;
+        const above = Number(box.top) - 34;
         hint.style.cssText = 'left:' + (Number(box.left) + 12) + 'px;top:' + (above >= 8 ? above : Number(box.top) + 8) + 'px';
       }
 

@@ -1,5 +1,5 @@
 // 浏览器半边的用例：几何（四条命中带贴外/贴边退回内侧）、答复解析、悬停文案，
-// 以及真跑一次 mount —— 拿到绿光晕、点一下变同形灰光晕、悬停浮出提示、子代理会话只读。
+// 以及真跑一次 mount —— 拿到开启态主题色光晕、点一下转关闭态微光、悬停浮出提示、子代理会话只读。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -137,8 +137,8 @@ class Win {
   clearInterval(id) { this._intervals.delete(id); }
   requestAnimationFrame(fn) { fn(0); return ++this._tid; }
   getComputedStyle(node) {
-    const radius = node && typeof node.getAttribute === 'function' && node.getAttribute('data-composer-card') !== null ? '28px' : '0px';
-    return { borderRadius: radius };
+    const isCard = node && typeof node.getAttribute === 'function' && node.getAttribute('data-composer-card') !== null;
+    return { borderRadius: isCard ? (node._radius || '28px') : '0px' };
   }
   addEventListener(t, h) {
     if (!this._listeners.has(t)) this._listeners.set(t, []);
@@ -168,6 +168,7 @@ function scene(options) {
     seat.setAttribute('data-composer-seat', '');
     card = doc.createElement('div');
     card.setAttribute('data-composer-card', '');
+    card._radius = opts.radius || '28px';
     card._rect = { left: 260, top: 560, right: 1160, bottom: 640, width: 900, height: 80 };
     seat.appendChild(card);
     doc.body.appendChild(seat);
@@ -188,6 +189,34 @@ function fakeFetch(answer) {
 function bandNode(m, side) {
   const found = m.dom().bands.filter((b) => b.side === side)[0];
   return found.node;
+}
+
+function styleProps(node) {
+  const out = {};
+  for (const part of node.style.cssText.split(';')) {
+    const i = part.indexOf(':');
+    if (i > 0) out[part.slice(0, i)] = part.slice(i + 1);
+  }
+  return out;
+}
+
+function rectOf(node) {
+  const p = styleProps(node);
+  const left = parseFloat(p.left);
+  const top = parseFloat(p.top);
+  const width = parseFloat(p.width);
+  const height = parseFloat(p.height);
+  return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
+function ruleBody(css, selector) {
+  for (const rule of css.split('}')) {
+    const i = rule.indexOf('{');
+    if (i < 0) continue;
+    const sels = rule.slice(0, i).split(',').map((s) => s.trim());
+    if (sels.includes(selector)) return rule.slice(i + 1);
+  }
+  return '';
 }
 
 test('bandsOf：四条带贴在矩形外面 6px', () => {
@@ -259,14 +288,88 @@ test('stateOf / hintFor：形状不对当「不知道」；继承态说明只读
   assert.equal(c.hintFor({ on: true, inherited: false }, true), '超能 · 切换中');
 });
 
-test('CSS：关闭态与开启态同形同宽、只换颜色（灰底 → 悬停转绿）', () => {
+test('CSS：开启/关闭态用主题变量三层柔光，命中带 hover 不铺底色而光晕悬停变强', () => {
   const css = c.CSS;
-  assert.match(css, /\[data-on="1"\]\{[^}]*border:1\.5px solid #22c55e[^}]*box-shadow:0 0 18px/);
-  assert.match(css, /\[data-on="0"\]\{[^}]*border:1\.5px solid rgba\(148,163,184,[^)]*\)[^}]*box-shadow:0 0 18px/);
-  assert.match(css, /\[data-on="0"\]\[data-hover="1"\]\{[^}]*border-color:#22c55e/);
+  const ringOn = '[data-adg-sp-ring][data-on="1"]';
+  const ringOff = '[data-adg-sp-ring][data-on="0"]';
+  const onBody = ruleBody(css, ringOn);
+  const offBody = ruleBody(css, ringOff);
+  assert.ok(onBody.includes('var(--dsw-alias-state-success-primary,#22c55e)'), '开启态用主题成功色变量');
+  assert.equal(onBody.split('color-mix(').length - 1, 3, '开启态是三层 box-shadow 柔光');
+  assert.ok(!onBody.includes('border:'), '开启态不画硬描边');
+  assert.ok(offBody.includes('var(--dsw-alias-label-primary,#f9fafb)'), '关闭态用 label-primary 变量');
+  assert.ok(offBody.includes('box-shadow:') && !offBody.includes('box-shadow:none'), '关闭态有可见外发光');
+  assert.ok(!css.includes('rgba(148,163,184,.95)'), '不再有旧灰边');
+  assert.ok(!/box-shadow:0 0 18px/.test(css), '不再有旧 18px 灰雾');
+
+  // 「不发生」：命中带除透明底外不铺任何背景色（含 hover）；
+  // 「发生」：cursor:pointer 仍在，且悬停时 ring 光效相对非悬停发生变化并转主题成功色。
+  const bandBodies = [];
+  for (const rule of css.split('}')) {
+    const i = rule.indexOf('{');
+    if (i < 0) continue;
+    if (rule.slice(0, i).split(',').some((s) => s.trim().startsWith('[data-adg-sp-band'))) bandBodies.push(rule.slice(i + 1));
+  }
+  assert.ok(bandBodies.length >= 1);
+  for (const body of bandBodies) {
+    for (const decl of body.split(';')) {
+      if (decl.trim().startsWith('background')) assert.equal(decl.trim(), 'background:transparent');
+    }
+  }
+  assert.ok(css.includes('[data-adg-sp-band][data-readonly="0"]{cursor:pointer}'));
+  const hoverOn = ruleBody(css, '[data-adg-sp-ring][data-on="1"][data-hover="1"]');
+  const hoverOff = ruleBody(css, '[data-adg-sp-ring][data-on="0"][data-hover="1"]');
+  assert.ok(hoverOn && hoverOff && hoverOn === hoverOff, '开与关悬停时都有 ring 光效规则');
+  assert.ok(boxShadowOf(hoverOn) !== boxShadowOf(onBody), '悬停光晕与开启态非悬停光效不同');
+  assert.ok(boxShadowOf(hoverOff) !== boxShadowOf(offBody), '关闭态悬停光晕与关闭态非悬停光效不同');
+  assert.ok(hoverOff.includes('var(--dsw-alias-state-success-primary,#22c55e)'), '关闭态悬停转主题色');
 });
 
-test('mount：开着画绿光晕；点一下写关、立刻变灰色光晕；悬停浮出提示', async () => {
+function boxShadowOf(body) {
+  const m = /box-shadow:([^;]*)/.exec(body);
+  return m ? m[1] : '';
+}
+
+test('mount：光晕外扩离开卡片边框（28px 圆角外扩 4px，0px 直角外扩 3px 且保持 0px）', async () => {
+  const round = scene({ radius: '28px' });
+  const m1 = c.mount({ doc: round.doc, win: new Win(), fetchImpl: fakeFetch({ ok: true, on: true, source: 'self' }).fetchImpl });
+  await tick();
+  const p1 = styleProps(m1.dom().ring);
+  assert.deepEqual([p1.left, p1.top, p1.width, p1.height, p1['border-radius']], ['256px', '556px', '908px', '88px', '32px']);
+  m1.dispose();
+
+  const square = scene({ radius: '0px' });
+  const m0 = c.mount({ doc: square.doc, win: new Win(), fetchImpl: fakeFetch({ ok: true, on: true, source: 'self' }).fetchImpl });
+  await tick();
+  const p0 = styleProps(m0.dom().ring);
+  assert.deepEqual([p0.left, p0.top, p0.width, p0.height, p0['border-radius']], ['257px', '557px', '906px', '86px', '0px']);
+  m0.dispose();
+});
+
+test('mount：光环亮芯落在命中带覆盖内，且四条带不侵入卡片内部（开与关都可点）', async () => {
+  for (const radius of ['28px', '0px']) {
+    for (const initialOn of [true, false]) {
+      const s = scene({ radius });
+      const m = c.mount({ doc: s.doc, win: new Win(), fetchImpl: fakeFetch({ ok: true, on: initialOn, source: 'self' }).fetchImpl });
+      await tick();
+      assert.equal(m.dom().ring.getAttribute('data-on'), initialOn ? '1' : '0');
+      const ring = rectOf(m.dom().ring);
+      const bySide = {};
+      for (const b of m.dom().bands) bySide[b.side] = rectOf(b.node);
+      assert.ok(bySide.top.bottom <= 560, 'top 带不侵入卡片内部');
+      assert.ok(bySide.bottom.top >= 640, 'bottom 带不侵入卡片内部');
+      assert.ok(bySide.left.right <= 260, 'left 带不侵入卡片内部');
+      assert.ok(bySide.right.left >= 1160, 'right 带不侵入卡片内部');
+      assert.ok(ring.top - 1 >= bySide.top.top && ring.top + 1 <= bySide.top.bottom, '上沿亮芯被 top 带覆盖');
+      assert.ok(ring.bottom - 1 >= bySide.bottom.top && ring.bottom + 1 <= bySide.bottom.bottom, '下沿亮芯被 bottom 带覆盖');
+      assert.ok(ring.left - 1 >= bySide.left.left && ring.left + 1 <= bySide.left.right, '左沿亮芯被 left 带覆盖');
+      assert.ok(ring.right - 1 >= bySide.right.left && ring.right + 1 <= bySide.right.right, '右沿亮芯被 right 带覆盖');
+      m.dispose();
+    }
+  }
+});
+
+test('mount：开着画主题色光晕；点一下写关、立刻转关闭态微光；悬停浮出提示', async () => {
   const s = scene();
   const win = new Win();
   let answer = { ok: true, on: true, source: 'self' };
@@ -299,9 +402,9 @@ test('mount：开着画绿光晕；点一下写关、立刻变灰色光晕；悬
   assert.equal(posts.length, 1);
   assert.deepEqual(JSON.parse(posts[0].init.body), { id: 'S1', on: false });
   assert.equal(m.dom().ring.getAttribute('data-on'), '0');
-  // 光晕的框跟着输入框卡片走（left:260px），并沿用卡片自己的圆角（28px）。
-  assert.equal(m.dom().ring.style.cssText.includes('left:260px'), true);
-  assert.equal(m.dom().ring.style.cssText.includes('border-radius:28px'), true);
+  // 光晕框外扩在输入框卡片外 4px，圆角随卡片半径 +4。
+  assert.equal(m.dom().ring.style.cssText.includes('left:256px'), true);
+  assert.equal(m.dom().ring.style.cssText.includes('border-radius:32px'), true);
 
   top.dispatch('mouseenter');
   assert.equal(m.dom().hint.textContent, '超能已关 · 点开');
@@ -445,7 +548,7 @@ test('mount：按快捷键即切换当前会话（等同点光晕）；不匹配
   await tick();
   assert.equal(fake.calls.filter((call) => call.init && call.init.method === 'POST').length, 0, 'event.repeat 不触发');
 
-  // 命中的组合：发一次 POST {id,on:false}，光晕转灰。
+  // 命中的组合：发一次 POST {id,on:false}，光晕转关闭态微光。
   fireWindow(win, 'keydown', { code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true, metaKey: false });
   await tick();
   await tick();
