@@ -41,12 +41,12 @@ export const name = "subagent-mgm";
 
 /** Order the subagent catalog by creation time, newest first (behaviour 1). */
 const DEFAULT_NEWEST_FIRST = true;
-/** Open a right-sidebar panel for a subagent that starts running (behaviour 2). */
-const DEFAULT_AUTO_OPEN = true;
-/** Close that panel again when the subagent stops running. */
-const DEFAULT_AUTO_CLOSE = true;
-/** Bring an already open panel forward; off means never steal focus. */
-const DEFAULT_REVEAL = true;
+/** Open a right-sidebar panel for a subagent that starts running (behaviour 2). Off by default; the user opts in on the Settings page. */
+const DEFAULT_AUTO_OPEN = false;
+/** Close that panel again when the subagent stops running. Off by default, like auto-open. */
+const DEFAULT_AUTO_CLOSE = false;
+/** Bring an already open panel forward; off means never steal focus. Off by default, like auto-open. */
+const DEFAULT_REVEAL = false;
 /** Tell a parent why its subagent stopped, from the subagent's own log (behaviour 5). */
 const DEFAULT_FAILURE_REASON = true;
 

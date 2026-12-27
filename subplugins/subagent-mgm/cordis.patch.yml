@@ -11,7 +11,7 @@
       name: 'dsh-subagent-mgm'
       config:
         newestFirst: true
-        autoOpen: true
-        autoClose: true
-        reveal: true
+        autoOpen: false
+        autoClose: false
+        reveal: false
         failureReason: true

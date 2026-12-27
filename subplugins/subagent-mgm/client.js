@@ -75,8 +75,8 @@ window.__ModuleLoader__.load({
 		const HOVER_ROWS = 4;
 		/** Every switch the settings page owns, in page order. */
 		const SETTING_FIELDS = ["newestFirst", "autoOpen", "autoClose", "reveal", "failureReason"];
-		/** Effective switches before the first host reply: the original behaviour. */
-		const DEFAULT_SETTINGS = Object.freeze({ newestFirst: true, autoOpen: true, autoClose: true, reveal: true, failureReason: true });
+		/** Effective switches before the first host reply: ordering and the failure diagnosis stay on; the automatic sidebar panels are opt-in. */
+		const DEFAULT_SETTINGS = Object.freeze({ newestFirst: true, autoOpen: false, autoClose: false, reveal: false, failureReason: true });
 		/**
 		 * Live view of the switches, shared by the catalog and the panel keeper.
 		 * The host route is the durable record; this snapshot is what the UI reads.
@@ -330,7 +330,7 @@ window.__ModuleLoader__.load({
 .smgm-refresh{border-radius:var(--dsw-radius-sm);color:inherit;cursor:pointer;background:0 0;border:0;flex:none;align-items:center;gap:3px;padding:3px 5px;display:inline-flex}
 .smgm-refresh:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}
 .smgm-dot{position:relative;display:inline-block;flex:none}
-.smgm-dot:after{content:"";position:absolute;inset:20%;border-radius:50%;background:currentColor}
+.smgm-dot:after{content:"";position:absolute;inset:20%;border-radius:var(--dsw-radius-lg,50%);background:currentColor}
 .smgm-dot[data-state=done]{color:var(--dsw-alias-state-success-primary)}
 .smgm-dot[data-state=idle]{color:var(--dsw-alias-state-idle-primary)}
 .smgm-spinner{flex:none;color:var(--dsw-alias-label-tertiary)}
@@ -340,34 +340,35 @@ window.__ModuleLoader__.load({
 .smgm-spinnerArc{stroke-dasharray:12 150;animation:smgm-state-dash 1.5s ease-in-out infinite}
 @keyframes smgm-state-spin{to{transform:rotate(360deg)}}
 @keyframes smgm-state-dash{0%{stroke-dasharray:12 150;stroke-dashoffset:0}50%{stroke-dasharray:24 150;stroke-dashoffset:-6}100%{stroke-dasharray:12 150;stroke-dashoffset:0}}
-@media (prefers-reduced-motion:reduce){.smgm-spinnerMotion,.smgm-spinnerArc{animation:none}.smgm-spinnerArc{stroke-dasharray:18 150;stroke-dashoffset:-3}
+@media (prefers-reduced-motion:reduce){.smgm-spinnerMotion,.smgm-spinnerArc{animation:none}.smgm-spinnerArc{stroke-dasharray:18 150;stroke-dashoffset:-3}}
 .smgm-set{flex-direction:column;gap:16px;max-width:760px;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);display:flex}
 .smgm-setHead{flex-direction:column;gap:6px;display:flex}
 .smgm-setTitle{margin:0;font-size:15px;font-weight:650}
 .smgm-setSub{margin:0;max-width:62ch;font-size:12.5px;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
-.smgm-setCard{flex-direction:column;gap:12px;padding:14px 15px;border-radius:14px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-overlay));display:flex}
+.smgm-setCard{flex-direction:column;gap:12px;padding:14px 15px;border-radius:var(--dsw-radius-lg,14px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-overlay));display:flex}
 .smgm-setLabel{font-size:12px;font-weight:600}
 .smgm-setOpt{align-items:flex-start;gap:12px;display:flex}
 .smgm-setSwitch{position:relative;flex:0 0 auto;width:36px;height:20px;margin-top:1px;cursor:pointer;display:inline-flex}
 .smgm-setSwitch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
-.smgm-setTrack{pointer-events:none;position:absolute;inset:0;border-radius:999px;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);transition:background .12s,border-color .12s}
-.smgm-setKnob{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary));transition:transform .12s,background .12s}
+.smgm-setTrack{pointer-events:none;position:absolute;inset:0;border-radius:var(--dsw-radius-lg,999px);background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l2);transition:background .12s,border-color .12s}
+.smgm-setKnob{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:var(--dsw-radius-lg,50%);background:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary));transition:transform .12s,background .12s}
 .smgm-setSwitch input:checked+.smgm-setTrack{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
 .smgm-setSwitch input:checked+.smgm-setTrack .smgm-setKnob{transform:translateX(16px);background:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1))}
-.smgm-setSwitch input:focus-visible+.smgm-setTrack{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.smgm-setSwitch input:focus-visible+.smgm-setTrack{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));outline-offset:2px}
 .smgm-setSwitch input:disabled+.smgm-setTrack{opacity:.5}
 .smgm-setOptText{flex-direction:column;gap:2px;flex:1;min-width:0;display:flex}
 .smgm-setOptLabel{font-size:12.5px;font-weight:600}
-.smgm-setDim{opacity:.45}
 .smgm-setHint{font-size:11.5px;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
+.smgm-setDim .smgm-setOptLabel{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
+.smgm-setDim .smgm-setHint{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}
 .smgm-setActions{align-items:center;gap:10px;flex-wrap:wrap;display:flex}
-.smgm-setBtn{font:inherit;border-radius:9px;border:1px solid var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1));padding:6px 14px;cursor:pointer}
+.smgm-setBtn{font:inherit;border-radius:var(--dsw-radius-sm,9px);border:1px solid var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1));padding:6px 14px;cursor:pointer}
 .smgm-setBtnGhost{border:1px solid var(--dsw-alias-border-l2);background:0 0;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .smgm-setBtn:hover:not(:disabled){opacity:.9}
 .smgm-setBtn:disabled{opacity:.5;cursor:default}
-.smgm-setState{flex-direction:column;gap:4px;padding:10px 12px;border-radius:11px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay));font-size:12px;display:flex}
+.smgm-setState{flex-direction:column;gap:4px;padding:10px 12px;border-radius:var(--dsw-radius-sm,11px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay));font-size:12px;display:flex}
 .smgm-setNote{font-size:11px;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
-.smgm-setMono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all;padding:8px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay))}
+.smgm-setMono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all;padding:8px 10px;border-radius:var(--dsw-radius-sm,9px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay))}
 .smgm-setOk{color:var(--dsw-alias-state-success-primary)}
 .smgm-setErr{color:var(--dsw-alias-state-error-primary)}
 .smgm-faceButton{border-radius:var(--dsw-radius-sm);width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;flex:none;justify-content:center;align-items:center;margin:4px 0;padding:6px;display:inline-flex}
@@ -378,7 +379,7 @@ window.__ModuleLoader__.load({
 .smgm-faceBack{border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary));cursor:pointer;background:0 0;border:0;flex:none;align-items:center;gap:2px;padding:4px 6px;font:inherit;font-size:11.5px;display:inline-flex}
 .smgm-faceBack:hover,.smgm-faceBack:focus-visible{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary)}
 .smgm-faceTitle{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden}
-.smgm-faceChip{border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);flex:none;padding:1px 8px;font-size:10.5px;line-height:15px}
+.smgm-faceChip{border-radius:var(--dsw-radius-lg,999px);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);flex:none;padding:1px 8px;font-size:10.5px;line-height:15px}
 .smgm-faceGrid{grid-template-columns:auto 1fr;gap:3px 12px;font-size:11.5px;line-height:16px;display:grid}
 .smgm-faceKey{color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 .smgm-faceValue{color:var(--dsw-alias-label-primary);word-break:break-word}
@@ -391,10 +392,10 @@ window.__ModuleLoader__.load({
 .smgm-faceItemDesc{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary)}
 .smgm-faceItemFlag{font-size:10px;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .smgm-faceParams{margin:4px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary));white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
-.smgm-facePre{margin:0;padding:8px 10px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay));font-size:11.5px;line-height:17px;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.smgm-facePre{margin:0;padding:8px 10px;border-radius:var(--dsw-radius-sm,9px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-overlay));font-size:11.5px;line-height:17px;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
 .smgm-faceNote{font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary)}
 .smgm-faceEmpty{padding:4px 0;font-size:11px;color:var(--dsw-alias-label-tertiary)}
-.smgm-faceError{padding:8px 10px;border-radius:9px;border:1px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:11.5px;line-height:16px;word-break:break-word}
+.smgm-faceError{padding:8px 10px;border-radius:var(--dsw-radius-sm,9px);border:1px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:11.5px;line-height:16px;word-break:break-word}
 .smgm-faceLoading{padding:16px 10px;font-size:12px;color:var(--dsw-alias-label-tertiary);text-align:center}
 .smgm-faceFilter{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-word}
 .smgm-head{flex-direction:column;gap:6px;padding:4px 6px 7px;border-bottom:.5px solid var(--dsw-alias-border-l1);display:flex;position:sticky;top:0;z-index:1;background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay))}
@@ -403,7 +404,7 @@ window.__ModuleLoader__.load({
 .smgm-search:focus-visible{border-color:var(--dsw-alias-brand-primary)}
 .smgm-search::placeholder{color:var(--dsw-alias-label-tertiary)}
 .smgm-chips{align-items:center;gap:4px;flex-wrap:wrap;display:flex}
-.smgm-chip{border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;font:inherit;font-size:10.5px;line-height:15px;white-space:nowrap;padding:1px 8px}
+.smgm-chip{border-radius:var(--dsw-radius-lg,999px);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;font:inherit;font-size:10.5px;line-height:15px;white-space:nowrap;padding:1px 8px}
 .smgm-chip:hover,.smgm-chip:focus-visible{color:var(--dsw-alias-label-primary)}
 .smgm-chipOn{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 .smgm-chipClear{margin-left:auto;border:0;padding:1px 4px}
@@ -418,16 +419,23 @@ window.__ModuleLoader__.load({
 .smgm-modelError{font-size:10.5px;line-height:15px;color:var(--dsw-alias-state-error-primary)}
 .smgm-filterEmpty{padding:12px 10px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);text-align:center}
 .smgm-tree>.smgm-node{margin-left:-2px}
-/* The sidebar hover card is styled by the workspace with literal dark-surface
-   colours (.hoverTitle #fff, .hoverTime #cfd3d6, .hoverStatus #adb2b8), so this
-   section matches those instead of the theme tokens used elsewhere. */
-.smgm-digest{flex-direction:column;gap:5px;color:#adb2b8;font-size:12px;line-height:18px;display:flex}
+/* The sidebar hover card has two looks. Native DSH paints the card with
+   --dsw-alias-hovercard-bg (dark in both themes) and exposes matching
+   --dsw-alias-hovercard-label-* ink, so the bare digest reads those. A theme skin
+   paints its own rows (path / time / status) on a transparent card and turns the
+   ink with its palette, so under any skin (body[data-dsh-skin]) the digest switches
+   to the general label tokens, paints its own sheet from the skin surface and pads
+   itself like one of those rows. */
+.smgm-digest{flex-direction:column;gap:5px;color:var(--dsw-alias-hovercard-label-tertiary,#adb2b8);font-size:12px;line-height:18px;display:flex}
 .smgm-digestLine{align-items:center;gap:8px;flex-wrap:wrap;display:flex}
 .smgm-digestRows{flex-direction:column;gap:3px;display:flex}
 .smgm-digestRow{align-items:center;gap:6px;min-width:0;display:flex}
-.smgm-digestName{flex:1 1 auto;min-width:0;color:#cfd3d6;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.smgm-digestValue{color:#cfd3d6;flex:none;font-variant-numeric:tabular-nums}
-.smgm-digestNote{color:#8c9299;flex:none;font-size:11px}
+.smgm-digestName{flex:1 1 auto;min-width:0;color:var(--dsw-alias-hovercard-label-secondary,#cfd3d6);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.smgm-digestValue{color:var(--dsw-alias-hovercard-label-secondary,#cfd3d6);flex:none;font-variant-numeric:tabular-nums}
+.smgm-digestNote{color:var(--dsw-alias-hovercard-label-tertiary,#adb2b8);flex:none;font-size:11px}
+body[data-dsh-skin] .smgm-digest{background:var(--rl-white,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-overlay)));padding:7px 12px 8px;box-shadow:inset 0 1px 0 var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary,#adb2b8)}
+body[data-dsh-skin] .smgm-digestName,body[data-dsh-skin] .smgm-digestValue{color:var(--dsw-alias-label-secondary,#cfd3d6)}
+body[data-dsh-skin] .smgm-digestNote{color:var(--dsw-alias-label-tertiary,#adb2b8)}
 `;
 
 		/** Simplified Chinese dictionary (key-set source of truth). */

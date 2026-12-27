@@ -470,12 +470,16 @@ const settingsSource = source.slice(
 	source.indexOf("/** Insert this plugin's stylesheet")
 );
 const host = readFileSync(new URL("./index.js", import.meta.url), "utf8");
+const bundlePatch = readFileSync(new URL("./cordis.patch.yml", import.meta.url), "utf8");
 const clientFields = /const SETTING_FIELDS = \[([^\]]*)\]/.exec(source)[1].replace(/["\s]/g, "");
 const hostFields = /const FIELDS = \[([^\]]*)\]/.exec(host)[1].replace(/["\s]/g, "");
 
 check("both halves own the same switch list", clientFields, hostFields);
-check("the switches default to the shipped behaviour",
-	/const DEFAULT_SETTINGS = Object\.freeze\(\{ newestFirst: true, autoOpen: true, autoClose: true, reveal: true, failureReason: true \}\);/.test(source), true);
+check("the switches default to ordering and diagnosis on, automatic panels off",
+	/const DEFAULT_SETTINGS = Object\.freeze\(\{ newestFirst: true, autoOpen: false, autoClose: false, reveal: false, failureReason: true \}\);/.test(source), true);
+check("the bundle row ships the three automatic switches off",
+	/autoOpen: false/.test(bundlePatch) && /autoClose: false/.test(bundlePatch) && /reveal: false/.test(bundlePatch)
+	&& /newestFirst: true/.test(bundlePatch) && /failureReason: true/.test(bundlePatch), true);
 check("the switch store keeps only booleans",
 	/typeof payload\?\.\[field\] === "boolean"/.test(source), true);
 check("the panel keeper follows the switch store",
@@ -517,6 +521,64 @@ check("the settings page ships its own stylesheet",
 		.every((name) => source.includes("." + name + "{")), true);
 check("the switch styles its checked state",
 	/input:checked\+\.smgm-setTrack\{/.test(source), true);
+check("an off switch dims with ink steps, not opacity",
+	/\.smgm-setDim\{opacity:/.test(source) === false
+	&& /\.smgm-setDim \.smgm-setOptLabel\{color:var\(--dsw-alias-label-secondary/.test(source)
+	&& /\.smgm-setDim \.smgm-setHint\{color:var\(--dsw-alias-label-tertiary/.test(source), true);
+// ------------------------------------------------------- stylesheet structure
+//
+// The whole stylesheet is one template literal, parsed by the browser as a
+// whole: an @media block that never closes silently swallows every rule after
+// it. That is how the settings page, the catalog head and the hover digest all
+// lost their layout at once, so these checks parse the literal the way a
+// browser does rather than trusting that each rule was typed correctly.
+const cssLiteral = /const CSS = `([\s\S]*?)`;/.exec(source)[1];
+/** Walk the stylesheet, tracking block depth and the selector of every block. */
+function cssShape(css) {
+	let depth = 0;
+	let closedEarly = false;
+	let buffer = "";
+	const top = [];
+	const nested = [];
+	for (let index = 0; index < css.length; index += 1) {
+		const ch = css[index];
+		if (ch === "/" && css[index + 1] === "*") {
+			const end = css.indexOf("*/", index + 2);
+			index = end < 0 ? css.length : end + 1;
+			continue;
+		}
+		if (ch === "{") {
+			const pre = buffer.trim();
+			buffer = "";
+			(depth === 0 ? top : nested).push(depth === 0 ? pre : { depth: depth + 1, pre });
+			depth += 1;
+			continue;
+		}
+		if (ch === "}") {
+			depth -= 1;
+			buffer = "";
+			if (depth < 0) {
+				closedEarly = true;
+				depth = 0;
+			}
+			continue;
+		}
+		if (ch === ";") {
+			buffer = "";
+			continue;
+		}
+		if (depth <= 1) buffer += ch;
+	}
+	return { depth, closedEarly, top, nested };
+}
+const cssTree = cssShape(cssLiteral);
+check("the stylesheet's braces balance", cssTree.depth, 0);
+check("the stylesheet never closes a block it did not open", cssTree.closedEarly, false);
+check("the page rules sit at top level, not inside a media block",
+	[".smgm-set", ".smgm-setCard", ".smgm-head", ".smgm-totals", ".smgm-chip", ".smgm-face", ".smgm-digest", "body[data-dsh-skin] .smgm-digest"]
+		.every((selector) => cssTree.top.includes(selector)), true);
+check("only the spinner rules live inside the reduced-motion block",
+	cssTree.nested.filter((block) => /smgm-(set|head|totals|controls|chip|search|model|face|digest|tree|filter)/.test(block.pre)).length, 0);
 check("the host half serves the route",
 	/const ROUTE_PATH = "\/api\/subagent-mgm";/.test(host) && /kind: "prefix"[\s\S]{0,60}?path: ROUTE_PATH/.test(host), true);
 check("the host half asks for the carrier instead of requiring it",
@@ -1141,8 +1203,19 @@ check("a row's share is explained on hover and never invented",
 check("the hover card stylesheet ships with the client half",
 	["smgm-digest", "smgm-digestLine", "smgm-digestRows", "smgm-digestRow", "smgm-digestName",
 		"smgm-digestValue", "smgm-digestNote"].every((name) => source.includes("." + name + "{")), true);
-check("the card wears the colours the sidebar card already uses",
-	/\.smgm-digest\{[^}]*color:#adb2b8/.test(source) && /\.smgm-digestName\{[^}]*color:#cfd3d6/.test(source), true);
+check("the bare digest reads the hover card's own ink, which stays legible on its dark surface in both DSH themes",
+	/\.smgm-digest\{[^}]*color:var\(--dsw-alias-hovercard-label-tertiary/.test(source)
+	&& /\.smgm-digestName\{[^}]*color:var\(--dsw-alias-hovercard-label-secondary/.test(source)
+	&& /\.smgm-digestValue\{[^}]*color:var\(--dsw-alias-hovercard-label-secondary/.test(source)
+	&& /\.smgm-digestNote\{[^}]*color:var\(--dsw-alias-hovercard-label-tertiary/.test(source)
+	&& /\.smgm-digest\{[^}]*color:#/.test(source) === false
+	&& /\.smgm-digestName\{[^}]*color:#/.test(source) === false, true);
+check("a themed hover card gives the digest its own sheet and row padding",
+	/body\[data-dsh-skin\] \.smgm-digest\{background:var\(--rl-white,var\(--dsw-alias-bg-layer-2,var\(--dsw-alias-bg-overlay\)\)\);padding:7px 12px 8px;/.test(source), true);
+check("under a skin the digest switches to that skin's ink on its own sheet",
+	/body\[data-dsh-skin\] \.smgm-digest\{[^}]*color:var\(--dsw-alias-label-tertiary/.test(source)
+	&& /body\[data-dsh-skin\] \.smgm-digestName,body\[data-dsh-skin\] \.smgm-digestValue\{color:var\(--dsw-alias-label-secondary/.test(source)
+	&& /body\[data-dsh-skin\] \.smgm-digestNote\{color:var\(--dsw-alias-label-tertiary/.test(source), true);
 check("the header states the hover card as well",
 	/5\. The same digest, smaller, fills a sidebar Session row's hover card/.test(source), true);
 check("the header states the instant hover card too",
@@ -1413,9 +1486,9 @@ const initial = await call();
 check("a fresh install answers", initial.status, 200);
 check("the answer is JSON", initial.headers["content-type"], "application/json; charset=utf-8");
 check("the answer is never cached", initial.headers["cache-control"], "no-store");
-check("every switch defaults to on",
+check("only ordering and the failure diagnosis default to on",
 	[initial.newestFirst, initial.autoOpen, initial.autoClose, initial.reveal, initial.failureReason].join(","),
-	"true,true,true,true,true");
+	"true,false,false,false,true");
 check("nothing is stored before the first save", Object.keys(initial.stored).length, 0);
 check("the page is told where the store lives", initial.file, storeFile);
 
@@ -1427,7 +1500,7 @@ check("a save is accepted", saved.status, 200);
 check("the saved switch comes back switched off", saved.newestFirst, false);
 check("the save is what the file holds", existsSync(storeFile), true);
 check("only the saved switches are stored", Object.keys(saved.stored).sort().join(","), "newestFirst,reveal");
-check("an untouched switch keeps its default", saved.autoClose, true);
+check("an untouched switch keeps its default", saved.autoClose, false);
 
 const reopened = await call();
 check("a reload reads the saved switch", reopened.newestFirst, false);
@@ -1436,7 +1509,7 @@ check("a reload keeps the stored set", Object.keys(reopened.stored).sort().join(
 const badValue = await call({ method: "POST", body: JSON.stringify({ autoOpen: "maybe" }) });
 check("a bad value is refused", badValue.status, 400);
 check("the refusal names the field", badValue.payload.error, "autoOpen must be true or false");
-check("a refusal writes nothing", (await call()).autoOpen, true);
+check("a refusal writes nothing", (await call()).autoOpen, false);
 
 const untouched = await call({ method: "POST", body: JSON.stringify({}) });
 check("a save that touches nothing is refused", untouched.status, 400);
@@ -1448,6 +1521,8 @@ check("an unreadable body saves nothing", unreadable.payload.error, "no settings
 const cleared = await call({ method: "DELETE" });
 check("restoring defaults drops the file", existsSync(storeFile), false);
 check("restoring defaults reports the defaults", cleared.newestFirst, true);
+check("restoring defaults leaves the automatic panels off",
+	[cleared.autoOpen, cleared.autoClose, cleared.reveal, cleared.failureReason].join(","), "false,false,false,true");
 
 check("another sub-path is not ours", (await call({ url: "/api/subagent-mgm/other" })).status, 404);
 check("an unowned method is refused", (await call({ method: "PUT" })).status, 405);
@@ -1462,7 +1537,7 @@ check("the handler never re-admits a request itself",
 // A second mount carrying row Config proves the precedence chain.
 const configuredRoute = mountHost({ newestFirst: true, autoOpen: false });
 check("row Config is used when nothing is stored", (await call({}, configuredRoute)).autoOpen, false);
-check("a field the row omits keeps the built-in default", (await call({}, configuredRoute)).autoClose, true);
+check("a field the row omits keeps the built-in default", (await call({}, configuredRoute)).autoClose, false);
 check("row Config is reported as such",
 	Object.keys((await call({}, configuredRoute)).configured).sort().join(","), "autoOpen,newestFirst");
 
