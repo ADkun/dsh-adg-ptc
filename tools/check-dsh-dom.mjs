@@ -28,6 +28,7 @@ export const CONTRACTS = [
   { token: 'data-conversation-scroll', usedBy: 'scroll-memory（会话滚动区）' },
   { token: 'data-conversation-session', usedBy: 'pinned-sessions（会话区）' },
   { token: 'data-conversation-content', usedBy: 'scroll-memory（会话内容区）' },
+  { token: 'data-conversation-region', usedBy: 'maximize（正文区空白处双击：最近祖先的 region 值必须等于 chat）' },
   { token: 'data-composer-seat', usedBy: 'maximize（全屏隐藏输入框的主选择器）' },
   { token: 'data-sidebar-list-area', usedBy: 'pinned-sessions（侧边栏列表区）' },
 ]
