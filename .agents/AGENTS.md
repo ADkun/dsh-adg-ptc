@@ -8,8 +8,10 @@
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
+| `dsh-dom` | 1 | 2026-12-28 | `knowledge/conversation-region-contract.md` |
 | `dsh-upgrade` | 2 | 2026-12-26 | `knowledge/dsh-upgrade/` |
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
+| `maximize` | 1 | 2026-12-28 | `knowledge/maximize-dblclick-blank-design.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 6 | 2026-12-25 | `knowledge/sediment/` |
@@ -35,5 +37,5 @@
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `skill-reinject` | 1 | 2026-12-25 | `findings/poteto-subskills-not-reinjected.md` |
 | `subagent-mgm` | 1 | 2026-12-28 | `findings/subagent-mgm-css-unclosed-media.md` |
-| `test-seam` | 1 | 2026-12-16 | `findings/browser-half-no-mount-seam.md` |
+| `test-seam` | 2 | 2026-12-28 | `findings/test-seam/` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
