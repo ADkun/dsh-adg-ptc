@@ -91,10 +91,22 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
 
       const doc = target.ownerDocument || (typeof document === 'undefined' ? null : document);
       const selection = doc && typeof doc.getSelection === 'function' ? doc.getSelection() : null;
-      // 真双击空白处时浏览器会把选区拉到附近的空白字符（实测 Chrome 选到的是 "\n"），trim 后为空仍算空白。
-      if (selection && !selection.isCollapsed && String(selection).trim().length > 0) return false;
+      // 真双击空白处时 Chrome 会把选区拉到最近的词上（实测选过 "\n"，也选过正文里的一个字），
+      // 所以只有「选区真的盖住了这次双击的那个点」才算选中了文字。
+      if (selection && !selection.isCollapsed && String(selection).trim().length > 0 && selectionCoversPoint(selection, event)) return false;
 
       return true;
+    }
+
+    /** 选区里有没有一块矩形盖住这次双击的点 —— 盖住才说明用户双击的是文字。 */
+    function selectionCoversPoint(selection, event) {
+      const range = typeof selection.getRangeAt === 'function' && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+      const rects = range && typeof range.getClientRects === 'function' ? range.getClientRects() : null;
+      if (!rects) return true;
+      for (const r of rects) {
+        if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) return true;
+      }
+      return false;
     }
 
     function MaximizeButton({ ctx, t }) {

@@ -541,9 +541,19 @@ test('双击后留有非折叠选区不触发；选区折叠或没有选区则�
   m.dblclick(m.page.blank)
   assert.equal(m.toggleSidebarCalls(), 4, '折叠选区不算选中')
 
+  // Chrome 真双击空白时会把选区拉到最近的词上（选中文字在别处、不在点下面）—— 仍算空白。
+  m.doc.setSelection({ isCollapsed: false, toString: () => '还', rangeCount: 1, getRangeAt: () => ({ getClientRects: () => [{ left: 800, top: 600, right: 830, bottom: 620 }] }) })
+  m.dblclick(m.page.blank, { clientX: 100, clientY: 100 })
+  assert.equal(m.toggleSidebarCalls(), 5, '选区在别处、没盖住双击点，就按空白处理')
+
+  // 反过来：选区矩形盖住了双击点（用户双击的确实是选中的文字）—— 不触发。
+  m.doc.setSelection({ isCollapsed: false, toString: () => '还', rangeCount: 1, getRangeAt: () => ({ getClientRects: () => [{ left: 80, top: 80, right: 130, bottom: 120 }] }) })
+  m.dblclick(m.page.blank, { clientX: 100, clientY: 100 })
+  assert.equal(m.toggleSidebarCalls(), 5, '选区盖住双击点才算选中了文字')
+
   m.doc.setSelection(null)
   m.dblclick(m.page.blank)
-  assert.equal(m.toggleSidebarCalls(), 5, '拿不到选区时按空白处理')
+  assert.equal(m.toggleSidebarCalls(), 6, '拿不到选区时按空白处理')
 })
 
 test('事件已被别处处理（defaultPrevented）不触发', async () => {
