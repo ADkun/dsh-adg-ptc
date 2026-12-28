@@ -18,7 +18,7 @@ updated: 2026-12-28
 6. 全屏内同样双击空白退出（双向，与 ESC、按钮共用 enter() / exit()）。
 7. 可发现性只改 title：`enterHint` = 全屏（也可双击空白处）、`exitHint` = 退出全屏（也可双击空白处）；aria-label 仍用短的。
 
-实现注记（2026-12-28 真机修）：选区守卫用 `String(selection).trim().length > 0` —— Chrome 真双击空白会把选区拉到 `"\n"`，不 trim 会把所有真双击挡掉（见 `findings/selection-guard-must-trim.md`）。
+实现注记（2026-12-28 真机修两次）：选区守卫不是「有没有文字选区」，而是「选区矩形有没有盖住这次双击的点」（`getRangeAt(0).getClientRects()` 含 clientX/clientY 才排除）—— Chrome 真双击空白会把选区拉到 `"\n"`，也会拉到旁边的整词（见 `findings/selection-guard-must-trim.md`）。
 
 ## 不做的
 
