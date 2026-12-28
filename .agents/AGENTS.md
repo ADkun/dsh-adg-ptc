@@ -33,6 +33,7 @@
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `harness-identity` | 1 | 2026-12-19 | `findings/harness-identity-chat-debrand-gap.md` |
 | `install` | 4 | 2026-12-25 | `findings/install/` |
+| `maximize` | 1 | 2026-12-28 | `findings/selection-guard-must-trim.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `findings/preset-coverage/` |
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `skill-reinject` | 1 | 2026-12-25 | `findings/poteto-subskills-not-reinjected.md` |

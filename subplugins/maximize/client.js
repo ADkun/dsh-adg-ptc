@@ -91,7 +91,8 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
 
       const doc = target.ownerDocument || (typeof document === 'undefined' ? null : document);
       const selection = doc && typeof doc.getSelection === 'function' ? doc.getSelection() : null;
-      if (selection && !selection.isCollapsed && String(selection).length > 0) return false;
+      // 真双击空白处时浏览器会把选区拉到附近的空白字符（实测 Chrome 选到的是 "\n"），trim 后为空仍算空白。
+      if (selection && !selection.isCollapsed && String(selection).trim().length > 0) return false;
 
       return true;
     }

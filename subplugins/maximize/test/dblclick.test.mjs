@@ -529,13 +529,21 @@ test('双击后留有非折叠选区不触发；选区折叠或没有选区则�
   m.dblclick(m.page.blank)
   assert.equal(m.toggleSidebarCalls(), 1, '非折叠但一个字都没选中不算')
 
+  m.doc.setSelection({ isCollapsed: false, toString: () => '\n' })
+  m.dblclick(m.page.blank)
+  assert.equal(m.toggleSidebarCalls(), 2, '真双击空白处会选到空白字符（换行 / 空格），trim 后为空仍算空白')
+
+  m.doc.setSelection({ isCollapsed: false, toString: () => '   \n  ' })
+  m.dblclick(m.page.blank)
+  assert.equal(m.toggleSidebarCalls(), 3, '只有空白字符的选区不算选中文字')
+
   m.doc.setSelection({ isCollapsed: true, toString: () => '选中的正文' })
   m.dblclick(m.page.blank)
-  assert.equal(m.toggleSidebarCalls(), 2, '折叠选区不算选中')
+  assert.equal(m.toggleSidebarCalls(), 4, '折叠选区不算选中')
 
   m.doc.setSelection(null)
   m.dblclick(m.page.blank)
-  assert.equal(m.toggleSidebarCalls(), 3, '拿不到选区时按空白处理')
+  assert.equal(m.toggleSidebarCalls(), 5, '拿不到选区时按空白处理')
 })
 
 test('事件已被别处处理（defaultPrevented）不触发', async () => {
