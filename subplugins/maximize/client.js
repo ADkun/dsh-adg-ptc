@@ -11,9 +11,10 @@
  * 右侧边栏不动 —— 按钮挂在 shell.overlay 覆盖整帧的浮层里，贴整页最右侧边缘。
  *
  * 再点一次按钮或按 ESC 退出全屏，恢复原样。
+ * 正文区空白处双击也能进出全屏 —— 与按钮、ESC 走同一条 enter()/exit() 路径。
  * 全屏态存模块级变量：同一页生命周期内切换会话（overlay 槽重挂载）保持全屏。
  *
- * 文案走 ctx.locale.register/bind('dsh-maximize')，zh: enter=全屏 / exit=退出全屏。
+ * 文案走 ctx.locale.register/bind('dsh-maximize')，zh: enter=全屏 / exit=退出全屏 / enterHint、exitHint=带「也可双击空白处」的悬停提示。
  * 注册交给 ctx.effect 持有：条目热替换时归还词条，新实例才能再次注册。
  *
  * React 从 factory 的 require 拿（client.js 在 ModuleLoader 工厂垫片里执行，
@@ -51,6 +52,49 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
 
     // Survive overlay-slot remounts (session switches) within one page lifetime.
     const surfaceState = { active: false, restoreSidebar: false };
+
+    // 正文区空白处双击：落点最近祖先 [data-conversation-region] 必须是 chat（composer / 侧栏 / 顶栏 / 轨迹页
+    // 都不在其内），且不能落在可交互元素、文字与媒体、面板自身（.mz-dock）或滚动条上；空会话（region 里
+    // 没有 [data-chat-flow]）与双击后带非折叠选区时也不触发。不用 [tabindex] 当判据：ChatView 的 .scroll
+    // 带 tabIndex=-1，会把整块正文排掉。
+    const INTERACTIVE_SELECTOR = [
+      'button', 'a[href]', 'input', 'textarea', 'select', 'option', 'summary', 'label',
+      '[contenteditable]:not([contenteditable="false"])',
+      '[role="button"]', '[role="link"]', '[role="textbox"]', '[role="menuitem"]', '[role="tab"]',
+    ].join(', ');
+
+    const TEXT_AND_MEDIA_SELECTOR = [
+      'pre', 'code', 'table', 'img', 'video', 'canvas', 'svg', 'iframe',
+      '[data-message-bubble]', '[data-chat-flow-key]', '[data-chat-flow-kind]',
+    ].join(', ');
+
+    const NON_BLANK_SELECTOR = `${INTERACTIVE_SELECTOR}, ${TEXT_AND_MEDIA_SELECTOR}, .mz-dock`;
+
+    /** 这次双击算不算「正文区空白处」。纯判定；事件已被别处处理过（defaultPrevented）也不算。 */
+    function isBlankDblClick(target, event) {
+      if (!target || typeof target.closest !== 'function') return false;
+      if (!event || event.defaultPrevented) return false;
+
+      const region = target.closest('[data-conversation-region]');
+      if (!region || region.getAttribute('data-conversation-region') !== 'chat') return false;
+
+      if (!region.querySelector('[data-chat-flow]')) return false;   // 空会话（首页 hero）没有消息列
+      if (target.closest(NON_BLANK_SELECTOR)) return false;
+
+      const scroller = target.closest('[data-conversation-scroll]');
+      if (scroller === target && typeof target.getBoundingClientRect === 'function') {
+        const rect = target.getBoundingClientRect();
+        const x = event.clientX - rect.left - (target.clientLeft || 0);
+        const y = event.clientY - rect.top - (target.clientTop || 0);
+        if (x >= target.clientWidth || y >= target.clientHeight) return false;   // 点在滚动条上
+      }
+
+      const doc = target.ownerDocument || (typeof document === 'undefined' ? null : document);
+      const selection = doc && typeof doc.getSelection === 'function' ? doc.getSelection() : null;
+      if (selection && !selection.isCollapsed && String(selection).length > 0) return false;
+
+      return true;
+    }
 
     function MaximizeButton({ ctx, t }) {
       const [active, setActive] = useState(surfaceState.active);
@@ -91,7 +135,17 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
         return () => window.removeEventListener('keydown', onKey);
       }, [active, exit]);
 
+      useEffect(() => {
+        const onDblClick = (e) => {
+          if (!isBlankDblClick(e.target, e)) return;
+          if (active) exit(); else enter();
+        };
+        document.addEventListener('dblclick', onDblClick);
+        return () => document.removeEventListener('dblclick', onDblClick);
+      }, [active, enter, exit]);
+
       const label = active ? t('exit') : t('enter');
+      const hint = active ? t('exitHint') : t('enterHint');
 
       return h(
         'div',
@@ -111,7 +165,7 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
                 if (active) exit(); else enter();
                 e.currentTarget.blur();
               },
-              title: label,
+              title: hint,
               'aria-label': label,
             },
             h(
@@ -143,8 +197,15 @@ header[data-window-drag]:has(> div[data-conversation-header-leading]) { display:
       apply(ctx) {
         ctx.effect(
           () => ctx.locale.register('dsh-maximize', {
-            zh: { enter: '全屏', exit: '退出全屏' },
-            en: { enter: 'Fullscreen', exit: 'Exit fullscreen' },
+            zh: {
+              enter: '全屏', exit: '退出全屏',
+              enterHint: '全屏（也可双击空白处）', exitHint: '退出全屏（也可双击空白处）',
+            },
+            en: {
+              enter: 'Fullscreen', exit: 'Exit fullscreen',
+              enterHint: 'Fullscreen (or double-click blank area)',
+              exitHint: 'Exit fullscreen (or double-click blank area)',
+            },
           }),
           'dsh-maximize: dictionaries',
         );

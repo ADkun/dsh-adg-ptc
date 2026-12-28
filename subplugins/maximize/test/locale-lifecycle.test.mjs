@@ -88,9 +88,13 @@ test('词条随作用域注册；旧条目拆除后重挂不报重复，中英�
   assert.deepEqual([...locale.dicts.get(NS).keys()].sort(), ['en', 'zh'])
   assert.equal(locale.bind(NS)('enter'), '全屏')
   assert.equal(locale.bind(NS)('exit'), '退出全屏')
+  assert.match(locale.bind(NS)('enterHint'), /双击空白处/, '悬停提示要告诉用户还能双击空白处进全屏')
+  assert.match(locale.bind(NS)('exitHint'), /双击空白处/, '悬停提示要告诉用户全屏内也能双击空白处退出')
   locale.active = 'en'
   assert.equal(locale.bind(NS)('enter'), 'Fullscreen')
   assert.equal(locale.bind(NS)('exit'), 'Exit fullscreen')
+  assert.equal(locale.bind(NS)('enterHint'), 'Fullscreen (or double-click blank area)')
+  assert.equal(locale.bind(NS)('exitHint'), 'Exit fullscreen (or double-click blank area)')
 
   first.dispose()
 
@@ -100,6 +104,8 @@ test('词条随作用域注册；旧条目拆除后重挂不报重复，中英�
   assert.deepEqual([...locale.dicts.get(NS).keys()].sort(), ['en', 'zh'], '旧作用域的词条必须已归还，新作用域只留自己的一份')
   locale.active = 'zh'
   assert.equal(locale.bind(NS)('enter'), '全屏')
+  assert.match(locale.bind(NS)('enterHint'), /双击空白处/, '重挂之后新作用域也带着提示词条')
+  assert.match(locale.bind(NS)('exitHint'), /双击空白处/)
   second.dispose()
   assert.equal(locale.dicts.get(NS).size, 0)
 })
