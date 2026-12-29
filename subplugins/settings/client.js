@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
           '逐段决定「哪几段保留」：默认全部过滤（＝现状），勾选某段的「不过滤」即豁免它（fail-open，不遮蔽）。下面每段的原文预览来自当前全局段；受保护段（complete）永不被过滤。改动只对新建会话生效，已在跑的旧会话不受影响。',
         'field.harnessIdentityWordScrub.label': '品牌词替换（抹词）',
         'field.harnessIdentityWordScrub.hint':
-          '开启后，把保留下来的系统提示词里出现的品牌指纹词（DeepSeek / DSH / 深度求索 等）换成中性说法，并去掉「当前实现路径 / Web GUI URL」两条值行（真实路径与网址本身也是指纹）。只对上面勾选的预设生效，每次组装现读现算、保存后立即生效。出厂开；关掉则这些文字原样保留。',
+          '开启后，把保留下来的系统提示词里出现的品牌指纹词（DeepSeek / DSH / 深度求索 等）换成中性说法，并去掉「当前实现路径 / Web GUI URL」两条值行（真实路径与网址本身也是指纹），避免第三方反代路由因客户端特征检测返回 HTTP 429 拦截。只对上面勾选的预设生效，每次组装现读现算、保存后立即生效。出厂开；关掉则这些文字原样保留。',
         'group.superPower': '超能',
         'field.superPowerShortcut.label': '超能快捷键',
         'field.superPowerShortcut.hint':
@@ -200,7 +200,7 @@ window.__ModuleLoader__.load({
           'Decide section by section which of the fixed sections to keep: all are filtered by default (= current behaviour); ticking “Keep” exempts one (fail-open, not shadowed). The preview below is the current global text; protected (complete) sections are never filtered. Changes apply to new conversations only.',
         'field.harnessIdentityWordScrub.label': 'Brand word scrub',
         'field.harnessIdentityWordScrub.hint':
-          'When on, brand fingerprint words (DeepSeek / DSH / etc.) in the retained system prompt are replaced with neutral wording, and the two "current implementation path / Web GUI URL" value lines are dropped (the real path and URL are fingerprints too). Applies only to the presets ticked above; evaluated on every assembly, so it takes effect right after saving. On by default; turn off to leave that text untouched.',
+          'When on, brand fingerprint words (DeepSeek / DSH / etc.) in the retained system prompt are replaced with neutral wording, and the two "current implementation path / Web GUI URL" value lines are dropped (the real path and URL are fingerprints too), helping avoid HTTP 429 blocks from third-party proxy routes that fingerprint the client. Applies only to the presets ticked above; evaluated on every assembly, so it takes effect right after saving. On by default; turn off to leave that text untouched.',
         'group.superPower': 'Super power',
         'field.superPowerShortcut.label': 'Super-power shortcut',
         'field.superPowerShortcut.hint':
@@ -271,7 +271,127 @@ window.__ModuleLoader__.load({
         failed: 'Could not reach the plugin backend',
         retry: 'Retry',
         expand: 'Expand',
-        collapse: 'Collapse',
+       collapse: 'Collapse',
+      },
+      ja: {
+        'meta.title': 'Adg 設定',
+        'meta.description':
+          'Adg プリセットプラグインのユーザー調整項目はここにまとめています。1つの登録表が画面全体を駆動し、保存すると dsh を再起動せずに即時反映されます。',
+        nav: 'Adg 設定',
+        title: 'Adg 設定',
+        subtitle:
+          'Adg プリセットプラグインのユーザー調整項目はここにまとめています。変更は本プラグインの設定ファイルに保存され、画面更新後も保持されます。保存すると dsh を再起動せずに即時反映されます。',
+        'group.notify': '通知',
+        'field.notifyTitle.label': '通知の既定タイトル',
+        'field.notifyTitle.hint': 'サブエージェントが notify_user をタイトルなしで呼んだ際に使われます（既定「DSH 通知」）。',
+        'field.notifySound.label': '通知音を鳴らす',
+        'field.notifySound.hint': 'オフにすると通知は無音で表示されます。',
+        'field.notifyPersist.label': '通知を画面に残す',
+        'field.notifyPersist.hint': 'オンにすると手動で閉じるまで消えません。オフでは約8秒で自動的に消えます。',
+        'group.skillInject': 'スキル注入',
+        'field.skillInjectPresets.label': 'どのプリセットへ注入するか',
+        'field.skillInjectPresets.hint':
+          'チェックしたプリセットのセッションだけにスキルを注入します。候補は現在インストール済みの全プリセット（値はその id）で、後から追加されたプリセットも表示されます。既定は adg-ptc のみ。すべて解除するとどのプリセットにも注入しません。保存後、新規セッションは新しい一覧に従います（dsh の再起動不要、実行中の旧セッションは変更されません）。',
+        'field.skillInjectEnabled.label': '注入を有効化',
+        'field.skillInjectEnabled.hint':
+          '注入のマスタースイッチ（既定オン）。オン時はスケジューラーとサブエージェントが下の2つのスキル一覧と「注入正文」から本文を受け取ります。オフ時は対象セクション全体が空になり、スキルもカスタム本文も注入されません。次のリクエストから反映されます。',
+        'field.skillInjectSkillsShared.label': '共通注入（スケジューラー＋サブエージェント）',
+        'field.skillInjectSkillsShared.hint':
+          '既定は空のため、初期状態ではどのサブエージェントにもスキルを注入しません。このグループのスキルはスケジューラーと全サブエージェントへ一覧順に注入されます。スケジューラーはまずこのグループ、次に「スケジューラーのみ注入」を読み込みます。両方に同じスキルがある場合はこのグループが優先され、重複は無視されます。カスタム本文は常に最後に付きます。空にしてもかまいません。',
+        'field.skillInjectSkillsMainOnly.label': 'スケジューラーのみ注入',
+        'field.skillInjectSkillsMainOnly.hint':
+          '既定は agsi-elegance、次いで agent-sediment の順です。このグループはスケジューラー専用で、サブエージェントには渡らず、「本文もサブエージェントへ注入」の設定にも影響されません。「共通注入」の後に一覧順で追加され、共通グループと同名の項目は無視されます。カスタム本文は最後に付きます。空にしてもかまいません。',
+        'field.skillInjectText.label': '注入正文',
+        'field.skillInjectText.hint':
+          '空にできます。上の2つのスキル一覧とは独立しており、マスタースイッチがオンなら両一覧が空でもこの本文は注入されます。スケジューラーの順序は固定で「共通グループのスキル → スケジューラー専用スキル → この本文」です。本文はファイルを読まず直接追加されます。サブエージェントへは下のスイッチがオンのときだけ、共通グループのスキルの後に届きます。次のリクエストから反映されます。',
+        'field.skillInjectTextSubagent.label': '本文もサブエージェントへ注入',
+        'field.skillInjectTextSubagent.hint':
+          'オンにすると、上のカスタム本文がサブエージェントにも共通グループのスキルの後に届きます。オフではスケジューラーのみが受け取ります（既定）。このスイッチはカスタム本文だけを対象とし、サブエージェントが共通グループのスキルを受け取るかどうかには関係しません。スケジューラー専用スキルは常にサブエージェントへ渡りません。',
+        'group.toolTimeout': 'ツールのタイムアウト',
+        'field.runCodeTimeoutSeconds.label': 'run_code タイムアウト（秒）',
+        'field.runCodeTimeoutSeconds.hint':
+          'スケジューラーやサブエージェントが run_code を呼ぶ際の既定実行予算（秒、1–3600、既定 300）です。保存後、次の run_code から反映され、dsh の再起動は不要です。呼び出し時に明示された timeoutMs が優先されますが上限で切り詰められます。',
+        'group.harnessIdentity': '固定セクションの除去',
+        'field.harnessIdentityPresets.label': 'どのプリセットに適用するか',
+        'field.harnessIdentityPresets.hint':
+          'チェックしたプリセットのセッションだけ、システムプロンプト先頭の3つの固定文言（You are an AI agent… の1行、checkout セクション、Web GUI セクション）を除去します。既定は adg-ptc のみ、全解除でどのプリセットも変更しません。判定はセッション作成時に1回だけ行うため、保存後は新規セッションが新しい一覧に従い、実行中の旧セッションは影響を受けず後から除去もされません。',
+        'field.harnessIdentitySectionExempt.label': 'セクション別フィルタ管理',
+        'field.harnessIdentitySectionExempt.hint':
+          'セクションごとに「残すか」を決めます。既定はすべてフィルタ（＝現状）で、対象セクションの「フィルタしない」をチェックすると免除されます（fail-open、シャドウしません）。以下の原文プレビューは現在のグローバルセクションから取得します。保護済み（complete）セクションは決してフィルタされません。変更は新規セッションのみに適用されます。',
+        'field.harnessIdentityWordScrub.label': 'ブランド語の置換（抹消）',
+        'field.harnessIdentityWordScrub.hint':
+          'オンにすると、残ったシステムプロンプト内のブランド指紋語（DeepSeek / DSH / 深度求索 等）を中立な表現に置き換え、「現在の実装パス / Web GUI URL」の2つの値行を除去します（実パスと URL 自体も指紋です）。これにより、クライアント指紋検出で HTTP 429 を返すサードパーティのプロキシ経路を回避できます。上のチェック済みプリセットのみに適用され、毎回の組立時に即時計算するため保存直後から反映されます。既定はオン。オフにするとこれらの文字はそのまま残ります。',
+        'group.superPower': 'スーパーパワー',
+        'field.superPowerShortcut.label': 'スーパーパワーのショートカット',
+        'field.superPowerShortcut.hint':
+          'このキー組み合わせで現在のセッションの「スーパーパワー」を切り替えます。入力欄の周囲のリングをクリックするのと同じです。既定は Ctrl+Alt+Shift+S。「再バインド」を押して新しい組み合わせを入力するか、「既定に戻す」で工場出荷値に戻せます。保存直後から反映され、dsh の再起動は不要です（開いているセッションも次のキー入力から新バインドを使用）。',
+        'group.delegate': 'サブモデル選択',
+        'field.delegateModelSelection.label': 'delegate にサブモデルの選択を許可',
+        'field.delegateModelSelection.hint':
+          'オンにすると、スケジューラーが delegate でサブエージェントを起動する際にサブモデル（provider / model / reasoning_effort）を選べます。選べる範囲は「サブエージェント」設定の「Agent にサブモデル選択を許可」ホワイトリストによります。既定はオフで、オフ時は delegate は親モデルを継承するだけであり、モデル引数を渡すとエラーになります。保存後の次の委派から反映され、dsh の再起動は不要です。',
+        shortcutRecord: '再バインド',
+        shortcutRecording: '新しい組み合わせを押してください…（Esc でキャンセル）',
+        shortcutCancel: '記録を中止',
+        shortcutRestore: '既定に戻す',
+        errKeybinding: '「{label}」は Ctrl+Alt+Shift+S のようなショートカットである必要があります（Ctrl/Alt/Shift/Meta のいずれか1つ以上とキーの組み合わせ）',
+        sectionFilterWarn: '保護済み（complete）セクションは決してフィルタされません。ホストの assemble() が complete フラグを落とすため、この画面では実行時に各セクションが complete か判定できません。他のセクションは慎重に操作してください。',
+        sectionFilterProtected: '保護済み・フィルタ不可',
+        sectionFilterExempt: '免除・残す',
+        sectionFilterFiltered: 'フィルタ中',
+        sectionFilterKeep: 'フィルタしない',
+        sectionFilterPreview: '原文プレビュー',
+        sectionFilterNoPreview: '（原文を読み込めませんでした。実際のセッション内プロンプトを参照してください）',
+        sectionFilterEmpty: '（管理対象の固定セクションがありません）',
+        sectionFilterAllFiltered: '（すべてフィルタ）',
+        sectionFilterDescIdentity: '先頭の「You are an AI agent…」の1行',
+        sectionFilterDescSource: 'checkout / 実装ディレクトリの説明セクション',
+        sectionFilterDescWebSurface: 'Web GUI の説明セクション',
+        errSectionList: '「{label}」は最大 {max} 個のセクション、各 {maxLength} 文字以内で、重複はできません',
+        errSectionName: '「{label}」内のセクション名「{item}」が不正です。小文字英数字と . : - のみ使用できます',
+        save: '保存',
+        saving: '保存中…',
+        saved: '保存しました。即時反映されます（通知は次の notify_user、スキル注入は次のリクエスト）',
+        reset: '既定に戻す',
+        resetting: '復元中…',
+        resetDone: '設定ファイルを削除し、プラグイン設定と内蔵既定値に戻しました',
+        current: '適用中',
+        sep: '：',
+        on: 'オン',
+        off: 'オフ',
+        from: '{source} から',
+        originStored: '設定ファイル',
+        originConfigured: 'プラグイン設定',
+        originDefault: '内蔵既定',
+        fileLabel: '設定ファイル',
+        fromStored: '上記は設定ファイルの内容で、再起動後も保持されます。',
+        fromConfigured: '現在の値はプラグイン設定または内蔵既定で、設定ファイルにはまだ書き込まれていません。',
+        unknown: '設定ファイルにこの画面が認識できないキーが {n} 個あります（旧バージョンの名残の可能性）。この画面では変更しません。',
+        dropped: '設定ファイルの不正な値 {n} 個を無視しました。詳細はホストログに記録されています。',
+        note: 'これらの項目は本リポジトリのファーストパーティ製サブプラグインの動作のみに影響します。保存後、再起動なしで即時反映されます。',
+        skillInjectTextPlaceholder: '空＝カスタム本文を追加せず、スキルファイルも読みません',
+        emptyValue: '（空＝既定に従う）',
+        errText: '「{label}」は空にできず、最大 {max} 文字です',
+        errInt: '「{label}」は {min}〜{max} の整数でなければなりません',
+        errEnum: '「{label}」は一覧に表示された値から1つ選んでください',
+        errSkillList: '「{label}」は最大 {max} 個のスキル、各 {maxLength} 文字以内で、重複はできません',
+        errPresetList: '「{label}」は最大 {max} 個のプリセット、各 {maxLength} 文字以内で、重複はできません',
+        skillAdd: '追加',
+        skillPick: '追加するスキルを選ぶ…',
+        skillRemove: '削除',
+        skillUp: '上へ',
+        skillDown: '下へ',
+        skillEmpty: '（このグループは空で、スキルを追加しません）',
+        presetAdd: '追加',
+        presetPick: '追加するプリセットを選ぶ…',
+        presetRemove: '削除',
+        presetUp: '上へ',
+        presetDown: '下へ',
+        presetEmpty: '（プリセットがまだなく、どのプリセットにも適用されません）',
+        loading: '読み込み中…',
+        failed: '読み込みに失敗しました。プラグインのバックエンドに接続できません',
+        retry: '再試行',
+        expand: '拡大',
+        collapse: '折りたたむ',
       },
     };
 
@@ -1105,7 +1225,8 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const t = ctx.locale.bind(NS);
-      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-settings: dictionaries');
+     ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-settings: dictionaries');
+      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en, ja: DICT.ja }), 'adg-settings: dictionaries');
 
       // 两个入口、一个页面：侧边栏点它 → layout.selectPanel('adg-settings') → 同名 main 面板；
       // 「更多 → 设置」点它 → settings.section → 同一个 AdgSettingsPage。
