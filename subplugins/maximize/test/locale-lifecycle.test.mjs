@@ -52,7 +52,9 @@ class LocaleRegistry {
 async function loadClient() {
   let spec
   globalThis.window = { __ModuleLoader__: { load(value) { spec = value } } }
-  await import('../client.js')
+  // 带查询串另起一份模块实例：--test-isolation=none 时同进程里 dblclick.test.mjs 已先 import 过
+  // 裸 ../client.js，模块缓存会让本次 import 不再求值、__ModuleLoader__.load 不触发，spec 为 undefined。
+  await import('../client.js?locale-lifecycle')
   const React = { createElement() {}, useState() {}, useEffect() {}, useRef() {}, useCallback() {} }
   return spec.factory(name => {
     assert.equal(name, 'react')

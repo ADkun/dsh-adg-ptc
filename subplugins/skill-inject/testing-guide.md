@@ -44,6 +44,7 @@ cd subplugins/settings && node --test test   # 消费方漂移的第一道防线
 | U17 | 运行时纯内核仍按组卫生化；两组各 53 个不同合法名 → 调度者恰取各组前 50 共 100 个、顺序为统一组前 50 再接仅调度者组前 50；子代理仅统一组前 50 | 卫生化与上限 | [机检] |
 | U18 | 不写设置文件的默认实时注入：`sectionTextNow()` = 仓库真实 `agsi-elegance` 正文 + 两换行 + `agent-sediment` 正文（两者都来自默认仅调度者组）；`{subagent:true}` 为 `''`；统一组常量为 `[]` | 出厂三处一致、I2、I6 | [机检] |
 | U19 | 临时设置文件改新键下一次调用即换；子代理正文开关只改自定义正文；总开关关两者空；新键非数组回落新默认 | I6、R11 | [机检] |
+| U21 | 接线：fake ctx 捕获 `agent/created` 与 `agent-preset/selected` 两个监听；不在白名单新建不注册；空白会话切进 adg-ptc 补挂一份（name/order/text 正确）；重复事件幂等不再注册；切出白名单调用 disposer；子代理头 text 走 `sectionTextNow({subagent:true})`；作用域拆除两个监听都摘 | I1、R1、`agent-preset-select` | [机检] |
 | U20 | 只剩旧两键的临时设置（旧技能布尔 true）：调度者仍是新默认仅调度者组两项 + 既有自定义正文；子代理在正文开关关时为空、开时只收既有自定义正文，技能仍为空；旧列表 `thinking-framework` 与旧技能布尔不回流 | 旧设置硬切、I7 | [机检] |
 | S1 | `USER_DEFAULTS` = `{skillInjectEnabled:true, skillInjectSkillsShared:[], skillInjectSkillsMainOnly:['agsi-elegance', 'agent-sediment'], skillInjectText:'', skillInjectTextSubagent:false}` 且对象与两数组冻结；`factoryDefaults()` 每次新数组可改不污染默认；`STORE_NAME`、`MAX_TEXT_LENGTH===20000`、`MAX_SKILL_LENGTH===100`、`MAX_SKILLS===50` | I7 | [机检] |
 | S2 | `settingsFile()` 与宿主同口径（`DSH_PROFILE_DIR` 优先，其次 `DSH_HOME`） | I7 | [机检] |
@@ -65,6 +66,7 @@ cd subplugins/settings && node --test test   # 消费方漂移的第一道防线
 | M11 | 目标预设白名单改后新建会话按新名单生效、旧会话不补挂不摘；其他 preset 被拦截；设置页预设标签正确 | R1、I6 | [人] |
 | M12 | 旧版设置文件（含旧两键与旧默认）启动：注入不出现 `thinking-framework` 旧默认，设置页显示新默认且保留既有自定义正文两键，不报 unknown；页面保存后磁盘文件只含新键（及同次保存的其它键） | 旧设置硬切 | [人] |
 | M13 | 开 `skillInjectTextSubagent` 保存，下一轮子代理在统一组之后收到自定义正文、仍无仅调度者组；出厂统一组为空时默认只收到自定义正文，另配统一组后才排在共享技能之后；关闭即消失，不重启 | 自定义正文最后、子代理闸门、I6 | [人] |
+| M14 | 在默认 preset（如 `ptc`）下新建空白会话（不注入），再用预设选择器切到 adg-ptc：下一轮调度者系统提示词出现注入段（出厂为 `agsi-elegance`、`agent-sediment`）；再切走则注入段消失 | I1、R1、`agent-preset-select` | [人] |
 
 ## 沙箱与清理
 
@@ -80,4 +82,4 @@ cd subplugins/settings && node --test test   # 消费方漂移的第一道防线
 
 ## 覆盖边界（不许越界宣称）
 
-单元测试证明纯函数、设置读取与 `sectionTextNow` 的同步行为，不证明 cordis 已在真宿主上触发 `agent/created` 或注册成功；这些归安装后的 M1–M13。M 系列是抽样验收，不证明每个会话。安装脚本包在位也不证明 section 注册，必须看真实新会话的系统提示词。本仓库改动的自动化验证不等同于已安装验证，用户安装后按 M12 特别复验旧设置硬切。
+单元测试证明纯函数、设置读取、`sectionTextNow` 的同步行为与接线（两个事件的假 ctx），不证明 cordis 已在真宿主上触发 `agent/created` / `agent-preset/selected` 或注册成功；这些归安装后的 M1–M14。M 系列是抽样验收，不证明每个会话。安装脚本包在位也不证明 section 注册，必须看真实新会话的系统提示词。本仓库改动的自动化验证不等同于已安装验证，用户安装后按 M12 特别复验旧设置硬切。

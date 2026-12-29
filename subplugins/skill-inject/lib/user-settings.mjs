@@ -3,8 +3,8 @@
 // 为什么直接读文件、不 import `adg-settings` 那个包：两者是各自独立的插件包，profile 里
 // 可能只装了其中一个（import 一个解析不到的包会在挂载期把整个插件炸掉）。设置文件是两个
 // 模块之间**唯一**的契约，所以「设置页保存后立即生效」是真的 —— 内容层每次组装系统提示词
-// 重读一次文件，注册层每个 agent 创建时重读一次白名单；都不是热重载、也都不需要重启 dsh
-// （但白名单只影响之后新建的会话，见 AGENTS.md 的「生效方式」）。
+// 重读一次文件，注册层在 agent 创建 / 切 preset 时重读一次白名单；都不是热重载、也都不需要重启 dsh
+// （但白名单只影响之后到达的创建 / 切换事件，见 AGENTS.md 的「生效方式」）。
 //
 // 文件名 / 落点 / 宽容信封 / 两个 coercer 在 `lib/settings-file.mjs`（vendored 副本，作者版
 // `tools/vendored/settings-file.mjs`；`node tools/vendored.mjs --check` 钉住六份逐字相同）。

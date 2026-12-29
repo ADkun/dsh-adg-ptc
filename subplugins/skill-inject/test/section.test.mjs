@@ -33,7 +33,7 @@ import {
   sectionTextFor,
   stripFrontmatter,
 } from '../lib/section.mjs';
-import { sectionTextNow } from '../index.mjs';
+import { apply, sectionTextNow } from '../index.mjs';
 import { PRESETS_KEY, STORE_NAME, readPresetWhitelist } from '../lib/user-settings.mjs';
 
 /** 跑一段代码，期间把 DSH_PROFILE_DIR 指向临时目录（设置文件的落点），跑完恢复并删目录。 */
@@ -421,7 +421,7 @@ test('实时注入：缺省文件用新出厂两组；调度者只收仅调度�
 test('实时注入：改新键下一次调用即换；自定义正文永远最后；总开关关闭两者都空', () => {
   const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
   const bodyOf = name => stripFrontmatter(readFileSync(join(repoRoot, 'skills', name, 'SKILL.md'), 'utf8')).trim();
-  const docs = bodyOf('adg-doc-criterion');
+  const shared = bodyOf('unslop');
   const thinking = bodyOf('thinking-framework');
   const savedHome = process.env.DSH_HOME;
   process.env.DSH_HOME = repoRoot;
@@ -431,17 +431,89 @@ test('实时注入：改新键下一次调用即换；自定义正文永远最�
       const write = value => writeFileSync(file, JSON.stringify(value));
       assert.equal(sectionTextNow(), [bodyOf('agsi-elegance'), bodyOf('agent-sediment')].join('\n\n'), '缺新键 → 新默认仅调度者组按出厂顺序注入');
       assert.equal(sectionTextNow({ subagent: true }), '', '缺新键 → 统一组默认空，子代理不收技能');
-      write({ skillInjectEnabled: true, skillInjectSkillsShared: ['adg-doc-criterion'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL' });
-      assert.equal(sectionTextNow(), [docs, thinking, 'TAIL'].join('\n\n'));
-      assert.equal(sectionTextNow({ subagent: true }), docs, '默认不把自定义正文给子代理');
-      write({ skillInjectEnabled: true, skillInjectSkillsShared: ['adg-doc-criterion'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL', skillInjectTextSubagent: true });
-      assert.equal(sectionTextNow({ subagent: true }), [docs, 'TAIL'].join('\n\n'));
-      assert.equal(sectionTextNow(), [docs, thinking, 'TAIL'].join('\n\n'), '正文子代理开关不改变调度者');
-      write({ skillInjectEnabled: false, skillInjectSkillsShared: ['adg-doc-criterion'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL', skillInjectTextSubagent: true });
+      write({ skillInjectEnabled: true, skillInjectSkillsShared: ['unslop'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL' });
+      assert.equal(sectionTextNow(), [shared, thinking, 'TAIL'].join('\n\n'));
+      assert.equal(sectionTextNow({ subagent: true }), shared, '默认不把自定义正文给子代理');
+      write({ skillInjectEnabled: true, skillInjectSkillsShared: ['unslop'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL', skillInjectTextSubagent: true });
+      assert.equal(sectionTextNow({ subagent: true }), [shared, 'TAIL'].join('\n\n'));
+      assert.equal(sectionTextNow(), [shared, thinking, 'TAIL'].join('\n\n'), '正文子代理开关不改变调度者');
+      write({ skillInjectEnabled: false, skillInjectSkillsShared: ['unslop'], skillInjectSkillsMainOnly: ['thinking-framework'], skillInjectText: 'TAIL', skillInjectTextSubagent: true });
       assert.equal(sectionTextNow(), '');
       assert.equal(sectionTextNow({ subagent: true }), '');
       write({ skillInjectEnabled: true, skillInjectSkillsShared: 'bad', skillInjectSkillsMainOnly: 'bad' });
       assert.equal(sectionTextNow(), bodyOf('agsi-elegance') + '\n\n' + bodyOf('agent-sediment'), '非数组新键回落新默认');
+    });
+  } finally {
+    if (savedHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = savedHome;
+  }
+});
+
+// ── 接线：agent/created 与 agent-preset/selected 两处都按白名单对齐 ──────────────
+
+test('接线：新建时不在白名单不注册；切进白名单补挂；重复事件幂等；切出拆掉；作用域拆除摘监听', () => {
+  const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+  const savedHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = repoRoot;
+  try {
+    withSettingsDir({ skillInjectEnabled: true }, () => {
+      const handlers = new Map();
+      let disposed = 0;
+      let cleanups = [];
+      const agentsById = new Map();
+      const ctx = {
+        effect(setup) { const cleanup = setup(); if (typeof cleanup === 'function') cleanups.push(cleanup); return cleanup; },
+        on(name, handler) { handlers.set(name, handler); return () => handlers.delete(name); },
+        get(name) {
+          if (name === 'agentPresets') return { composedPreset: (agentCtx) => agentCtx.composed };
+          if (name === 'agents') return { get: (id) => agentsById.get(id) };
+          return undefined;
+        },
+      };
+      apply(ctx);
+      assert.deepEqual([...handlers.keys()].sort(), ['agent-preset/selected', 'agent/created']);
+
+      const sections = [];
+      const agentCtx = {
+        composed: 'ptc',
+        systemPrompt: { section(section) { sections.push(section); return () => { disposed += 1; }; } },
+      };
+      const agent = { id: 's1', ctx: agentCtx, session: { header: { agentPreset: 'ptc' } } };
+      agentsById.set('s1', agent);
+
+      // 默认 preset 下新建：不在白名单，不注册。
+      handlers.get('agent/created')({ agent });
+      assert.equal(sections.length, 0);
+
+      // 空白会话切进 adg-ptc：select 只发 agent-preset/selected，不重发 agent/created。
+      agentCtx.composed = 'adg-ptc';
+      handlers.get('agent-preset/selected')('s1', 'adg-ptc');
+      assert.equal(sections.length, 1, '切进白名单 preset 必须补挂 section');
+      assert.equal(sections[0].name, SECTION_NAME);
+      assert.equal(sections[0].order, SECTION_ORDER);
+      assert.equal(sections[0].text(), sectionTextNow());
+
+      // 重复事件幂等：不再注册第二份。
+      handlers.get('agent-preset/selected')('s1', 'adg-ptc');
+      handlers.get('agent/created')({ agent });
+      assert.equal(sections.length, 1);
+
+      // 切出白名单：拆掉已注册的 section。
+      agentCtx.composed = 'ptc';
+      handlers.get('agent-preset/selected')('s1', 'ptc');
+      assert.equal(disposed, 1);
+      assert.equal(sections.length, 1);
+
+      // 子代理头走同一段注册，text 闭包按 subagent 现判。
+      const subCtx = { composed: 'adg-ptc', systemPrompt: { section(section) { sections.push(section); return () => {}; } } };
+      const sub = { id: 's2', ctx: subCtx, session: { header: { agentPreset: 'adg-ptc', origin: 'subagent' } } };
+      handlers.get('agent/created')({ agent: sub });
+      assert.equal(sections.length, 2);
+      assert.equal(sections[1].text(), sectionTextNow({ subagent: true }));
+
+      // 插件作用域拆除：两个监听器都摘掉。
+      for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+      assert.equal(handlers.size, 0);
     });
   } finally {
     if (savedHome === undefined) delete process.env.DSH_HOME;

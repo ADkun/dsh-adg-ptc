@@ -23,7 +23,7 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 |---|---|---|---|
 | R1 | 两层判据不许混：**注册层** `shouldInjectFor(header, composedPresetId, presets = DEFAULT_PRESETS)` 只判 preset 是否在用户白名单；身份拿不到 / 非字符串 / 空串 / 空白名单都**不注入**（fail-closed），空白名单是明确选择，不许回落出厂。**内容层**只由纯函数 `resolveConfiguredSection(settings, { subagent })` 决定正文。 | 白名单是「别把正文塞进用户没勾的会话」的安全边界，只能在注册层按 agent 创建时收窄；给谁哪些正文是可即时改的内容偏好。 | `test/section.test.mjs` 的 `shouldInjectFor` 与 `resolveConfiguredSection` 用例；`subplugins/settings/test/settings.test.mjs` 的漂移用例 |
 | R2 | **禁止把本插件行写进 `preset/agent.cordis.yml`**。 | preset composition 的 scoped section 会经 `composeFrom` 同时落到子代理，无法区分调度者；必须在全局层逐 agent 注册。 | `subplugins/skill-inject/cordis.patch.yml`；`node tools/check-preset.mjs` |
-| R3 | 禁止在 prompt section 之外再注册工具或监听器（`agent/created` 除外）。 | 本插件只做注入，多挂就是多一份每步开销。 | [评] 读 `index.mjs` 的 `apply()` |
+| R3 | 禁止在 prompt section 之外再注册工具或监听器（`agent/created` 与 `agent-preset/selected` 除外，两处都只做同一件事：按白名单对齐该 agent 的 section）。 | 本插件只做注入，多挂就是多一份每步开销；不只听 `agent/created` 是因为 `agentPresets.select` 切 preset 不重发它，空白会话切进白名单 preset 会静默漏注入。 | [评] 读 `index.mjs` 的 `apply()`；`test/section.test.mjs` 的「接线」用例 |
 | R4 | 注入正文一律来自 `lib/section.mjs`：技能文件按名现读；**禁止内联技能正文副本**。 | 文件是事实源；内联副本会随技能更新漂移，自定义正文只来自用户设置。 | [评] `index.mjs` 不出现任何技能正文句子 |
 | R5 | SKILL.md 缺失 / 空 / 读失败必须走 `fallbackText(skill)`；不得静默注册空 section，也不得让插件挂载失败。 | 空 section 被渲染丢弃等于无声失效；降级文案点名实际技能，保住先 `read`。 | `test/section.test.mjs` 的缺失 / 空文件用例 |
 | R6 | frontmatter 必须剥掉（`stripFrontmatter`）。 | 登记元数据不是给模型的指令。 | `test/section.test.mjs` 的 stripFrontmatter 用例 |
@@ -53,9 +53,9 @@ cd subplugins/skill-inject && node --test --test-isolation=none test  # DSH 沙�
 
 | 改了哪类设置 | 生效时机 | 怎么复核 |
 |---|---|---|
-| 重装 `subplugins/skill-inject/` 的代码 | 重装子插件 + 重启 dsh + 新会话（section 在 `agent/created` 注册） | `node --test test`；真实挂载按 [testing-guide.md](testing-guide.md) 的 M 系列 |
+| 重装 `subplugins/skill-inject/` 的代码 | 重装子插件 + 重启 dsh + 新会话（section 在 `agent/created` 与 `agent-preset/selected` 注册 / 拆除） | `node --test test`；真实挂载按 [testing-guide.md](testing-guide.md) 的 M 系列 |
 | 内容层六键中除 `skillInjectPresets` 外的值：`skillInjectEnabled` / `skillInjectSkillsShared` / `skillInjectSkillsMainOnly` / `skillInjectText` / `skillInjectTextSubagent` | 保存后**下一次组装系统提示词**就生效，不重启、不新建会话；切组或改正文同理 | 设置页改动 → 同一会话下一条消息，调度者 / 子代理各自看到的正文按 M6–M10、M13 变化 |
-| `skillInjectPresets` | 保存后**新建**的会话按新名单，不重启；已在跑的会话不补挂也不摘 | M11 |
+| `skillInjectPresets` | 保存后**新建**的会话、或空白会话**切进这些 preset** 时按新名单，不重启；已在跑的旧会话不因改名单补挂也不摘 | M11、M14 |
 | 任何 `.md` | 立即生效（只是文件） | `adg-doc-criterion` 机检与独立评审 |
 
 **未观测（仅指尚未在本轮真实挂载上复验，不是逻辑未知）**：① `composedPreset(agent.ctx)` 在冷恢复时是否仍取到 `adg-ptc`，量法见 M5；② 白名单在真宿主上是否拦住其他预设，见 M11；③ `listPresetOptions()` 给 `adg-ptc` 的显示名，见设置页「注入到哪些预设」。① 的后备是 durable 会话头 `agentPreset`。

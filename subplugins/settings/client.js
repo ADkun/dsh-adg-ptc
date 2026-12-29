@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
         'group.skillInject': '技能注入',
         'field.skillInjectPresets.label': '注入到哪些预设',
         'field.skillInjectPresets.hint':
-          '只给勾选的这些预设会话启用技能注入。候选是当前已装的全部 preset（值是它的 id），以后新装一个也会出现在这里；出厂只勾 adg-ptc。全部取消勾选＝哪个预设都不注入。保存后新建的会话按新名单走，不需要重启 dsh（已经在跑的旧会话不补挂）。',
+          '只给勾选的这些预设会话启用技能注入。候选是当前已装的全部 preset（值是它的 id），以后新装一个也会出现在这里；出厂只勾 adg-ptc。全部取消勾选＝哪个预设都不注入。保存后新建的会话、或空白会话切进这些预设时按新名单走，不需要重启 dsh（已经在跑的旧会话不补挂）。',
         'field.skillInjectEnabled.label': '启用注入',
         'field.skillInjectEnabled.hint':
           '注入总开关（出厂开启）。开启后，调度者与子代理按下面两组技能清单和「注入正文」取正文；关闭后整段为空，技能和自定义正文都不注入。保存后下一次请求生效。',
@@ -171,7 +171,7 @@ window.__ModuleLoader__.load({
         'group.skillInject': 'Skill injection',
         'field.skillInjectPresets.label': 'Inject into which presets',
         'field.skillInjectPresets.hint':
-          'Only conversations of the checked presets get skill injection. The candidates are every preset installed right now (the value is its id), so a newly installed preset shows up here too; ships with adg-ptc checked. Uncheck everything = no preset gets it. After saving, new conversations follow the new list without restarting dsh (conversations already running are not retrofitted).',
+          'Only conversations of the checked presets get skill injection. The candidates are every preset installed right now (the value is its id), so a newly installed preset shows up here too; ships with adg-ptc checked. Uncheck everything = no preset gets it. After saving, new conversations, and blank conversations switched into these presets, follow the new list without restarting dsh (conversations already running are not retrofitted).',
         'field.skillInjectEnabled.label': 'Enable injection',
         'field.skillInjectEnabled.hint':
           'Master switch for injection (on by default). When on, the scheduler and subagents receive text from the two skill lists and the “Injected text” below; when off, the whole section is empty — neither skills nor custom text is injected. Applies from the next request.',
@@ -291,7 +291,7 @@ window.__ModuleLoader__.load({
         'group.skillInject': 'スキル注入',
         'field.skillInjectPresets.label': 'どのプリセットへ注入するか',
         'field.skillInjectPresets.hint':
-          'チェックしたプリセットのセッションだけにスキルを注入します。候補は現在インストール済みの全プリセット（値はその id）で、後から追加されたプリセットも表示されます。既定は adg-ptc のみ。すべて解除するとどのプリセットにも注入しません。保存後、新規セッションは新しい一覧に従います（dsh の再起動不要、実行中の旧セッションは変更されません）。',
+          'チェックしたプリセットのセッションだけにスキルを注入します。候補は現在インストール済みの全プリセット（値はその id）で、後から追加されたプリセットも表示されます。既定は adg-ptc のみ。すべて解除するとどのプリセットにも注入しません。保存後、新規セッションおよび空のセッションをこれらのプリセットに切り替えた場合は新しい一覧に従います（dsh の再起動不要、実行中の旧セッションは変更されません）。',
         'field.skillInjectEnabled.label': '注入を有効化',
         'field.skillInjectEnabled.hint':
           '注入のマスタースイッチ（既定オン）。オン時はスケジューラーとサブエージェントが下の2つのスキル一覧と「注入正文」から本文を受け取ります。オフ時は対象セクション全体が空になり、スキルもカスタム本文も注入されません。次のリクエストから反映されます。',
@@ -1225,7 +1225,6 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const t = ctx.locale.bind(NS);
-     ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'adg-settings: dictionaries');
       ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en, ja: DICT.ja }), 'adg-settings: dictionaries');
 
       // 两个入口、一个页面：侧边栏点它 → layout.selectPanel('adg-settings') → 同名 main 面板；

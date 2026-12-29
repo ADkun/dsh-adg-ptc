@@ -710,38 +710,106 @@ test('漂移: 设置页登记的 superPowerShortcut 与 adg-super-power 的键/�
   });
 });
 
-test('keybinding: 客户端录制(eventToShortcut)与本地校验(isValidKeybinding)与宿主归一一致', async () => {
-  const specs = [];
-  const hadWindow = 'window' in globalThis;
-  const prevWindow = globalThis.window;
-  globalThis.window = globalThis.window || {};
-  globalThis.window.__ModuleLoader__ = { load: (spec) => specs.push(spec) };
-  try {
-    await import('../client.js');
-    const reactStub = {
-      createElement: () => null,
-      useCallback: (fn) => fn,
-      useEffect: () => {},
-      useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
-    };
-    const client = specs[0].factory(() => reactStub);
-    assert.equal(client.eventToShortcut({ code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true }), 'Ctrl+Alt+Shift+S');
-    assert.equal(client.eventToShortcut({ code: 'F5', ctrlKey: true }), 'Ctrl+F5');
-    assert.equal(client.eventToShortcut({ code: 'ArrowUp', metaKey: true }), 'Meta+ArrowUp');
-    assert.equal(client.eventToShortcut({ code: 'ControlLeft', ctrlKey: true }), null, '只按修饰键不算');
-    assert.equal(client.eventToShortcut({ code: 'KeyS' }), null, '没有修饰键不算');
-    const field = fieldFor('superPowerShortcut');
-    for (const value of ['Ctrl+Alt+Shift+S', 'Ctrl+S', 'Alt+Shift+F5', 'Meta+ArrowUp', 'Ctrl+0']) {
-      assert.equal(client.isValidKeybinding(value), true, `${value} 应合法`);
-      assert.equal(validValue(field, value), value, `宿主也应接受 ${value}`);
-    }
-    for (const value of ['S', 'Ctrl+', 'Shift+Ctrl+S', 'Ctrl+Ctrl+S', '', 'ctrl+s']) {
-      assert.equal(client.isValidKeybinding(value), false, `${JSON.stringify(value)} 应非法`);
-    }
-  } finally {
-    if (!hadWindow) delete globalThis.window;
-    else globalThis.window = prevWindow;
+let clientPromise;
+function loadClient() {
+  if (!clientPromise) {
+    clientPromise = (async () => {
+      const specs = [];
+      const hadWindow = 'window' in globalThis;
+      const prevWindow = globalThis.window;
+      globalThis.window = globalThis.window || {};
+      globalThis.window.__ModuleLoader__ = { load: (spec) => specs.push(spec) };
+      try {
+        await import('../client.js');
+        const reactStub = {
+          createElement: () => null,
+          useCallback: (fn) => fn,
+          useEffect: () => {},
+          useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+        };
+        return specs[0].factory(() => reactStub);
+      } finally {
+        if (!hadWindow) delete globalThis.window;
+        else globalThis.window = prevWindow;
+      }
+    })();
   }
+  return clientPromise;
+}
+
+test('keybinding: 客户端录制(eventToShortcut)与本地校验(isValidKeybinding)与宿主归一一致', async () => {
+  const client = await loadClient();
+  assert.equal(client.eventToShortcut({ code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true }), 'Ctrl+Alt+Shift+S');
+  assert.equal(client.eventToShortcut({ code: 'F5', ctrlKey: true }), 'Ctrl+F5');
+  assert.equal(client.eventToShortcut({ code: 'ArrowUp', metaKey: true }), 'Meta+ArrowUp');
+  assert.equal(client.eventToShortcut({ code: 'ControlLeft', ctrlKey: true }), null, '只按修饰键不算');
+  assert.equal(client.eventToShortcut({ code: 'KeyS' }), null, '没有修饰键不算');
+  const field = fieldFor('superPowerShortcut');
+  for (const value of ['Ctrl+Alt+Shift+S', 'Ctrl+S', 'Alt+Shift+F5', 'Meta+ArrowUp', 'Ctrl+0']) {
+    assert.equal(client.isValidKeybinding(value), true, `${value} 应合法`);
+    assert.equal(validValue(field, value), value, `宿主也应接受 ${value}`);
+  }
+  for (const value of ['S', 'Ctrl+', 'Shift+Ctrl+S', 'Ctrl+Ctrl+S', '', 'ctrl+s']) {
+    assert.equal(client.isValidKeybinding(value), false, `${JSON.stringify(value)} 应非法`);
+  }
+});
+
+test('R12: 词表只注册一次（zh/en/ja），作用域拆除后可重挂', async () => {
+  const client = await loadClient();
+  const NS = 'settings.adgSettings';
+  // 与 dsh-client-locale 同口径：同 ns + locale 重复注册直接抛错。
+  const dicts = new Map();
+  const locale = {
+    active: 'zh',
+    register(ns, entries) {
+      let owner = dicts.get(ns);
+      if (!owner) dicts.set(ns, (owner = new Map()));
+      for (const [tag] of Object.entries(entries)) {
+        if (owner.has(tag)) throw new Error(`locale namespace "${ns}" already has locale "${tag}"`);
+      }
+      for (const [tag, dict] of Object.entries(entries)) owner.set(tag, dict);
+      return () => {
+        const current = dicts.get(ns);
+        for (const [tag, dict] of Object.entries(entries)) {
+          if (current?.get(tag) === dict) current.delete(tag);
+        }
+      };
+    },
+    bind(ns) {
+      return (key) => dicts.get(ns)?.get(this.active)?.[key] ?? key;
+    },
+  };
+  function createScope() {
+    const cleanups = [];
+    return {
+      ctx: {
+        locale,
+        slots: { inject(_name, setup) { return setup() }, register() { return () => {} } },
+        effect(setup) {
+          const cleanup = setup();
+          if (typeof cleanup === 'function') cleanups.push(cleanup);
+          return cleanup;
+        },
+      },
+      dispose() { for (const cleanup of cleanups.splice(0).reverse()) cleanup() },
+    };
+  }
+
+  const first = createScope();
+  assert.doesNotThrow(() => client.apply(first.ctx), '一次挂载只能注册一次词表');
+  assert.deepEqual([...dicts.get(NS).keys()].sort(), ['en', 'ja', 'zh']);
+  const t = locale.bind(NS);
+  assert.equal(t('nav'), 'Adg 设置');
+  locale.active = 'en';
+  assert.equal(t('nav'), 'Adg settings');
+  locale.active = 'ja';
+  assert.equal(t('nav'), 'Adg 設定');
+  first.dispose();
+  assert.equal(dicts.get(NS).size, 0, '拆除后词条必须归还');
+
+  const second = createScope();
+  assert.doesNotThrow(() => client.apply(second.ctx), '热替换重挂不得撞已占用的词条');
+  second.dispose();
 });
 
 test('漂移: 注入插件读得懂设置页写的开关与自定义正文，缺新键用新出厂默认', () => {

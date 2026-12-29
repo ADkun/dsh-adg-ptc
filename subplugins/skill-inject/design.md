@@ -73,11 +73,11 @@ last_reviewed: 2026-12-15
 
 ### 注入判据（两层）
 
-**注册层**在 `agent/created`（全局层监听全部 agent）判定一次，决定是否在 `agent.ctx.systemPrompt` 注册 `name/order` 固定的 section：
+**注册层**在 `agent/created` 与 `agent-preset/selected`（全局层监听全部 agent；`agentPresets.select` 切 preset 不重发 `agent/created`）判定，决定是否在 `agent.ctx.systemPrompt` 注册或拆除 `name/order` 固定的 section：
 
 1. 身份优先 `ctx.get('agentPresets')?.composedPreset?.(agent.ctx)`（standing mount），后备 durable 会话头 `agentPreset`。
 2. 现读 `readPresetWhitelist()`；身份为非空字符串且在该数组才注册。缺身份 / 非字符串 / 空串 / 空白名单均不注册（fail-closed）。
-3. 只看 preset，不看是否子代理；白名单内调度者与子代理都注册同一段。改白名单只影响之后新建的 agent。
+3. 只看 preset，不看是否子代理；白名单内调度者与子代理都注册同一段。改白名单只影响之后到达的创建 / 切换事件，已在跑的 agent 不补挂也不摘。重复事件幂等（同一个 agent 只保留一份 section）。
 
 **内容层**是每次系统提示词组装的 `text: () => sectionTextNow({ subagent })`。`subagent` 由 `isSubagentHeader(header)` 读 durable `origin === 'subagent'` 得出；内容选择全部在纯函数 `resolveConfiguredSection`，接线不另判。改任何内容键后下一次组装即生效。
 
@@ -89,12 +89,12 @@ last_reviewed: 2026-12-15
 
 ## 不变量
 
-- **I1**：section 注册在 `agent/created` 时发生、挂在 `agent.ctx`，随 agent scope 自动拆除；插件只清理自己的监听器。
+- **I1**：section 注册在 `agent/created` 与 `agent-preset/selected` 时发生（后者为空白会话切 preset 补挂 / 切走拆除）、挂在 `agent.ctx`，随 agent scope 自动拆除；插件只清理自己的监听器。
 - **I2**：正文事实源只有技能文件与设置文件；插件不内联技能正文。两个来源都在每次组装时求值；两组清单顺序即注入顺序，跨组统一优先、调度者只收一次。内容选择判据只在 `lib/section.mjs`。
 - **I3**：缺文件 / 空正文 / 读失败 → 仅该技能降级 `fallbackText(skill)`，不让挂载或组装失败。总开关关闭返回空串是刻意；子代理不取仅调度者组是刻意；子代理未开正文开关不追加自定义正文也是刻意。
 - **I4**：frontmatter 永不出现在注入正文中。自定义正文不经过 frontmatter 处理。
 - **I5**：不注册工具、不进 `KNOWN_TOOLS` / `delegate` 工具名单；仅提示词 section。
-- **I6**：内容设置（除注册层白名单）保存后下一次组装生效，不要求重启或新会话；注册层白名单只在 agent 创建时读，旧 agent 不补挂不摘除。
+- **I6**：内容设置（除注册层白名单）保存后下一次组装生效，不要求重启或新会话；注册层白名单只在创建 / 切换 preset 事件到达时读，旧 agent 不补挂不摘除。
 - **I7**：五个内容键 + 一个白名单键只在设置登记表定义键名 / 默认 / 界；本模块只读文件、不 import `adg-settings`。出厂值三处一致：登记表 `FIELDS`、本模块 `USER_DEFAULTS` / `factoryDefaults()` / `readUserDefaults()`、设置插件 `cordis.patch.yml` 的 `config:`。退役两键不回到任何读取结果或出厂默认。
 
 ## 非功能约束

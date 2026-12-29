@@ -9,7 +9,7 @@
 |---|---|---|---|
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
 | `dsh-dom` | 1 | 2026-12-28 | `knowledge/conversation-region-contract.md` |
-| `dsh-upgrade` | 2 | 2026-12-26 | `knowledge/dsh-upgrade/` |
+| `dsh-upgrade` | 3 | 2026-12-30 | `knowledge/dsh-upgrade/` |
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `maximize` | 1 | 2026-12-28 | `knowledge/maximize-dblclick-blank-design.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
@@ -30,6 +30,7 @@
 |---|---|---|---|
 | `dk-index` | 1 | 2026-12-25 | `findings/dk-index-stale-cards.md` |
 | `doc-gate` | 2 | 2026-12-16 | `findings/doc-gate/` |
+| `dsh-upgrade` | 2 | 2026-12-30 | `findings/dsh-upgrade/` |
 | `duplication` | 1 | 2026-12-16 | `findings/http-fence-triplicated.md` |
 | `harness-identity` | 1 | 2026-12-19 | `findings/harness-identity-chat-debrand-gap.md` |
 | `install` | 4 | 2026-12-25 | `findings/install/` |
@@ -38,5 +39,5 @@
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `skill-reinject` | 1 | 2026-12-25 | `findings/poteto-subskills-not-reinjected.md` |
 | `subagent-mgm` | 1 | 2026-12-28 | `findings/subagent-mgm-css-unclosed-media.md` |
-| `test-seam` | 2 | 2026-12-28 | `findings/test-seam/` |
+| `test-seam` | 3 | 2026-12-30 | `findings/test-seam/` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
