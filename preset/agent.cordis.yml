@@ -139,6 +139,27 @@
 - id: tool-jobs
   name: '@deepseek-ai/dsh-tool-jobs'
 
+# ── computer use ───────────────────────────────────────────────────────────
+#
+# 原生 Computer use 的模型面入口（`@deepseek-ai/dsh-tool-cua`）：工具、操作指引与
+# `computer-use` 技能同属一个 scope，一起挂也一起撤。它等 host 的 `cuaTools` 服务
+# （`ctx.inject(['cuaTools'], …)`）—— 宿主没开原生 Computer use、拿不到那个服务时这一行
+# 保持惰性（不注册、不报错），所以它是**条件性注册**（与 `bash` / `read_image` 同一类，
+# 见 `tools/check-preset.mjs` 的 `CONDITIONAL_TOOLS`）。
+#
+# `exposedTool: cua` 是 PTC 的选法：`run_code` 里用 `tools.cua` 调。不写它回到出厂默认
+# `cua_run_code`（独立程序形态，standard 的选法，不是本 preset 的）；插件只认
+# `exposedTool` 这一个 config 键，多写或写错时加载直接抛 Schema.ValidationError
+# （「Unknown tool-cua config field」）—— 整行挂载失败。
+#
+# 0.4.1-alpha.1 起自定义 preset 不显式挂这一行 = 这个 preset 没有 Computer use
+# （升级指南 v0.4.1-alpha.1/cua-preset-tools）。要关掉它：省略本行，或在行上写
+# `disabled: true`（工具、指引、技能三样一起撤）。
+- id: tool-cua
+  name: '@deepseek-ai/dsh-tool-cua'
+  config:
+    exposedTool: cua
+
 # ── scheduled tasks ────────────────────────────────────────────────────────
 
 # The four model-facing scheduled-task tools (schedule_create / schedule_list /

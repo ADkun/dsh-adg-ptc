@@ -11,6 +11,7 @@
 | `dsh-dom` | 1 | 2026-12-28 | `knowledge/conversation-region-contract.md` |
 | `dsh-upgrade` | 3 | 2026-12-30 | `knowledge/dsh-upgrade/` |
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
+| `install` | 1 | 2026-12-30 | `knowledge/install-skills-copy-per-directory.md` |
 | `maximize` | 1 | 2026-12-28 | `knowledge/maximize-dblclick-blank-design.md` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |

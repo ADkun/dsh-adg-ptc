@@ -116,6 +116,10 @@ const KNOWN_TOOLS = new Set([
   'web_search',
   'web_fetch',
   'present',
+  // tool-cua（`@deepseek-ai/dsh-tool-cua`）：PTC 下暴露 `cua`（run_code 内 `tools.cua`）。
+  // **条件性注册** —— host 的 `cuaTools` 服务在（原生 Computer use 开着）才有；服务不在时
+  // 这一行保持惰性，写进 `allow` 会抛 `names unknown global tool`（见 CONDITIONAL_TOOLS）。
+  'cua',
   // tool-document（document_render / document_convert / document_recalculate）：**平时不注册**，
   // 只有 `office` 技能被加载那一刻才出现。写进某次委派的 `tools` 时，若子代理没加载那个技能，
   // 这一次委派会抛 `names unknown global tool` —— 所以它们是合法名字，但属于条件性注册，
@@ -144,6 +148,7 @@ const CONDITIONAL_TOOLS = new Map([
   ['document_render', 'tool-document 只在 `office` 技能被加载那一刻注册（默认 activationSkills 就是它）'],
   ['document_convert', '同上：`office` 技能加载前调用得 UNKNOWN_TOOL'],
   ['document_recalculate', '同上：`office` 技能加载前调用得 UNKNOWN_TOOL'],
+  ['cua', 'tool-cua 只在 host 的 `cuaTools` 服务在场时注册（原生 Computer use 没开时整行惰性）'],
 ])
 
 /**
@@ -954,6 +959,40 @@ if (toolSkillBlock === undefined) {
       if (name === 'dsh-upgrade-plugin') continue
       fail(`\`tool-skill\` 的 \`excludedSkills\` 里多了「${name}」：这份清单只该有 dsh-upgrade-plugin，多排一个就是悄悄丢掉一条技能`)
     }
+  }
+}
+
+// ── 7d. tool-cua 行：PTC 下原生 Computer use 的入口 ─────────────────────────
+// DSH 0.4.1-alpha.1 起，原生 Computer use 的工具、指引与 `computer-use` 技能只在 preset
+// 挂了 `@deepseek-ai/dsh-tool-cua` 时才属于它（升级指南 cua-preset-tools）。缺行或
+// `disabled: true` 都不报错 —— 只是这一份 preset 的 Computer use 整块消失，所以只能这里守。
+// `exposedTool` 必须显式写 `cua`（PTC 的选法：`run_code` 里的 `tools.cua`）；不写是出厂
+// 默认 `cua_run_code`（独立程序形态，standard 的选法）。插件只认这一个 config 键，别的键
+// 会让 apply 抛 Schema.ValidationError（Unknown tool-cua config field），整行挂载失败。
+const cuaRows = rowsOf('tool-cua')
+if (cuaRows.length === 0) {
+  fail('找不到「tool-cua」行：DSH 0.4.1-alpha.1 起自定义 preset 不挂 @deepseek-ai/dsh-tool-cua 就没有原生 Computer use —— 工具、指引与 computer-use 技能整块缺席')
+} else {
+  if (cuaRows.length > 1) {
+    fail(`「tool-cua」行命中 ${cuaRows.length} 条（第 ${cuaRows.map((item) => item.line).join(' / ')} 行）：同一个 id 只允许一条，重复行让「哪一行生效」不可判定`)
+  }
+  const row = cuaRows[0]
+  const rowName = row.rootScalars.get('name')
+  if (rowName !== '@deepseek-ai/dsh-tool-cua') {
+    fail(`第 ${row.line} 行 ${row.id}：name 应为 @deepseek-ai/dsh-tool-cua，实际 ${rowName ?? '（缺失）'} —— 包名会随 dsh 升级改名，改错时整份 preset 变 broken`)
+  }
+  if (row.rootScalars.get('disabled') === 'true') {
+    fail(`第 ${row.line} 行 ${row.id}：这一行被 disabled: true 关掉了 —— 该插件不挂载，Computer use 整块消失`)
+  }
+  const exposed = row.paths.get('config > exposedTool')
+  if (exposed !== 'cua') {
+    const actual = exposed === undefined ? '（未写，出厂默认 cua_run_code）' : exposed === null ? '（空块）' : exposed
+    fail(`第 ${row.line} 行 ${row.id}：config.exposedTool 应为 cua（run_code 里用 tools.cua），实际 ${actual} —— 不写或写成 cua_run_code 拿到的是独立程序，不是 PTC 的 tools.cua`)
+  }
+  for (const path of row.paths.keys()) {
+    if (path === 'config' || path === 'config > exposedTool') continue
+    if (!path.startsWith('config > ')) continue
+    fail(`第 ${row.line} 行 ${row.id}：config 里的 ${path.slice('config > '.length)} 不是 tool-cua 认识的字段 —— 插件 apply 会抛 Schema.ValidationError（Unknown tool-cua config field），整行挂载失败`)
   }
 }
 

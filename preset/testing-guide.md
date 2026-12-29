@@ -2,7 +2,7 @@
 title: preset — 测试与验证
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-30
 ---
 
 # preset 模块测试指南
@@ -26,6 +26,7 @@ last_reviewed: 2026-12-20
 | PV9 | 包名核对 | composition 里每个 `@deepseek-ai/*` 包名都对着当前安装存在；用旧名会让 `agentPresets.resolve('adg-ptc').broken` 非空（报 `… never started`） | I7 | `[人]` 真实挂载 |
 | PV10 | 后补三处的在位性 | 删掉或改坏 `- id: tool-document`、`skill-filesystem` 的 `customSkillDirs`、`tool-skill` 的 `excludedSkills` 任一处 ⇒ `node tools/check-preset.mjs` 退出 1 并逐条指名。这三条**都不会**在运行期报错（删了只是能力静默消失：文档工具永不出现 / 技能目录少一条 / 多出一条依赖未挂工具的技能），所以只有它能守 | R28 / 「对外接口」 | `[机检]` |
 | PV11 | 技能根锚点真能解析 | `node tools/check-skill-root.mjs` 退出 0：真实解析出的目录里有 `dsh-doc`（`SKILL.md` 的 `name:` 也为 `dsh-doc`）、目录里其余技能都在 `excludedSkills` 里、拿不到 `profileContext` 时表达式不抛且落点不存在。反例：把锚点换成 `baseUrl` ⇒ 由 `node tools/check-preset.mjs` 拦下（退出 1、逐条指名）；`check-skill-root.mjs` 的假 ctx 不提供 `baseUrl`，表达式走 `ReferenceError` 进 catch，报的是「解析出的目录不存在」而不是 `MODULE_NOT_FOUND` | R28 | `[机检]` |
+| PV12 | tool-cua 行的在位性 | 删掉 `- id: tool-cua`、改成 `disabled: true`、把 name 改错、把 `config.exposedTool` 写成 `cua_run_code` / 不写、或在 config 里多写一个键 ⇒ `node tools/check-preset.mjs` 退出 1 并逐条指名。缺行在运行期**不报错**（只是工具、操作指引与 `computer-use` 技能整块消失），所以只有它能守；`cua` 是条件性注册名（host 的 `cuaTools` 服务不在时该行惰性） | 「对外接口」 | `[机检]` |
 | EV1 | 委派行的 `config.toolName` | 全文件唯一；active 行里恰好一条 `toolName: agent`（唯一委派入口，`provider: spawn` + `backgroundMode: continuable` 对它是硬要求）；重复报 `toolName "X" 重复…每个委派工具名必须全局唯一`，缺失报 `缺少 toolName` | I8 | `[机检]` |
 | EV2 | 工具面的合法名 | 委派行 `allow` 里的未注册名报 `allow 里的 "X" 不是本组合注册过的工具名——restrict() 会抛 "names unknown global tool"`；合法集来自脚本内 `KNOWN_TOOLS`，条件性注册名与调度者专属名只给 WARN；经 `delegate` 的 `tools` 点名的未知名由插件剔除后逐条写进 `tools_note`，`run_code` 当场抛错 | I9 / R8 | `[机检]` + `[人]` |
 | EV3 | 工具面语义 | 把 `agent` / `delegate` 写进委派行 `allow` ⇒ WARN（策略越界）；把 `workflow` / `ralph` 写进 `allow` ⇒ ERROR（这两个名字不在 composition 的注册面里 ⇒ `names unknown global tool ...`）；在 `delegate` 的 `tools` 里点名 `agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` ⇒ 都不进子代理工具面（`BUILTIN_DENY`）；点名 `ask_user` ⇒ 进（它是子代理唯一的提问通道，出现在 `BUILTIN_DENY` 里即 ERROR）；点名 `notify_user` ⇒ 进 | I10 / I16 / I17 / R5 / R12 | `[机检]` + `[评]` |
@@ -58,6 +59,8 @@ last_reviewed: 2026-12-20
 **未观测**：`check-preset.mjs` 对纯文本要求的假绿范围有多大；量法：故意改坏一个纯文本锚点（删一段纪律、删一个 `notify_user`），看脚本是否仍然退出 0 —— 它只应拦"这次委派必然抛错"的错误，文本语义靠本节的人工 review 项。
 
 **未观测**：`delegate` 的动态工具面是否真的落成子代理那次的可见工具目录（DV1 / DV2 的判据都还没量过）；量法：派一次子代理，在 `tools` 里混入一个未注册名与 `agent`，读返回的 `tools` / `tools_note`，再让子代理报一次它自己的工具目录。
+
+**未观测**：真实挂载后 `run_code` 里是否真出现 `tools.cua`、`computer-use` 技能是否进入技能目录（需 host 开原生 Computer use，`cuaTools` 在场）；量法：重启 dsh 后在新会话的 `run_code` 里 `inspect(tools.cua)`、`inspect(await tools.skill({ name: "computer-use" }))`，并在 `<available_skills>` 找 `computer-use`；host 没开时确认 `- id: tool-cua` 行保持惰性、不报错。
 
 **已观测**（2026-12-18，同上会话）：加载 `office` 技能前本会话工具面里没有 `document_*`；调用 `skill({ name: "office" })` 之后，`document_render` / `document_convert` / `document_recalculate` 三件出现在**下一个 run_code 程序 / 后续轮次**的工具声明里（含完整 schema）—— 即"只在 `office` 技能加载后按 agent 注册"成立。注意 PTC 的 `tools` 是程序起始快照：同一个程序里 `document_render in tools` 恒为 false（本会话实测过这个假阴性），探测必须放到下一个程序里做。
 

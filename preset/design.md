@@ -2,7 +2,7 @@
 title: preset — Adg preset 的定义
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-30
 ---
 
 # preset 设计
@@ -123,7 +123,8 @@ stateDiagram-v2
 - **自动化任务（scheduled tasks）**：`preset/agent.cordis.yml` 挂 `- id: tool-schedule`（`@deepseek-ai/dsh-tool-schedule`），它在 preset scope 注册四个模型面工具 `schedule_create` / `schedule_list` / `schedule_view` / `schedule_edit`；`schedule` 服务由 host 组合（`dsh-web-app/cordis.patch.yml`）在 root scope 提供（与 standard / cordis / ptc 内置 preset 的挂法同形）。**这四个工具是调度者专用**：`runForCaller` 对 `delegationDepthOf(agent) > 0` 的子代理返回 `subagent_session`（"A delegated subagent cannot use scheduled tasks."）—— 所以永远不要把它们写进任何一次委派的 `tools`。host 未提供 `schedule` 服务时该行经 `ctx.inject(['schedule'], …)` 保持惰性（不注册、不报错）。
 
 - **文档**：`- id: tool-document`（`@deepseek-ai/dsh-tool-document`）提供 `document_render` / `document_convert` / `document_recalculate`，三者在 `office` 技能被加载前**不注册**（`activationSkills` 出厂 `['office']`、`maxImages` 20，都不覆盖），所以不占常驻工具 schema；代价是调用方得先加载那个技能，否则只会拿到 `UNKNOWN_TOOL`。依赖 host 的 office-kit 与 `office` 技能（都在 `dsh-web-app/cordis.patch.yml` 里挂着）—— 缺 `office` 技能，工具不注册（等于没有）；缺 office-kit，工具照样注册、每次调用报 `The document converter is unavailable.`。
-- **技能面**：`skill-filesystem` 的 `config.customSkillDirs` 追加 `@deepseek-ai/dsh-agent-preset` 包里的 `skills/` 目录（dsh 自带技能的落点，不在任何默认根下；追加式，不动默认根），锚点见 R28；`tool-skill` 的 `config.excludedSkills` 只排一个名字 `dsh-upgrade-plugin` —— 它的急救链第一步要靠本 preset 没挂的 `plugin_manager`，留着只会让模型点进去发现工具不全。**合成口径**：技能目录里能看见的 dsh 自带技能恰好是 `dsh-doc`。
+- **原生 Computer use**：`- id: tool-cua`（`@deepseek-ai/dsh-tool-cua`）把原生电脑操作挂进 preset scope。`config.exposedTool: cua` 是 PTC 的选法 —— `run_code` 里 `tools.cua`；不写它回出厂默认 `cua_run_code`（独立程序形态，standard 的选法）。插件只认 `exposedTool` 这一个 config 键，多写或写错时 `apply` 抛 `Schema.ValidationError`（`Unknown tool-cua config field`）—— 整行挂载失败。它经 `ctx.inject(['cuaTools'], …)` 等 host 的 `cuaTools` 服务：host 没开原生 Computer use 时这一行保持惰性（不注册、不报错），所以是**条件性注册**（`tools/check-preset.mjs` 的 `CONDITIONAL_TOOLS`）。工具、操作指引与随包的 `computer-use` 技能同属一个 scope，一起挂也一起撤；省略本行或 `disabled: true` 三样一起没有（0.4.1-alpha.1 起自定义 preset 不显式挂这一行 = 没有 Computer use，见升级指南 `v0.4.1-alpha.1/cua-preset-tools`）。
+- **技能面**：`skill-filesystem` 的 `config.customSkillDirs` 追加 `@deepseek-ai/dsh-agent-preset` 包里的 `skills/` 目录（dsh 自带技能的落点，不在任何默认根下；追加式，不动默认根），锚点见 R28；`tool-skill` 的 `config.excludedSkills` 只排一个名字 `dsh-upgrade-plugin` —— 它的急救链第一步要靠本 preset 没挂的 `plugin_manager`，留着只会让模型点进去发现工具不全。**合成口径**：`customSkillDirs` 这一条带来的 dsh 自带技能是 `dsh-doc`；`computer-use` 由 `tool-cua` 在 `cuaTools` 在场时另注册（见上一条）。
 
 ## 非功能红线
 
