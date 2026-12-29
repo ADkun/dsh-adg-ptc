@@ -257,7 +257,10 @@ foreach ($skillDir in Get-ChildItem -LiteralPath $skillsSrc -Directory -ErrorAct
 #   adg-session-handoff   —— 已从仓库删除；
 #   adg-grill-me          —— 已改名为 grill-me（新目录会拷成 grill-me，旧的 adg- 前缀名要清掉）；
 #   retro                 —— 2026-12-25 已并进 reflect（复盘往期会话与七类环境改进搬进 reflect 正文）。
-foreach ($staleName in @('elegant-framework', 'adg-session-handoff', 'adg-grill-me', 'retro')) {
+#   adg-browser-use       —— 2026-12-29 已移入 legacy/（待删除目录）；
+#   adg-computer-use      —— 2026-12-29 已移入 legacy/（待删除目录）；
+#   adg-doc-criterion     —— 2026-12-29 已移入 legacy/（待删除目录）。
+foreach ($staleName in @('elegant-framework', 'adg-session-handoff', 'adg-grill-me', 'retro', 'adg-browser-use', 'adg-computer-use', 'adg-doc-criterion')) {
   $staleDir = Join-Path $skillsRoot $staleName
   if (Test-Path -LiteralPath $staleDir) { Remove-Item -LiteralPath $staleDir -Recurse -Force }
 }
