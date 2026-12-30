@@ -419,6 +419,141 @@ test('关注成员：活跃段把子代理运行中排在 运行中 之后、未
   assert.deepEqual(rows.map(row => row.id), ['r', 'k', 'c'], '运行中(r) > 子代理运行中(k) > 未读完成(c)');
 });
 
+test('关注成员：只有草稿的行排在未读完成之后、点开暂留之前；同档按 updatedAt 倒序再按 id 升序', () => {
+  const list = {
+    ids: ['retained', 'dOld', 'dZ', 'dA', 'dNew', 'done', 'run'],
+    byId: {
+      retained: summary('retained', { updatedAt: 9999 }),
+      dOld: summary('dOld', { updatedAt: 10 }),
+      dZ: summary('dZ', { updatedAt: 100 }),
+      dA: summary('dA', { updatedAt: 100 }),
+      dNew: summary('dNew', { updatedAt: 200 }),
+      done: summary('done', { updatedAt: 1 }),
+      run: summary('run', { updatedAt: 2 }),
+    },
+  };
+  const snapshot = { pinnedSessionIds: [], archivedSessionIds: [] };
+  const statuses = statusMap({ run: { running: true }, done: { completionUnread: true } });
+  const drafts = new Map([
+    ['run', 'run draft'],
+    ['done', 'done draft'],
+    ['dOld', 'old'],
+    ['dZ', ''],
+    ['dA', 'a'],
+    ['dNew', 'new'],
+  ]);
+  const rows = client.followMembers(list, snapshot, statuses, 'retained', drafts);
+  assert.deepEqual(
+    rows.map(row => row.id),
+    ['run', 'done', 'dNew', 'dA', 'dZ', 'dOld', 'retained'],
+    '真实状态压过草稿档；仅草稿按 4 排，点开暂留(5)垫底，即使它 updatedAt 最大',
+  );
+  const quoted = rows.find(row => row.id === 'dZ');
+  assert.equal(quoted.draft, true, '仅引用空串 presence 仍算草稿');
+  assert.equal(quoted.draftText, '', '仅引用草稿的展示文本是空串');
+  assert.equal(rows.find(row => row.id === 'retained').draft, false);
+  // 暂留行自己带草稿且没有状态时属于草稿档（4），按 updatedAt 排进草稿行之间，不是第 5 档。
+  const withRetainedDraft = new Map(drafts);
+  withRetainedDraft.set('retained', 'kept draft');
+  assert.deepEqual(
+    client.followMembers(list, snapshot, statuses, 'retained', withRetainedDraft).map(row => row.id),
+    ['run', 'done', 'retained', 'dNew', 'dA', 'dZ', 'dOld'],
+  );
+});
+
+test('关注成员：空白占位有草稿才准入（含置顶）；无草稿即使置顶也不出现，map 缺席与空表向后兼容', () => {
+  const list = {
+    ids: ['blankPin', 'blankActive', 'blankPlain', 'plain'],
+    byId: {
+      blankPin: summary('blankPin', { title: '', blank: true }),
+      blankActive: summary('blankActive', { title: '', blank: true }),
+      blankPlain: summary('blankPlain', { title: '', blank: true }),
+      plain: summary('plain'),
+    },
+  };
+  const snapshot = { pinnedSessionIds: ['blankPin', 'blankPlain', 'plain'], archivedSessionIds: [] };
+  const statuses = statusMap({ blankPlain: { running: true } });
+  const drafts = new Map([['blankPin', 'pinned unsent'], ['blankActive', '']]);
+  const rows = client.followMembers(list, snapshot, statuses, null, drafts);
+  assert.deepEqual(rows.map(row => row.id), ['blankPin', 'plain', 'blankActive'], '置顶空白有草稿留在置顶段；无草稿 blank 不因置顶或在跑进入；活跃空白有草稿以空草稿文本准入');
+  assert.deepEqual(rows.map(row => row.pinned), [true, true, false]);
+  const pinnedBlank = rows[0];
+  assert.equal(pinnedBlank.draft, true);
+  assert.equal(pinnedBlank.draftText, 'pinned unsent');
+  assert.equal(pinnedBlank.blank, true);
+  assert.equal(pinnedBlank.title, '');
+  const activeBlank = rows[2];
+  assert.equal(activeBlank.draft, true);
+  assert.equal(activeBlank.draftText, '');
+  assert.equal(activeBlank.blank, true);
+  assert.equal(rows[1].draft, false);
+  assert.equal(rows[1].draftText, '');
+  assert.equal(rows[1].blank, false);
+  // 未传草稿表（旧调用方）与显式空 Map 都维持旧行为：无草稿的 blank 全剔除。
+  assert.deepEqual(client.followMembers(list, snapshot, statuses).map(row => row.id), ['plain']);
+  assert.deepEqual(client.followMembers(list, snapshot, statuses, null, new Map()).map(row => row.id), ['plain']);
+});
+
+test('关注成员：归档或子代理起源的空白草稿仍一律剔除（置顶与活跃两条入口）', () => {
+  const list = {
+    ids: ['archPin', 'subPin', 'okPinnedBlank', 'archActive', 'subActive', 'activeBlank'],
+    byId: {
+      archPin: summary('archPin', { title: '', blank: true }),
+      subPin: summary('subPin', { title: '', blank: true, origin: 'subagent' }),
+      okPinnedBlank: summary('okPinnedBlank', { title: '', blank: true }),
+      archActive: summary('archActive', { title: '', blank: true }),
+      subActive: summary('subActive', { title: '', blank: true, origin: 'subagent' }),
+      activeBlank: summary('activeBlank', { title: '', blank: true }),
+    },
+  };
+  const snapshot = { pinnedSessionIds: ['archPin', 'subPin', 'okPinnedBlank'], archivedSessionIds: ['archPin', 'archActive'] };
+  const drafts = new Map(list.ids.map(id => [id, 'draft:' + id]));
+  const rows = client.followMembers(list, snapshot, new Map(), null, drafts);
+  assert.deepEqual(rows.map(row => row.id), ['okPinnedBlank', 'activeBlank'], '归档 / 子代理即使 blank+draft 且置顶也剔除');
+});
+
+test('关注成员：缺 list.ids 时活跃段回落 Object.keys(byId)，暂留草稿也按同一档位规则', () => {
+  const list = {
+    byId: {
+      p: summary('p', { updatedAt: 1 }),
+      d: summary('d', { updatedAt: 10 }),
+      r: summary('r', { updatedAt: 9999 }),
+      idle: summary('idle'),
+    },
+  };
+  const snapshot = { pinnedSessionIds: ['p'], archivedSessionIds: [] };
+  const drafts = new Map([['d', 'draft']]);
+  assert.deepEqual(
+    client.followMembers(list, snapshot, new Map(), 'r', drafts).map(row => row.id),
+    ['p', 'd', 'r'],
+    'byId 键参与活跃段：草稿 d 第 4 档，未进 ids 的暂留 r 第 5 档，idle 不收',
+  );
+  drafts.set('r', 'kept draft');
+  assert.deepEqual(
+    client.followMembers(list, snapshot, new Map(), 'r', drafts).map(row => row.id),
+    ['p', 'r', 'd'],
+    '暂留 r 自己有草稿时也归第 4 档，按 updatedAt 排在草稿段内',
+  );
+});
+
+test('关注成员：置顶段顺序始终只看 pinnedSessionIds，不被草稿或状态档位重排', () => {
+  const list = {
+    ids: ['plain', 'runningNew', 'draftOld', 'draftActive'],
+    byId: {
+      plain: summary('plain', { updatedAt: 300 }),
+      runningNew: summary('runningNew', { updatedAt: 200 }),
+      draftOld: summary('draftOld', { updatedAt: 100 }),
+      draftActive: summary('draftActive', { updatedAt: 400 }),
+    },
+  };
+  const snapshot = { pinnedSessionIds: ['draftOld', 'runningNew', 'plain'], archivedSessionIds: [] };
+  const statuses = statusMap({ runningNew: { running: true } });
+  const drafts = new Map([['draftOld', 'old'], ['runningNew', 'running draft'], ['draftActive', 'active']]);
+  const rows = client.followMembers(list, snapshot, statuses, null, drafts);
+  assert.deepEqual(rows.map(row => row.id), ['draftOld', 'runningNew', 'plain', 'draftActive']);
+  assert.deepEqual(rows.map(row => row.pinned), [true, true, true, false]);
+});
+
 test('applyOrder：空 / 坏注入原样返回默认顺序，不抛', () => {
   const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   const ids = list => list.map(row => row.id);

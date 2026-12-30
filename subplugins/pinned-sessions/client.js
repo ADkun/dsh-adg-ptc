@@ -16,8 +16,9 @@
  *
  * 数据全是现成的：workspaces.list 的 pinnedSessionIds（最近置顶在前）与
  * archivedSessionIds、sessions.list 的会话摘要、uiSession.sessionStatus 的
- * 运行/待处理状态、layout.panelInfo 的当前面板。文案复用 dsh 的 workspace 命名空间，
- * 相对时间与 dsh 自己的刻度完全一致 —— 所以聚合里与原生行上跳字是同一时刻。
+ * 运行/待处理状态、layout.panelInfo 的当前面板；空白会话的未发送草稿只读自宿主
+ * localStorage 的 dsh.conversation.<id>（JSON.draft），本插件绝不改写它。文案复用 dsh 的
+ * workspace 命名空间，相对时间与 dsh 自己的刻度完全一致 —— 所以聚合里与原生行上跳字是同一时刻。
  *
  * 行上不写工作区（一列只有 264px，标题与相对时间要位置），可一份"置顶"混着好几个
  * 工作区，光看标题不知道该去哪找它。所以悬停给一张浮窗：会话标题 / 工作区名 / 工作区
@@ -55,6 +56,8 @@ window.__ModuleLoader__.load({
      * 不改宿主任何东西；为空或缺省就用默认顺序（置顶段 + 活跃段，见 followMembers）。
      */
     const ORDER_KEY = 'adg.following.order';
+    /** 宿主的会话记录键前缀：里面的 JSON.draft 只在 readDrafts 里只读，绝不写、不清。 */
+    const DRAFT_KEY_PREFIX = 'dsh.conversation.';
     const STYLE_TAG = 'adg-pinned-sessions';
     const SVG_NS = 'http://www.w3.org/2000/svg';
     /** 图标直接取 dsh 自己的 sprite（页面里的 <symbol id="...">），不另带图形资源。 */
@@ -66,14 +69,14 @@ window.__ModuleLoader__.load({
     /** 本插件自己的文案：只放 dsh 没有的键（「关注」这个组名）；语言回退链都落在 en。 */
     const LOCALE_NS = 'adg-pinned-sessions';
     const DICT = {
-      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', moveUp: '上移', moveDown: '下移', renameFailed: '重命名失败', unread: '未读', locate: '定位', locateFailed: '无法定位到原工作区' },
-      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', moveUp: 'Move up', moveDown: 'Move down', renameFailed: 'Rename failed', unread: 'Unread', locate: 'Locate', locateFailed: 'Unable to locate in its workspace' },
-      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', moveUp: '上へ移動', moveDown: '下へ移動', renameFailed: '名前の変更に失敗しました', unread: '未読', locate: '場所を表示', locateFailed: '元のワークスペースで見つかりません' },
-      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', moveUp: 'Subir', moveDown: 'Bajar', renameFailed: 'Error al cambiar el nombre', unread: 'No leído', locate: 'Ubicar', locateFailed: 'No se pudo ubicar en su espacio de trabajo' },
-      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', moveUp: 'Monter', moveDown: 'Descendre', renameFailed: 'Échec du renommage', unread: 'Non lu', locate: 'Localiser', locateFailed: 'Introuvable dans son espace de travail' },
-      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', moveUp: 'Nach oben', moveDown: 'Nach unten', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen', locate: 'Verorten', locateFailed: 'Im Arbeitsbereich nicht auffindbar' },
-      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', moveUp: 'Вверх', moveDown: 'Вниз', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано', locate: 'Показать', locateFailed: 'Не удалось найти в рабочей области' },
-      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', moveUp: 'Mover para cima', moveDown: 'Mover para baixo', renameFailed: 'Falha ao renomear', unread: 'Não lido', locate: 'Localizar', locateFailed: 'Não foi possível localizar no espaço de trabalho' },
+      zh: { group: '关注', markRead: '标记已读', markUnread: '标记未读', moveUp: '上移', moveDown: '下移', renameFailed: '重命名失败', unread: '未读', locate: '定位', locateFailed: '无法定位到原工作区', draft: '草稿', newPrefix: '新-' },
+      en: { group: 'Following', markRead: 'Mark as read', markUnread: 'Mark as unread', moveUp: 'Move up', moveDown: 'Move down', renameFailed: 'Rename failed', unread: 'Unread', locate: 'Locate', locateFailed: 'Unable to locate in its workspace', draft: 'Draft', newPrefix: 'New-' },
+      ja: { group: 'フォロー中', markRead: '既読にする', markUnread: '未読にする', moveUp: '上へ移動', moveDown: '下へ移動', renameFailed: '名前の変更に失敗しました', unread: '未読', locate: '場所を表示', locateFailed: '元のワークスペースで見つかりません', draft: '下書き', newPrefix: '新規-' },
+      es: { group: 'Siguiendo', markRead: 'Marcar como leído', markUnread: 'Marcar como no leído', moveUp: 'Subir', moveDown: 'Bajar', renameFailed: 'Error al cambiar el nombre', unread: 'No leído', locate: 'Ubicar', locateFailed: 'No se pudo ubicar en su espacio de trabajo', draft: 'Borrador', newPrefix: 'Nuevo-' },
+      fr: { group: 'Suivi', markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', moveUp: 'Monter', moveDown: 'Descendre', renameFailed: 'Échec du renommage', unread: 'Non lu', locate: 'Localiser', locateFailed: 'Introuvable dans son espace de travail', draft: 'Brouillon', newPrefix: 'Nouveau-' },
+      de: { group: 'Gefolgt', markRead: 'Als gelesen markieren', markUnread: 'Als ungelesen markieren', moveUp: 'Nach oben', moveDown: 'Nach unten', renameFailed: 'Umbenennen fehlgeschlagen', unread: 'Ungelesen', locate: 'Verorten', locateFailed: 'Im Arbeitsbereich nicht auffindbar', draft: 'Entwurf', newPrefix: 'Neu-' },
+      ru: { group: 'Отслеживаемые', markRead: 'Отметить прочитанным', markUnread: 'Отметить непрочитанным', moveUp: 'Вверх', moveDown: 'Вниз', renameFailed: 'Не удалось переименовать', unread: 'Непрочитано', locate: 'Показать', locateFailed: 'Не удалось найти в рабочей области', draft: 'Черновик', newPrefix: 'Новый-' },
+      pt: { group: 'Seguindo', markRead: 'Marcar como lido', markUnread: 'Marcar como não lido', moveUp: 'Mover para cima', moveDown: 'Mover para baixo', renameFailed: 'Falha ao renomear', unread: 'Não lido', locate: 'Localizar', locateFailed: 'Não foi possível localizar no espaço de trabalho', draft: 'Rascunho', newPrefix: 'Novo-' },
     };
     /** 权限动作名：与原生行同一对（挂在 session 资源上的置顶 / 取消置顶）。 */
     const ACTION_PIN = 'workspace/pinSession';
@@ -193,8 +196,10 @@ window.__ModuleLoader__.load({
       return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(PENDING, kind) ? kind : null;
     }
 
+    /** 只有未发送草稿的行排在未读完成之后、点开暂留之前。 */
+    const DRAFT_RANK = 4;
     /** 点开后暂留的那一行（可能已经 idle）排在活跃段最末：它不属于任何状态档位，只是还没走。 */
-    const RETAINED_RANK = 4;
+    const RETAINED_RANK = 5;
 
     /**
      * 状态档位：等待答复 0、运行中 1、子代理运行中 2、未读完成 3、其余（idle）null —— 与原生
@@ -210,23 +215,26 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 关注成员 = 置顶集合 ∪ 只因状态进来的会话。
+     * 关注成员 = 置顶集合 ∪ 只因状态或草稿进来的会话。
      *   置顶的在前，顺序就是 pinnedSessionIds 的顺序（最近置顶在最上面）；
-     *   其余按 等待答复 > 运行中 > 子代理运行中 > 未读完成，同一档最近更新在前 —— 与 dsh 自己
-     *   画状态指示的先后同源，也与原生 "pending > running > subagents > completed" 一致。
-     * 两种行都要过同一道筛：已归档（默认过滤下不可见）、占位(blank)、子代理起源都不算，
-     * 摘要不在客户端目录里的也不算（那是别的 profile 或已删除的会话）。
+     *   其余按 等待答复 > 运行中 > 子代理运行中 > 未读完成 > 只有草稿 > 点开暂留，同一档最近
+     *   更新在前 —— 状态先后与 dsh 自己画指示同源，也与原生 "pending > running > subagents >
+     *   completed" 一致。drafts 是 Map<id, 折叠后的草稿文本>，键存在即表示有草稿；缺席 / 空表
+     *   保持旧行为。
+     * 两种行都要过同一道筛：已归档、子代理起源、摘要不在客户端目录里的都不算；空白占位(blank)
+     * 只有带草稿时才准入（置顶也一样），没有草稿的 blank 照旧剔除。
      */
-    function followMembers(list, snapshot, statuses, retainedId) {
+    function followMembers(list, snapshot, statuses, retainedId, drafts = new Map()) {
       const out = [];
       if (!list || !list.byId || !snapshot) return out;
+      const draftMap = drafts && typeof drafts.has === 'function' && typeof drafts.get === 'function' ? drafts : new Map();
       const archived = new Set((snapshot.archivedSessionIds || []).map(String));
       const owners = workspaceIndex(snapshot);
       const seen = new Set();
       const usable = id => {
         if (seen.has(id) || archived.has(id)) return null;
         const summary = list.byId[id];
-        if (!summary || summary.blank || summary.origin === 'subagent') return null;
+        if (!summary || (summary.blank === true && !draftMap.has(id)) || summary.origin === 'subagent') return null;
         return summary;
       };
       // 刚被点开、还留在主视图里的那一行（见 read()）：它可能已经 idle，也要能进活跃段。
@@ -237,6 +245,9 @@ window.__ModuleLoader__.load({
         updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
         workspace: owners.get(id) || null,
         pinned,
+        draft: draftMap.has(id),
+        draftText: draftMap.get(id) || '',
+        blank: summary.blank === true,
         // 直接子代理里在跑的个数：这里算一次，read() 直接复用，不必每行扫两遍子代理目录
         subagentCount,
       });
@@ -257,19 +268,23 @@ window.__ModuleLoader__.load({
         const summary = usable(id);
         if (summary === null) continue;
         const subagentCount = runningChildCount(list, id, statuses);
-        const rank = statusRank(effectiveStatus(statusFor(statuses, id), summary, subagentCount));
-        // 点开暂留的那一行即使已经 idle（点开即清掉未读完成）也留在活跃段末尾，
-        // 直到用户切到别的会话 —— 否则「点一下就不见了」。
-        if (rank === null && id !== keep) continue;
+        const statusTier = statusRank(effectiveStatus(statusFor(statuses, id), summary, subagentCount));
+        // 状态档位最高；其次只有草稿的行；点开暂留的那一行即使已经 idle（点开即清掉未读完成）
+        // 也留在活跃段末尾，直到用户切到别的会话 —— 否则「点一下就不见了」。
+        const rank = statusTier !== null ? statusTier : draftMap.has(id) ? DRAFT_RANK : id === keep ? RETAINED_RANK : null;
+        if (rank === null) continue;
         seen.add(id);
-        active.push({ rank: rank === null ? RETAINED_RANK : rank, row: rowOf(id, summary, false, subagentCount) });
+        active.push({ rank, row: rowOf(id, summary, false, subagentCount) });
       }
-      // 暂留行不在目录快照里（刚点开、列表还没跟上）时也留下它。
+      // 暂留行不在目录快照里（刚点开、列表还没跟上）时也留下它；若有草稿仍归草稿档。
       if (keep !== null && !seen.has(keep)) {
         const summary = usable(keep);
         if (summary !== null) {
           seen.add(keep);
-          active.push({ rank: RETAINED_RANK, row: rowOf(keep, summary, false, runningChildCount(list, keep, statuses)) });
+          const subagentCount = runningChildCount(list, keep, statuses);
+          const statusTier = statusRank(effectiveStatus(statusFor(statuses, keep), summary, subagentCount));
+          const rank = statusTier !== null ? statusTier : draftMap.has(keep) ? DRAFT_RANK : RETAINED_RANK;
+          active.push({ rank, row: rowOf(keep, summary, false, subagentCount) });
         }
       }
       active.sort((a, b) =>
@@ -417,6 +432,7 @@ window.__ModuleLoader__.load({
 .adg-ps-dot[data-state="done"]{color:var(--dsw-alias-state-success-primary)}
 .adg-ps-dot[data-state="warning"]{color:var(--dsw-alias-state-warn-primary)}
 .adg-ps-spin-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}
+.adg-ps-draft-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}
 .adg-ps-spin-motion{transform-origin:center center;animation:adg-ps-spin 1.5s linear infinite}
 .adg-ps-spin-track,.adg-ps-spin-arc{fill:none;stroke:currentcolor;stroke-width:2;stroke-linecap:round}
 .adg-ps-spin-track{opacity:.25}
@@ -784,8 +800,30 @@ window.__ModuleLoader__.load({
         return svg;
       }
 
+      /** 草稿铅笔：自绘的内联 SVG（不用 sprite），14px 与转环同宽，颜色交给主题令牌。 */
+      function makeDraftIcon(doc) {
+        const svg = doc.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('class', 'adg-ps-draft-svg');
+        svg.setAttribute('width', '14');
+        svg.setAttribute('height', '14');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        for (const d of ['M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z', 'm15 5 4 4']) {
+          const path = doc.createElementNS(SVG_NS, 'path');
+          path.setAttribute('d', d);
+          svg.appendChild(path);
+        }
+        return svg;
+      }
+
 
       function buildRow(row) {
+        const shortTitle = typeof row.shortTitle === 'string' ? row.shortTitle : row.title;
         const element = doc.createElement('div');
         element.className = 'adg-ps-row';
         element.setAttribute('role', 'treeitem');
@@ -796,12 +834,12 @@ window.__ModuleLoader__.load({
         element.setAttribute('draggable', 'true');
         element.setAttribute('aria-selected', row.selected ? 'true' : 'false');
         // 浮窗要的三样全挂在行上：行被重建之后不用再单独喂一次浮窗。
-        element.setAttribute('data-adg-title', row.title);
+        element.setAttribute('data-adg-title', shortTitle);
         if (row.workspace) element.setAttribute('data-adg-workspace', row.workspace);
         if (row.path) element.setAttribute('data-adg-path', row.path);
         // 读屏器念的名字把行上看得见的（标题 / 状态或时间）和只有悬停才看得见的
         // （哪个工作区）合在一处 —— 与原生行"状态 标题 时间 已置顶"的念法同一个意思。
-        const spoken = [row.title];
+        const spoken = [shortTitle];
         if (row.pinned) spoken.push(row.pinnedLabel);
         if (row.workspace) spoken.push(row.workspace);
         if (row.unreadLabel) spoken.push(row.unreadLabel);
@@ -811,11 +849,11 @@ window.__ModuleLoader__.load({
         element.setAttribute('aria-label', spoken.join(' · '));
         const slot = doc.createElement('span');
         slot.className = 'adg-ps-slot';
-        // 行首这一格与原生同槽：手动「标记未读」时画蓝点（原生 StateDot 让位，与
-        // dsh-sessions-manager 的行为一致）；否则照旧画运行转环 / 待处理黄点 / 未读完成绿点。
-        if (row.unread) slot.appendChild(makeDot(doc, 'unread'));
-        else if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));
-        else if (row.status === 'warning' || row.status === 'done') slot.appendChild(makeDot(doc, row.status));
+        // 行首这一格与原生同槽，只认 read() 算好的最终档位：一个槽至多一颗图标。
+        // 手动未读不再压过状态或草稿，只是没有更高指示时才画的蓝点。
+        if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));
+        else if (row.status === 'warning' || row.status === 'done' || row.status === 'unread') slot.appendChild(makeDot(doc, row.status));
+        else if (row.status === 'draft') slot.appendChild(makeDraftIcon(doc));
         const title = doc.createElement('span');
         title.className = 'adg-ps-title';
         title.textContent = row.title;
@@ -1422,6 +1460,41 @@ window.__ModuleLoader__.load({
       } catch (error) { /* 隐私模式：忽略 */ }
     }
 
+    /**
+     * 从宿主的会话记录里只读草稿：localStorage["dsh.conversation.<id>"] 的 JSON.draft 可以是
+     * 旧版字符串，也可以是带 text / quotes 的快照。文本 trim 非空或 quotes 是非空数组才算有草稿；
+     * 附件 / 引用列表本身不算文本。展示文本折叠空白为单空格并 trim；仅引用时值为空串。
+     * 缺失 / 坏 JSON / 存储不可用都当没有草稿，绝不抛，也绝不写回或清掉这个键。
+     */
+    function readDrafts(ids) {
+      const drafts = new Map();
+      const store = storage();
+      if (store === null || !ids) return drafts;
+      for (const rawId of ids) {
+        const id = String(rawId);
+        try {
+          const raw = store.getItem(DRAFT_KEY_PREFIX + id);
+          if (!raw) continue;
+          const record = JSON.parse(raw);
+          if (!record || typeof record !== 'object') continue;
+          const draft = record.draft;
+          let text = '';
+          let quotes = false;
+          if (typeof draft === 'string') {
+            text = draft;
+          } else if (draft && typeof draft === 'object') {
+            text = typeof draft.text === 'string' ? draft.text : '';
+            quotes = Array.isArray(draft.quotes) && draft.quotes.length > 0;
+          } else {
+            continue;
+          }
+          if (text.trim() === '' && !quotes) continue;
+          drafts.set(id, text.replace(/\s+/g, ' ').trim());
+        } catch (error) { /* 坏 JSON / 存储读取失败：这个会话没有草稿 */ }
+      }
+      return drafts;
+    }
+
     function readCollapsed() {
       if (collapsedMemory !== null) return collapsedMemory;
       const store = storage();
@@ -1701,8 +1774,16 @@ window.__ModuleLoader__.load({
         }
         const now = Date.now();
         const unreadIds = readUnreadIds();
+        // 每次 refresh 只读一次宿主草稿：候选 = 置顶 ∪ 目录成员（缺 ids 时照 followMembers 回落
+        // 到 byId 的键）∪ 点开暂留的那个；同一份 Map 交给 followMembers 与下面的行呈现。
+        const candidates = new Set();
+        for (const raw of (snapshot && snapshot.pinnedSessionIds) || []) candidates.add(String(raw));
+        const listed = list ? (list.ids || Object.keys(list.byId || {})) : [];
+        for (const raw of listed) candidates.add(String(raw));
+        if (retained !== null) candidates.add(retained);
+        const drafts = readDrafts(candidates);
         // 先算默认顺序（置顶段 + 活跃段，外加点开后暂留的那一行），再按用户本地保存的显式顺序叠加一层重排。
-        const members = applyOrder(followMembers(list, snapshot, statuses, retained), readOrder());
+        const members = applyOrder(followMembers(list, snapshot, statuses, retained, drafts), readOrder());
         // 行消失（取消置顶 / 归档 / 状态被清掉）或者换了方向时，把过期的权限登记一起摘掉，
         // 不然会一直挂到页面刷新。
         const wanted = new Set();
@@ -1715,16 +1796,30 @@ window.__ModuleLoader__.load({
             const action = row.pinned ? ACTION_UNPIN : ACTION_PIN;
             trackPin(row.id, action);
             const status = effectiveStatus(statusFor(statuses, row.id), list.byId[row.id], row.subagentCount);
-            const indicator = statusOf(status, t);
+            const isUnread = unreadIds.has(row.id);
+            // 行首只留一颗图标：真实状态 > 草稿铅笔 > 手动未读蓝点。手动未读只影响菜单与读屏补充，
+            // 不改变成员资格或排序。
+            let indicator = statusOf(status, t);
+            if (indicator === null && row.draft) indicator = { state: 'draft', label: own('draft') };
+            else if (indicator === null && isUnread) indicator = { state: 'unread', label: own('unread') };
+            const workspaceName = row.workspace && row.workspace.title ? row.workspace.title : t('group.ungrouped');
+            const draftTitle = row.blank && row.draft;
+            const title = draftTitle
+              ? (row.draftText !== '' ? row.draftText : own('newPrefix') + workspaceName)
+              : (row.title === '' ? t('session.untitled') : row.title);
+            const shortTitle = draftTitle && row.draftText !== '' && Array.from(row.draftText).length > 80
+              ? Array.from(row.draftText).slice(0, 80).join('') + '…'
+              : title;
             return {
               id: row.id,
-              title: row.title === '' ? t('session.untitled') : row.title,
+              title,
+              shortTitle,
               rawTitle: row.title,
               selected: row.id === current,
               pinned: row.pinned,
               pinnedLabel: t('row.pinned'),
-              unread: unreadIds.has(row.id),
-              unreadLabel: unreadIds.has(row.id) ? own('unread') : null,
+              unread: isUnread,
+              unreadLabel: isUnread && indicator.state !== 'unread' ? own('unread') : null,
               badge: badgeText(status, t),
               meta: timeText(row, now, t),
               status: indicator === null ? null : indicator.state,
@@ -1866,7 +1961,9 @@ window.__ModuleLoader__.load({
         bindStatus();
         if (layout !== undefined) watch(layout.panelInfo);
         const onStorage = event => {
-          if (event.key === COLLAPSED_KEY || event.key === UNREAD_KEY || event.key === DSM_UNREAD_KEY || event.key === ORDER_KEY) view.refresh();
+          const key = event && event.key;
+          if (key === COLLAPSED_KEY || key === UNREAD_KEY || key === DSM_UNREAD_KEY || key === ORDER_KEY
+            || key === null || (typeof key === 'string' && key.indexOf(DRAFT_KEY_PREFIX) === 0)) view.refresh();
         };
         window.addEventListener('storage', onStorage);
         repaint();

@@ -2,7 +2,7 @@
 title: pinned-sessions 模块测试指南
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-30
 ---
 
 # testing-guide.md — pinned-sessions（用例与未观测项）
@@ -10,28 +10,30 @@ last_reviewed: 2026-12-09
 ## 机检怎么跑
 
 ```sh
-cd subplugins/pinned-sessions && node --test test                        # 76 个用例（含一组真跑 apply 的执行层用例）
+cd subplugins/pinned-sessions && node --test test                        # 92 个用例（纯规则 + 文本契约 + 一组真跑 apply 的执行层假 DOM 用例；含草稿只读解析、标题短版与行首单图标优先级）
 cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh 沙箱里必须加这个 flag
 ```
 
-两个测试文件都靠 `test/load-client.mjs` 载入 `client.js`：摆一个假 `window.__ModuleLoader__` 把 `{ id, factory }` 接住，再跑 `factory()` 拿导出。结果缓存在 `globalThis` 上 —— 沙箱里加 `--test-isolation=none` 时两个文件共用一个进程，而 ES 模块只求值一次，不缓存第二个文件会拿到空数组。
+`members` / `contract` 两个文件靠 `test/load-client.mjs` 载入 `client.js`：摆一个假 `window.__ModuleLoader__` 把 `{ id, factory }` 接住，再跑 `factory()` 拿导出。结果缓存在 `globalThis` 上 —— 沙箱里加 `--test-isolation=none` 时两文件共用一个进程，而 ES 模块只求值一次，不缓存第二个文件会拿到空数组。`runtime.test.mjs` 不走这个 loader：它直接读 `client.js` 源码放进 `node:vm` 的假 DOM 里跑 `apply()`；三个测试文件合起来就是上面的 92 例。
 
 ## 用例总表：聚合规则与相对时间（`test/members.test.mjs`）
 
 | 用例 | 判据 |
 |---|---|
 | 置顶段顺序 | 输出前一段 === `pinnedSessionIds` 顺序（最近置顶在最上面），重复 id 只留第一次 |
-| 活跃段 | 只因状态进来的会话排在**所有置顶行之后**；`idle` 的会话一个都不进来 |
-| 点开暂留 | 传 `retainedId` 时，即使该会话已 idle 也留在活跃段**最末**（排在任何真状态之后），且仍标为非置顶；暂留行不在 `ids` 里（列表快照没跟上）也能留下；归档的暂留行仍不出现 |
-| 活跃段排序 | 等待答复 → 运行中 → 子代理运行中 → 未读完成；同档按 `updatedAt` 倒序，再同按 id 升序 |
-| 活跃行也过筛 | 归档 / `blank` / `origin==='subagent'` / 摘要缺失的会话即使有状态也不出现 |
+| 活跃段 | 只因状态或只有草稿进来的会话排在**所有置顶行之后**；`idle` 且无草稿的会话不进来；手动未读不单独带来成员 |
+| 点开暂留 | 传 `retainedId` 时，即使该会话已 idle 也留在活跃段（第 5 档，排在真实状态与只有草稿的行之后），且仍标为非置顶；暂留行自己带草稿且无状态时按同一规则归第 4 档而非重复；暂留行不在 `ids` 里（列表快照没跟上）也能留下；归档的暂留行仍不出现 |
+| 活跃段排序 | 等待答复（0）→ 运行中（1）→ 子代理运行中（2）→ 未读完成（3）→ 只有草稿（`DRAFT_RANK=4`）→ 点开暂留（`RETAINED_RANK=5`）；同档按 `updatedAt` 倒序，再同按 id 升序；真实状态与草稿同时在时仍按状态档 |
+| 活跃行也过筛 | 归档 / **无草稿的** `blank` / `origin==='subagent'` / 摘要缺失的会话即使有状态也不出现；带草稿的 blank 可因草稿进入（非置顶按第 4 档） |
 | 置顶且在跑的只出现一次 | 算置顶那一档，不在活跃段重复 |
 | 无状态表 | 只剩置顶段，不凭空补状态 |
 | `statusRank` | 待处理 0 / 运行中 1 / 子代理运行中 2 / 未读完成 3 / 其余 `null`（含 `undefined`、全 false、待处理压过未读、子代理压过未读） |
 | 子代理运行 | `runningChildCount` 只数父会话直接子代理里在跑的（状态缺省回落 `byId.running`）；父会话停下、子代理还在跑的会话照样进活跃段，且排在 运行中 之后、未读完成 之前 |
-| 剔除五种 | 已归档 / `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现；归档那一条专门用**有摘要的**归档会话钉（否则会先被「摘要缺失」拦掉，归档判据等于没测）：置顶的归档会话不进、归档且正在跑的也不进活跃段 |
+| 剔除五种 | 已归档 / 无草稿的 `blank` / `origin==='subagent'` / 摘要缺失 / 重复 id 都不出现；归档那一条专门用**有摘要的**归档会话钉（否则会先被「摘要缺失」拦掉，归档判据等于没测）：置顶的归档会话不进、归档且正在跑的也不进活跃段。归档或子代理起源的 blank **即使带草稿**（置顶或活跃入口）仍剔除 |
+| 草稿准入与行字段 | `followMembers(..., drafts = new Map())`：空白占位**有草稿才准入**（置顶则留置顶段且仍标 pinned，非置顶进活跃段；仅引用空串 presence 也算）；空白无草稿即使置顶或在跑也剔除。行带 `draft` / `draftText`（缺省空串）/ `blank === true`；不传或空 Map 与旧行为一致 |
+| 草稿档与置顶顺序 | 只有草稿的活跃行排在未读完成之后、暂留之前；草稿档同档 `updatedAt` 倒序、id 升序；置顶段始终只按 `pinnedSessionIds` 顺序，不被草稿或状态档重排；缺 `list.ids` 回落 `Object.keys(byId)` 时也用同一 rank 逻辑 |
 | 成员只看 `ids` | 只存在于 `byId`、不在 `ids` 里的行（原生不画它们）即使有状态也不进活跃段 |
-| 标题口径 | 只取**持久标题**并去首尾空白；缺失时留空串，由 `apply` 的 `read()` 换成 `t('session.untitled')`（未命名）—— 与原生 `sessionTitle` + `Rows.tsx` 的 `title \|\| t('session.untitled')` 一致。**不用 `displayTitle`**：它会退到目录名、再退到 uuid，都不是原生行显示的东西 |
+| 标题口径 | `followMembers` 的 `row.title` 只取**宿主持久标题**并去首尾空白，缺失时留空串（`rawTitle` 也保持这个宿主值，blank 为空）；`read()` 只对 `blank && draft` 合成草稿标题（草稿全文 / 仅引用用前缀 + 工作区名），其他行缺失仍换成 `t('session.untitled')`（未命名）—— 与原生 `sessionTitle` + `Rows.tsx` 的 `title \|\| t('session.untitled')` 一致，非空白会话即使有草稿也不覆盖宿主标题。**不用 `displayTitle`**：它会退到目录名、再退到 uuid，都不是原生行显示的东西 |
 | 坏输入 | `undefined` / 缺字段 → 空数组，不抛错 |
 | 状态档位 | `statusOf` 的排序（待处理 > 运行中 > 子代理运行中 > 已完成）、三种 `kind` 各自的 label、子代理运行的 `status.subagentsRunning.one/other`（带 `{n}`）、`running` / `subagentRunning` 与 `completionUnread` 同时为真的取舍、idle 返回 `null` |
 | 工作区归属 | 行的 `workspace` = 该会话所属工作区的 `{title, path}`；不在任何工作区的会话是 `null`；置顶段顺序仍只由 `pinnedSessionIds` 决定 |
@@ -51,7 +53,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 只靠公开契约 | 源码里没有盘符路径、没有 `require(`、没有 `[class*=`、没有 `!important`；且确实用 `[data-sidebar-list-area]` / `[data-row-key^="workspace:"]` / `[role="tree"]` 定位 |
 | 颜色只走变量 | 样式里没有 `#rrggbb` 常量色；用了 `--dsw-alias-interactive-bg-hover` / `--dsw-radius-md` / `--dsw-alias-hovercard-bg` |
 | 只碰自己的节点 | `data-adg-follow-group` / `data-adg-follow-row` / `data-adg-follow-tip` / `data-adg-follow-menu` / `data-adg-follow-toast` / `data-adg-follow-modal` 都在；类名一律 `adg-ps-` 前缀 |
-| 未读蓝点 | `makeDot(doc,'unread')` 取 `data-state="unread"`、颜色 `--dsw-alias-state-business-primary`；`readUnreadIds` = `adg.following.unread` ∪ `dsm-manual-unread-v1` 并集；行首命中未读时画蓝点、不画状态指示 |
+| 未读蓝点（最低优先级） | `makeDot(doc,'unread')` 取 `data-state="unread"`、颜色 `--dsw-alias-state-business-primary`；`readUnreadIds` = `adg.following.unread` ∪ `dsm-manual-unread-v1` 并集。`read()` 最终档位源码：`statusOf(status,t)` 非空先用；空且 `row.draft` → `draft`（`own('draft')`）；再空且 `isUnread` → `unread`（`own('unread')`）。`unreadLabel` 只在 `isUnread && indicator.state !== 'unread'` 时补充，`buildRow` 只按最终 `row.status` 画（`warning`/`done`/`unread` 才 `makeDot`），源码里没有 `if (row.unread) slot.appendChild` 旧覆盖；`row.unread` 只留菜单与读屏补充 |
 | 右键菜单（标记 / 重命名 / 复制；上移下移与材质另两条用例覆盖） | `openContextMenu` 建 `role=menu` 浮层：第一项文案随 `row.unread` 在 `markRead/markUnread` 间切换（调 `setUnread(id,!row.unread)`），第二项 `rename` → `openRename` / `renameSession`，第三项 `copyId` → `copySessionId`（剪贴板 + `showToast`）；菜单用 `data-adg-follow-menu`、气泡 `data-adg-follow-toast`、弹窗 `data-adg-follow-modal` |
 | 自己的行键 | 行键写在 `data-adg-key` 上，源码里**没有** `setAttribute('data-row-key'`；`data-row-key` 只出现在 `anchorHeader` 找原生行的那条选择器里（否则会被 `AnimatedRows` 当离场行克隆） |
 | 浮窗延迟同拍 | `TIP_DELAY_MS = 800`，与原生 `openDelayMs={800}` 同值 |
@@ -59,7 +61,10 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 不注册槽 | 源码里没有 `ctx.slots` |
 | 行首状态指示 | 待处理只认 `approval` / `plan-review` / `question` 三种 kind（白名单之外当没发生）；转环用 `viewBox="0 0 24 24"`、`stroke-dasharray:12 150`、`animation:adg-ps-spin 1.5s linear infinite`；圆点 10×10、`::after` `inset:20%`；颜色只走 `--dsw-alias-state-success-primary` / `--dsw-alias-state-warn-primary`；两处 `aria-hidden`；有 `prefers-reduced-motion` 分支 |
 | 图钉：两个方向 | `.adg-ps-pin` 静止 `display:none`、行 `:hover` / `:focus-visible` 时出现；让位的是整条 `.adg-ps-resting`（标签 / 时间 / 常显钉），带 `:has(.adg-ps-pin)` 守卫；触屏分支只藏 `.adg-ps-time` 与 `.adg-ps-pinned`、**保留** `.adg-ps-badge`；按钮是 `<button>` 且 `click` 里 `stopPropagation`、**不挂 `keydown`**；`data-action` 由 `row.pinned ? ACTION_UNPIN : ACTION_PIN` 决定、字形随方向（`ACTION_UNPIN ? ICON_PIN_FILL : ICON_PIN_OUTLINE`）；两个方法各只出现一处并带 `Promise.resolve(call).catch(`，失败时 `markFailed(hostElement)` 打 `data-adg-pin-failed`；权限走 `face.whenAccess(sessionId, action, () =>` **按方向问**，源码里没有 `remoteAccess.source(` / `source('workspace'`；拿不到 `whenAccess` 时放开，报的不是 remoteAccess 就按拒绝 |
-| 关注：组名走自己的词表 | `LOCALE_NS` + `DICT`（八语言：zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo）注册在自己那个命名空间、且 `group: ownGroup()`；注册被重复求值时退到 `() => t('row.pinned')` 而不是整块挂掉；不再直接借 dsh 的 `t('row.pinned')` 当组名；`GROUP_ROW_KEY` 是 `workspace:adg-following`、折叠键是 `adg.following.collapsed`；`read()` 走 `followMembers(list, snapshot, statuses)` |
+| 关注：组名 / 草稿 / 前缀走自己的八语言词表 | `LOCALE_NS` + `DICT` 注册在自己那个命名空间：组名 zh 关注 / en Following / ja フォロー中 / es Siguiendo / fr Suivi / de Gefolgt / ru Отслеживаемые / pt Seguindo；`draft` zh 草稿 / en Draft / ja 下書き / es Borrador / fr Brouillon / de Entwurf / ru Черновик / pt Rascunho；`newPrefix` zh 新- / en New- / ja 新規- / es Nuevo- / fr Nouveau- / de Neu- / ru Новый- / pt Novo-，两类词条各恰好八条，取用只经 `own('draft')` / `own('newPrefix')`。注册被重复求值时组名退到 `() => t('row.pinned')` 而不是整块挂掉；不再直接借 dsh 的 `t('row.pinned')` 当组名。`GROUP_ROW_KEY` 是 `workspace:adg-following`、折叠键是 `adg.following.collapsed`；`read()` 把同一份草稿 Map 传入后叠本地顺序，两处旧断言都更新为 `applyOrder(followMembers(list, snapshot, statuses, retained, drafts), readOrder())` |
+| 草稿只读契约 | `DRAFT_KEY_PREFIX = 'dsh.conversation.'`；`DRAFT_RANK = 4`、`RETAINED_RANK = 5`；`followMembers(..., drafts = new Map())` 用 `summary.blank === true && !draftMap.has(id)` 拦无草稿 blank，行字段 `draft` / `draftText` / `blank`。唯一 `readDrafts(ids)` 只 `getItem` 读 `DRAFT_KEY_PREFIX + id`，JSON 解析后认旧字符串或快照 `text`/`quotes`；`text.trim()` 非空或 `Array.isArray(quotes) && quotes.length > 0` 才 set，值 `text.replace(/\s+/g, ' ').trim()`；helper 内无 `setItem` / `removeItem`。`read()` 候选 = 置顶 ∪ `list.ids`（缺省 `Object.keys(list.byId)`）∪ 暂留，`readDrafts(` 只出现定义与这一处调用；活跃 / 暂留回退 rank 都是状态 > 草稿 4 > 暂留 5（`statusRank` 不变）。`storage` 监听保留旧四键，另认 `key === null` 或字符串以草稿前缀开头 |
+| 草稿铅笔与单图标契约 | `makeDraftIcon(doc)` 体内只用 `doc.createElementNS`（无 `createElement(` / `innerHTML` / `<use>` / `href`）：svg class `adg-ps-draft-svg`、width/height `14`、viewBox `0 0 24 24`、aria-hidden `true`、fill `none`、stroke `currentColor`、stroke-width `2`、round cap/join，两条 path `M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z` 与 `m15 5 4 4`；源码精确含 `.adg-ps-draft-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}`。`buildRow` 行首槽只按最终 `row.status`：`ongoing` → 转环，`warning`/`done`/`unread` → 点，`draft` → 铅笔，其他空；槽片段不看 `row.unread`。`read()` 返回最终 `status` / `statusLabel` 与 `unreadLabel` 补充规则 |
+| 空白草稿标题契约 | `read()` 只有 `draftTitle = row.blank && row.draft` 才合成：`draftText !== ''` → 可见 `title = draftText`（完整，不 `row.title.slice`），`shortTitle = Array.from(row.draftText)` 长度 **> 80** 才取前 80 码点 `join('') + '…'`，否则等于 `title`；空草稿文本（仅引用）→ `own('newPrefix') + workspaceName`，`workspaceName = row.workspace && row.workspace.title ? row.workspace.title : t('group.ungrouped')`；其余行（含非空白带草稿）保留宿主 trim 标题 / 空则 `t('session.untitled')`。`rawTitle: row.title` 不污染；`buildRow` 的 `shortTitle` 对旧直调行回落 `row.title`，`data-adg-title` 与 `spoken[0]` 取 `shortTitle`，可见 `.adg-ps-title` 取完整 `row.title`；重命名 `input.value` 仍取 `row.rawTitle`；既有 `.adg-ps-label,.adg-ps-title{…white-space:nowrap;text-overflow:ellipsis…}` 规则保留 |
 | 悬停浮窗 | `.adg-ps-tip` 是 `position:fixed` + `pointer-events:none` + `z-index:100`；挂在 `document.body` 上；左边缘取 `rect.right + TIP_GAP`；放不下时 `Math.min(244, room)` 收窄；出场只 `opacity` 淡入 100ms；源码里**没有** `setAttribute('title'`；`dispose` 里摘掉浮窗 |
 | 浮窗文字令牌 | 标题 / 工作区名 / 路径分别用 `--dsw-alias-hovercard-label-primary` / `-secondary` / `-tertiary`（卡片底色两种主题都是深色，正文标签族在浅色主题下对比度只有 1.4:1） |
 | 样式与回收细目 | hover 底色门控在 `@media (hover:hover)` 里、`[aria-selected]` 留在外面；`.adg-ps-time` 带 `margin-inline-end:-1px`；实例记号走 `randomUUID`（源码里没有 `mountSeq`）；`refresh` 里调 `styles.ensure()` |
@@ -180,7 +185,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 **仍未观测**：失败态在**真宿主**上被拒时的表现（执行层用例已用假 `pinSession` 返回 reject 证过「行上会出现 `data-adg-pin-failed`」；没证的是真 `workspace/unpinSession` 在受限 peer 上返回什么、要等多久）；量法：两个窗口一个 owner 一个受限 peer，在受限那边点图钉，看那一行是否红一下再复原。
 ## 用例总表：执行层（`test/runtime.test.mjs`，真跑 `apply()`）
 
-这一组存在的理由很具体：契约用例全是对源码做文本匹配，抓不到「函数定义在 `mount` 里、却在 `apply` 里调用」这类**跨作用域**缺陷 —— 写失败路径就死在过一次（`markFailed` 曾在 `mount` 体内，`apply` 的 `catch` 一跑就 `ReferenceError`，失败态等于没有，而当时 34 个文本用例全绿）。做法：`node:vm` 把 `client.js` 放进独立上下文，配一套约 200 行的极简 DOM 替身（元素树、属性、`querySelector(All)` 的几种选择器、`isConnected`、`elementFromPoint`、`localStorage`、假定时器），再用假 ctx 调 `apply`。
+这一组存在的理由很具体：契约用例全是对源码做文本匹配，抓不到「函数定义在 `mount` 里、却在 `apply` 里调用」这类**跨作用域**缺陷 —— 写失败路径就死在过一次（`markFailed` 曾在 `mount` 体内，`apply` 的 `catch` 一跑就 `ReferenceError`，失败态等于没有，而当时 34 个文本用例全绿）。做法：`node:vm` 把 `client.js` 放进独立上下文，配一套极简 DOM 替身（元素树、属性且 `setAttribute('class',…)` 同步 `className`、`querySelector(All)` 的几种选择器、`isConnected`、`elementFromPoint`、`localStorage`、可派发的 `window.dispatch('storage',…)`、假定时器），再用假 ctx 调 `apply`；`makeContext` 可选传 `localeLang` / `workspaceLabels` 捕获真实注册的 `DICT` 并用实际 zh / en 词条渲染，不传时仍是 `T:<key>` 以保旧断言。
 
 | 用例 | 判据 |
 |---|---|
@@ -188,11 +193,11 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 写失败有回应 | 假 `pinSession` 返回 rejected → 点那颗图钉后，行上出现 `data-adg-pin-failed`；同时 `unpinSession` 一次都没被调用（方向没串） |
 | 卸载回收 | `dispose` 后 组 0 / 浮窗 0 / 右键菜单 0 / 复制气泡 0 / 重命名弹窗 0 / 自己那条 `style` 0；**两份独立的模块副本**并存时（各有一份自增计数器与引用计数），先卸载的那个不许把幸存者的组与样式一起带走，都走了才删 |
 | 样式自愈 | 自己那条 `<style>` 被别的副本的卸载带走后，下一轮 `refresh` 把它补回来（不必等重新 mount） |
-| 空组不出现 | 没有置顶也没有有状态的会话 → 树上什么都不插 |
+| 空组不出现 | 没有置顶、没有真实状态也没有草稿的会话 → 树上什么都不插 |
 | 子代理在跑 | 父会话停下、`sessions.list.projectionsBySession` 里有一个 `running` 的子代理 → 关注里照样建出这一行，`aria-label` 含 `subagentsRunning`（转环）；子代理会话自己不做成行 |
-| dsm 未读 → 蓝点 | `localStorage['dsm-manual-unread-v1']` 里放某会话 id → 关注行首画蓝点（`data-state="unread"`、占状态槽、不画运行转环） |
-| 右键 → 标记已读 | 右键该未读行 → 菜单点「标记已读」→ `dsm-manual-unread-v1` 里该 id 被清、蓝点消失、菜单收起 |
-| 右键 → 标记未读 | 右键一个非未读行 → 菜单点「标记未读」→ `adg.following.unread` 里出现该 id、行首出现蓝点 |
+| dsm 手动未读叠加运行中 | `dsm-manual-unread-v1` 放 `b` 且状态 `running` → `b` 行首是**运行转环**（`.adg-ps-spin-svg`），不画 unread 蓝点，槽里恰好 1 个子节点；`aria-label` 同时含 `T:status.running` 与 `T:unread`，未读只念一次；右键第一项仍是 `T:markRead`（`row.unread` 没丢）；不在未读集合的 `p` 无蓝点无未读 aria |
+| 手动未读单独 → 蓝点；右键 → 标记已读 | 置顶空闲行 `p` 在 dsm 未读集合里 → 没有更高状态 / 草稿，行首才画蓝点（`data-state="unread"`，`unreadLabel` 不重复，aria 只念一次）；右键第一项 `T:markRead`，点它 → 菜单收起、dsm 存储变 `[]`、蓝点与未读 aria 消失，`p` 仍因置顶在列 |
+| 右键 → 标记未读 | 置顶空闲行 `p` 原本行首空；右键点 `T:markUnread` → `adg.following.unread` 写 `['p']`、行首出现唯一蓝点、aria 只念一次，再右键第一项变 `T:markRead` |
 | 点开暂留 | 只因「未读完成」进来的一行被点开后（假宿主把它切进主视图并清掉 `completionUnread`）仍在关注里；把主视图换成另一个会话后才离开，置顶行一直在 |
 | 暂留残留 | 点开暂留之后、主视图还没切过去那一拍里紧接着点置顶行：旧暂留当场作废，不残留到「点别的行才走」 |
 
@@ -221,12 +226,31 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 | 定位·越水位线 | 组已展开、行被行数水位线挡着、有 `overflow` 且 `aria-expanded=false`：右键→定位后点开「显示更多」、行出现并高亮 | 执行层（runtime） |
 | 定位·展开祖先 | 工作区树里 A 折着（挂着 C 的替身）、C 折着（挂着行的替身）：右键→定位逐层展开 A→C 直到行出现并高亮 | 执行层（runtime） |
 
+## 本次新增用例（置顶草稿 / 空白标题 / 行首单图标优先级）
+
+以下全部是**假 DOM / 假存储 / 文本契约**的证据，不是真机读数；真装配下的草稿写入形态、样式、读屏与同步时序仍是「未观测项」里的 **未观测** 条目。
+
+| 用例 | 判据 | 层 |
+|---|---|---|
+| 只有草稿的活跃行与档位 | `followMembers(..., drafts)`：`run`（状态1 + 草稿）和 `done`（状态3 + 草稿）仍按真实状态排在纯草稿前；纯草稿 `dNew/dA/dZ/dOld` 归第 4 档，按 `updatedAt` 倒序、同值按 id 升序（`dZ` 用空串 presence 仍算草稿）；无草稿暂留 `retained` 第 5 档垫底，即使 `updatedAt` 最大；暂留自带草稿无状态时归第 4 档并按 `updatedAt` 排进草稿之间 | 单元（members） |
+| 空白准入与向后兼容 | 空白置顶带草稿留置顶段且 `pinned:true`；空白活跃带草稿以空串也进；无草稿 blank 即使置顶且在跑也剔除；行字段 `draft/draftText/blank/title` 正确；第 5 参缺席与显式空 Map 都只留旧成员 | 单元（members） |
+| 归档 / 子代理优先剔除、缺 ids 回落、置顶顺序 | 归档或 `origin:'subagent'` 的 blank+draft 从置顶与活跃两条入口都剔除；缺 `list.ids` 时按 `byId` 键遍历并用同一暂留 / 草稿 rank；置顶段顺序始终只按 `pinnedSessionIds`，不被状态或草稿重排 | 单元（members） |
+| 只读解析矩阵 | `readDrafts` 驱动的实际行：对象 `text`（含换行 / 制表 / 多空格）→ 折叠 trim；旧版字符串 → 折叠；仅有 `quotes` 或 `quotes` 非空 + 空白文本 → 算草稿（空展示文本）；缺 `text` 的 quote 对象 → 算；纯空白、空 quotes、仅 attachments/references、空文本+附件、坏 JSON、`draft:null`、坏 quotes 类型、原始值、非对象记录、缺键 → 全不算且不抛 | 执行层（runtime） |
+| 只读无写 | 先种子 `dsh.conversation.b`，包住 `localStorage.setItem/removeItem` 计数：`apply`、推一次 sessions.list、派发草稿 storage 后写 / 删记录为空，宿主键原值逐字未变，同时草稿铅笔确实画出来了（证明确实读到） | 执行层（runtime） |
+| 实时重读与生命周期 | 改草稿文本 + 无关 storage key → 不刷新；带 `dsh.conversation.` 前缀 → 标题立即重读折叠；清成纯空白 → blank 行与整组下一拍离场；重写草稿 → 回来；宿主摘要变非空白、running、带宿主标题且草稿键仍在 → 行留下、标题是宿主标题、只画转环；宿主删草稿键通知后仍由真实运行中撑着；跑完 idle 无草稿 → 离场 | 执行层（runtime） |
+| 行首单图标优先级 | 置顶 `pend/plain/unreadPinned/donePinned` + 活跃 `run/sub/draftOnly`，手动未读集合还含不在关注的 `hiddenUnread` 与多个高状态行：DOM 行序不含 `hiddenUnread`，每行 slot 子节点数 0（空置顶）或恰好 1。`pend` 黄点 `warning`、`run` 转环、`sub` 子代理转环、`donePinned` 绿点、`draftOnly` 铅笔、`unreadPinned` 蓝点、`plain` 空；手动未读从不让行进成员。被盖住的 unread 由 aria 补充且只一次，蓝点作为显示状态时也只一次；`draftOnly` 菜单第一项仍 `T:markRead`；待处理右侧 badge 仍独立存在 | 执行层（runtime） |
+| 铅笔 SVG / CSS | 运行时读取铅笔节点：svg、class `adg-ps-draft-svg`、width/height `14`、viewBox、aria-hidden、fill none、stroke currentColor、stroke-width 2、round cap/join、两条精确 path、无 `<use>`、只有两个子 path；样式表含精确 `.adg-ps-draft-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}` | 执行层（runtime） |
+| 空白草稿标题 / 80 码点边界 | 真实 zh 词条 + 假 workspace：长草稿 `字×70 + 😀×20` 折叠后为 91 码点，可见 `.adg-ps-title` 是完整 91 码点全文、类名命中既有 CSS `white-space:nowrap;text-overflow:ellipsis`；`data-adg-title` 与 aria 首段等于前 80 码点 + `…`（共 81 码点，9 个 emoji）；恰好 80 个 `a` 不加省略号；短文本 `first\n\nsecond\t third` → `first second third`；非空白带草稿保留宿主 `Host Title`，非空白宿主空标题仍显示 `未命名`；空白行右键重命名预填 `input.value === ''`（rawTitle 宿主空值）、placeholder 是完整折叠草稿标题 | 执行层（runtime） |
+| 仅引用中文标题 | zh 词条：quotes-only 空白会话在标题 `项目` 的工作区显示 `新-项目`，未列进任何工作区 → `新-未分组`，工作区对象存在但 title 空 → 也回落 `新-未分组`；可见标题、data、aria 首段、短标题一致，铅笔存在，aria 含「草稿」 | 执行层（runtime） |
+| en 显示与八语言 DICT | `localeLang:'en'` 时草稿文本行显示折叠文本，quotes-only 显示 `New-Docs` / `New-Ungrouped`，aria 含 ` · Draft · `；捕获 `locale.register` 的 DICT，键为八语言，逐项断言 `draft` 与 `newPrefix` 的 zh/en/ja/es/fr/de/ru/pt 值全部正确 | 执行层（runtime） |
+| 存储不可用 | `window.localStorage` getter 抛错时 `apply` 不抛、只靠置顶的普通行照常出现并带 aria，不误认草稿 | 执行层（runtime） |
+| 三组文本契约 | 只读 helper、rank / 候选并集 / 旧调用兼容、storage 前缀与 `null`、铅笔 SVG+CSS、最终 indicator 字段、无旧 unread 覆盖、标题合成与 80 码点表达式、shortTitle 归属、DICT 完整词条等见上方 contract 表新增四行；原有导出面 / 无 hex 常量 / 无 `!important` 用例继续全绿 | 文本契约（contract） |
 ## 装插件后的验收顺序
 
-1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（76 个用例，含执行层那一组）。
+1. `cd subplugins/pinned-sessions && node --test --test-isolation=none test` 全绿（92 个用例，含执行层假 DOM 那一组；草稿只读解析 / 生命周期 / 标题短版 / 单图标优先级均在内）。
 2. 跑一次安装脚本（它会把本模块拷成 `<DSH_HOME>/plugins/adg-pinned-sessions/`，并逐 profile `dsh plugin add`），确认输出里 `pinned-sessions` 与每个 profile 的三格断言都是"三格齐"。
 3. 重启 dsh，新建对话。
-4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前），后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读）；两者都没有时整组不出现。
+4. 侧边栏会话树最上方应出现「关注」：前一段是所有工作区里被置顶的会话（最近置顶在前；带草稿的空白会话若置顶也留在这一段原顺序）；后一段是没置顶但此刻有事的会话（等你答复 → 运行中 → 子代理运行中 → 输出结束未读 → 只有未发送草稿 → 点开暂留）；手动「标记未读」不会让任何行进来。既没有置顶、也没有真实状态或草稿时整组不出现（无草稿的空白会话不算）。
 5. 让一个没置顶的会话跑起来 / 给它一个答复 / 让它输出结束后别打开 —— 它应出现在「关注」的活跃段；**点开它**之后它应仍留在最上面（状态点没了），直到你切到另一个会话才离开；答复它 / 它自己跑完同理（状态没了仍然留着，切走即走）。
 6. 点组头折叠 / 展开；点某一行应切到那个会话（并定位到它所属的工作区高亮）；刷新页面后折叠状态应保持。
 7. 鼠标停在一行上约 0.8 秒，行右侧应浮出一张卡片：会话标题 / 工作区名 / 工作区路径；**卡片不得盖住左侧任何一个会话标题**；移开鼠标即收起。
@@ -234,10 +258,12 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 
 9. 把某一关注行拖到另一个位置（或右键它点上移 / 下移），行应即时停到新位置；刷新页面后这个顺序应保持；右键菜单底色应与原生右键菜单一致（半透明玻璃感、整体 80% 不透明）。
 10. 右键关注里某一行 → 「定位」：侧边栏应切到该会话所属的工作区分组（折着就展开；工作区树模式下连折叠的祖先一起展开；行被行数水位线挡着就点该组「显示更多」越过），那一行滚入视野并短暂描一圈高亮；**主视图不变、会话不打开**。切到 rail / 搜索态再点定位应弹「无法定位到原工作区」。
+11. **草稿流转（只读宿主键）**：在某个有名字的工作区新建空白对话，输入一段带换行 / 空格但**不要发送**的文字 → 「关注」里应出现这一行，左端是 14px 铅笔而不是蓝点；行标题是折叠后的草稿全文，单行放不下由 CSS 省略，不把草稿写回宿主标题。清空成纯空白 → 下一次刷新空白行离场；重新输入 → 回来。只放附件 / 引用列表而输入框没有手输文本（或仅手输空白）不算草稿；仅引用（`quotes` 非空）算草稿，标题应显示 `新-<工作区名>` 或 `新-未分组`。发送第一条消息后：即使草稿存储被宿主清掉，行应凭真实「运行中」状态留下并改显宿主标题 / 转环，不再是草稿标题 / 铅笔；跑完且未打开、未置顶时应离场或按真实完成状态处理，置顶则常驻。空白带草稿可进关注（置顶也一样），无草稿 blank 即便置顶也不应出现；归档 / 子代理会话不因草稿出现。同时开第二个窗口只观察，不应由本插件任何操作写入 / 清除 `dsh.conversation.<id>`。
+12. **标题 / 图标 / 语言验收**：对第 11 步的长草稿（超过 80 个 Unicode 码点，混入 emoji 更佳）悬停 → 浮窗标题与读屏 `aria-label` 首段应是前 80 个码点 + `…`，可见行文本仍保留全文由 CSS 省略；恰好 80 个码点不加省略号。让带草稿 / 手动未读的行处于不同真实状态：待处理黄点 > 运行中转环 > 子代理转环 > 完成绿点 > 草稿铅笔 > 只有手动未读蓝点 > 空，始终保持一颗图标；运行中同时手动未读时看到转环，但右键第一项仍应是「标记已读」，读屏仍念一次未读。切换到 English（按既有 watch(locale) 当场重画）后：草稿铅笔读屏 / 菜单用 `Draft`，仅引用空白标题为 `New-<workspace>` / `New-Ungrouped`；其余语言词条见 design 的八语言表。空白会话右键重命名弹窗的输入框应为空并只以合成草稿标题作占位提示，不能把草稿带进重命名提交。
 
 ## 未观测项
 
-- **未观测**：装进 profile 重启 dsh 后，「关注」目录是否真的出现在会话树最上方、内容是否等于「全局置顶集合 ∪ 此刻有状态的会话」，且没有任何置顶也没有活口时整组不出现；量法：按上面「验收顺序」第 3–5 步，在新建对话里看侧边栏。
+- **未观测**：装进 profile 重启 dsh 后，「关注」目录是否真的出现在会话树最上方、内容是否等于「全局置顶集合 ∪ 此刻有状态（含子代理在跑 / 待处理 / 完成未读）的会话 ∪ 有未发送草稿的会话（含空白带草稿，置顶的按置顶段顺序）」，且没有任何置顶也没有真实活口 / 草稿时整组不出现（无草稿 blank 不算）；量法：按上面「验收顺序」第 3–5、11 步，在新建对话里看侧边栏。
 - **未观测**：在任意工作区的原生会话行上点"置顶 / 取消置顶"之后，**真实的** `workspaces.list` 是否按预期发出通知、聚合目录是否即时增删该行（假服务只证明了"回调一到就刷新"这条链）；量法：置顶一个会话，看聚合里立刻多一行；取消置顶，看它立刻消失。
 - **未观测**：点聚合里的行时真实 `uiWorkspace.openSession` 是否切到那个会话并给它所属的工作区打上选中态（假服务只证明了回调收到 id）；量法：点三行不同工作区的会话，看主视图标题与原生选中态是否跟着变。
 - **未观测**：切 rail（收起侧边栏）/ 在侧边栏搜索框里输入 / 切分组与扁平视图时，聚合目录是否整组消失且回来时复原；量法：逐个切换再看会话树。
@@ -253,7 +279,7 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：点聚合行上那颗图钉之后，真实宿主的 `workspace/unpinSession` 是否接受、`pinnedSessionIds` 是否真的少一项、原生工作区分组里那颗图钉是否同步消失（假宿主只证明了「回调一到就删行」这条链）；量法：重启后点一下图钉，看聚合里那行是否消失、展开它所属的工作区分组看它是否还在置顶块里、再看那个分组里的行右侧图钉图标是否变回空心。
 - **未观测**：真装配下状态的实时切换（`running` 转环 → 输出结束变绿点、等你答复变黄点）没在真实会话上跟过一轮；假数据只证了三种状态的画法与排序。量法：重启后让一个置顶会话跑起来再停下，盯聚合行首：跑着是转环、停下且没打开过是绿点、被提问时是黄点。
 - **未观测**：真装配下「父会话停下、子代理还在跑」是否照样把聚合行画成转环并留在活跃段（`runningChildCount` 的逻辑已用假 `projectionsBySession` 在单元 / 执行层验过；真宿主里 `sessions.list.projectionsBySession` 在子代理起停时是否按预期发出通知、以及子代理状态从哪条源（`uiSession.sessionStatus` 还是 `byId.running`）先到达，没在真会话上跟过一轮）。量法：重启后让一个活动会话派一个耗时较长的子代理，父会话这一轮结束、子代理仍在跑时盯聚合行首：应仍是转环、行不消失；子代理跑完后按父会话自身状态落定（打开过则离开，否则绿点）。
-- **未观测**：真机上「标记未读」的蓝点是否与原生侧栏那颗 dsm 蓝点**同时、同色、同位置**（假 DOM 只证了画法与并集逻辑）；量法：重启后手动标记一行未读，看本面板行首与原生行首是否各出现一颗同色蓝点。
+- **未观测**：真机上「标记未读」的可见优先级与原生蓝点是否同色同位：只有空闲且无草稿的行才应显示蓝点并与原生 dsm 蓝点同色 / 同位置；运行中转环、待处理黄点、运行子代理转环、完成未读绿点或草稿铅笔存在时应让位，但右键菜单第一项仍应是「标记已读」、读屏仍能听见未读一次（假 DOM 只证了优先级、字段与并集逻辑，没在真机主题 / dsm 同屏下测）；量法：重启后先标一个空闲行看两处蓝点同色同位，再让该行运行或给它写入草稿，看本面板行首变成转环 / 铅笔而不是蓝点、右键第一项仍是标记已读，停止 / 删除草稿后再看蓝点回来。
 - **未观测**：点右键「标记已读」时，优先点原生 `[data-dsm-dot]` 是否真的把 dsm 的那份存储与它自己的内存缓存一起清掉（真机上 dsm 的 React 重绘没跟过）；量法：先让 dsm 标一个未读，再在本面板右键标记已读，然后刷新，看原生那颗蓝点是否也没了、`dsm-manual-unread-v1` 是否已清空该 id。
 - **未观测**：右键「重命名」经 `sessions.using` 是否被真实宿主接受、标题是否即时改（假宿主只证了回调链）；量法：重启后右键一行改名，看本面板与原生分组里的标题是否同时变。
 - **未观测**：右键「复制 Session ID」在真实浏览器（非安全上下文 / 权限被拒）下的剪贴板行为与失败气泡；量法：点一次复制，粘贴到别处核对，再在权限被拒的窗口看是否弹「复制失败」。
@@ -269,3 +295,5 @@ cd subplugins/pinned-sessions && node --test --test-isolation=none test  # dsh �
 - **未观测**：右键「上移 / 下移」在真机上把顺序写进 `adg.following.order` 并即时重排；首行「上移」、末行「下移」的 `aria-disabled` 置灰在真机上的视觉与键盘行为；量法：重启后对中间一行右键上移，看它上移一格；对首行右键看「上移」是否灰。
 - **未观测**：新菜单材质（`--dsw-menu-surface-fill` 半透明 + `--dsw-menu-backdrop-filter` 背景模糊 + `--dsw-elevation-panel` 投影 + `opacity:.8`）在真实深 / 浅主题下与原生右键菜单并排时是否观感一致、文字对比度是否够；量法：把本面板右键菜单与原生行右键菜单并排截图，取 `getComputedStyle` 的 `background-color` / `backdrop-filter` / `opacity` 与原生菜单比对，并肉眼确认文字读得清。
 - **未观测**：右键「定位」在**真实侧边栏**里三种分组模式（工作区 / 工作区树 / 扁平）下的表现 —— 展开所属分组、工作区树模式下逐层展开折叠祖先、行被行数水位线挡着时点「显示更多」越过、`scrollIntoView` 是否滚到正确位置、`data-adg-reveal` 高亮观感，以及 rail 收起 / 搜索态下是否如约弹「无法定位到原工作区」；量法：重启后在三种分组模式下各对一个跨工作区 / 本工作区的关注行右键「定位」，看侧边栏是否停在那一行并高亮、主视图是否没变；再把侧边栏收成 rail、在搜索框输入后再点定位，看是否弹 toast。
+- **未观测**：真装配下宿主的草稿记录形态与生命周期：真实 dsh 是否把未发送输入写进 `localStorage["dsh.conversation.<sessionId>"]`、`JSON.draft` 实际是旧版字符串还是 `{text, quotes}` 快照、附件 / references / quotes 字段真实长什么样，以及键入、清空为纯空白、发送首条消息、切换 / 新建会话、刷新页面、另一标签 `storage` 通知时，关注是否每轮 `read()` 重读而即时出现 / 改标题 / 离场。本轮只用假 DOM + 假 `localStorage` 喂了确认过的两种输入形状与事件，没在真实 dsh 上观测。量法：装进 profile 重启后，在已知工作区新建空白会话，先用 DevTools → Application → Local Storage **只读**查看 `dsh.conversation.<id>`（不要手工编辑宿主键），输入含换行 / tab 的文本、再清空、再只加附件或引用（若真实 UI 可加）、再只引用、再发送；同时看关注行的出现 / 铅笔 / 标题 / 离场、真实运行状态与宿主标题；另开一个标签页观察同一草稿是否随 `storage` 事件更新，并核对发送后宿主标题 / 真实状态接管、草稿键被谁清除。
+- **未观测**：真机上草稿铅笔与合成标题的视觉 / 无障碍 / 多语言读数：16px `.adg-ps-slot` 是否始终只有一个子节点，铅笔 `getBoundingClientRect()` 是否约 14×14、`getComputedStyle(...).color` 是否等于当前主题的 `--dsw-alias-label-tertiary`（深 / 浅主题各取一次）、是否无第二图标 / 无自带 tooltip；长草稿可见 `.adg-ps-title` 是否保留完整文本且单行 `scrollWidth > clientWidth` 时由 CSS `text-overflow:ellipsis` 省略、没有撑破行高 / 行宽；悬停浮窗 `data-adg-title` 与读屏 `aria-label` 首段是否前 80 个 Unicode 码点 + `…`（恰好 80 不加、81 与 emoji 代理对不切坏），真实读屏是否把铅笔念成本地化「草稿 / Draft」且不会把超长草稿整段播报；仅引用空白标题在真实 workspace 归属下是否「新-<工作区名>」「新-未分组」 / en `New-` / `Draft`，工作区不存在或标题为空时回落是否正确；空白行右键重命名输入框是否为空、placeholder 是否为合成标题。本轮假 DOM 只证了字段 / 属性 / 文本 / 选择器行为，未测真实渲染、读屏或语言切换。量法：重启后按验收第 11–12 步用 DevTools Elements + `getComputedStyle` / `getBoundingClientRect` 取上述值，深 / 浅主题与 zh / en 各看一次；用真实读屏（或 Accessibility 面板的 computed name）核对 `aria-label` 首段与草稿词条，并用恰好 80 / 81 个码点（含 emoji）的草稿对照可见标题、浮窗、读屏与重命名弹窗。

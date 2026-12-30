@@ -82,7 +82,12 @@ class Element {
   get children() { return this.childNodes.filter(node => node.nodeType === 1); }
   get firstElementChild() { return this.children[0] || null; }
   get isConnected() { let node = this; while (node.parentNode) node = node.parentNode; return node === this.ownerDocument; }
-  setAttribute(name, value) { this.attributes.set(String(name), String(value)); }
+  setAttribute(name, value) {
+    const key = String(name);
+    const text = String(value);
+    this.attributes.set(key, text);
+    if (key === 'class') this.className = text;
+  }
   getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
   removeAttribute(name) { this.attributes.delete(name); }
   hasAttribute(name) { return this.attributes.has(name); }
@@ -198,6 +203,10 @@ function createDom() {
       const at = list.indexOf(handler);
       if (at >= 0) list.splice(at, 1);
     },
+    dispatch(type, event) {
+      const payload = { target: window, currentTarget: window, ...event };
+      for (const handler of [...(window.listeners.get(type) || [])]) handler(payload);
+    },
   };
   document.defaultView = window;
   return { document, window, timers, flush: () => { for (const handler of [...timers.values()]) handler(0); } };
@@ -241,8 +250,9 @@ function observable(value) {
   };
 }
 
-function makeContext({ snapshot, list, statuses, pinSession, unpinSession, openSession }) {
+function makeContext({ snapshot, list, statuses, pinSession, unpinSession, openSession, localeLang, workspaceLabels }) {
   const effects = [];
+  let registeredDict = null;
   const services = {
     workspaces: { list: observable(snapshot) },
     sessions: { list: observable(list) },
@@ -260,8 +270,22 @@ function makeContext({ snapshot, list, statuses, pinSession, unpinSession, openS
   const ctx = {
     get(name) { return services[name]; },
     locale: {
-      bind() { return key => 'T:' + key; },
-      register() { return () => {}; },
+      bind(namespace) {
+        if (namespace === 'workspace' && workspaceLabels) {
+          return key => (Object.prototype.hasOwnProperty.call(workspaceLabels, key) ? workspaceLabels[key] : 'T:' + key);
+        }
+        if (namespace === 'adg-pinned-sessions' && localeLang) {
+          return key => {
+            const words = registeredDict && registeredDict[localeLang];
+            return words && Object.prototype.hasOwnProperty.call(words, key) ? words[key] : 'T:' + key;
+          };
+        }
+        return key => 'T:' + key;
+      },
+      register(namespace, dict) {
+        if (namespace === 'adg-pinned-sessions') registeredDict = dict;
+        return () => {};
+      },
     },
     effect(callback) {
       const dispose = callback();
@@ -272,6 +296,7 @@ function makeContext({ snapshot, list, statuses, pinSession, unpinSession, openS
   return {
     ctx,
     services,
+    registered: () => registeredDict,
     disposeAll: () => { for (const dispose of effects.reverse()) dispose(); },
   };
 }
@@ -475,7 +500,7 @@ test('执行层：挂载后才起的子代理 → 关注行随之出现（sessio
   disposeAll();
 });
 
-test('执行层：dsm 未读集合里的会话 → 关注行首画蓝点（占状态槽，不画运行转环）', () => {
+test('执行层：dsm 手动未读叠加运行中 → 转环优先，未读仍在菜单与读屏里且不重复念', () => {
   const { document, window } = createDom();
   const { tree } = seedSessionTree(document);
   window.localStorage.setItem('dsm-manual-unread-v1', JSON.stringify(['b']));
@@ -485,51 +510,73 @@ test('执行层：dsm 未读集合里的会话 → 关注行首画蓝点（占�
   client.apply(ctx);
   const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
   assert.ok(row, 'b 行没建出来');
-  assert.ok(row.querySelector('[data-state="unread"]'), 'b 在未读集合里 → 应画蓝点');
-  assert.equal(row.querySelector('.adg-ps-spin-svg'), null, '蓝点占状态槽，运行转环让位（与 dsm 一致）');
+  assert.ok(row.querySelector('.adg-ps-spin-svg'), '运行转环压过手动未读蓝点');
+  assert.equal(row.querySelector('[data-state="unread"]'), null, '未读蓝点不许占掉真实状态的槽');
+  assert.equal(row.querySelector('.adg-ps-slot').children.length, 1, '行首始终只有一颗图标');
+  const aria = String(row.getAttribute('aria-label'));
+  assert.ok(aria.includes('T:status.running'), '读屏念出真实状态');
+  assert.ok(aria.includes('T:unread'), '被藏起的手动未读仍进读屏');
+  assert.equal((aria.match(/T:unread/g) || []).length, 1, '未读只念一次，不重复');
+  row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const first = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[0];
+  assert.equal(first.textContent, 'T:markRead', '未读布尔仍只控制菜单：即使蓝点被盖住，第一项仍是「标记已读」');
   const rowP = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
   assert.equal(rowP.querySelector('[data-state="unread"]'), null, '不在未读集合里的 p 不画蓝点');
+  assert.equal(String(rowP.getAttribute('aria-label')).includes('T:unread'), false);
   disposeAll();
 });
 
-test('执行层：右键 → 标记已读 → 清掉 dsm 存储里的未读、蓝点消失、菜单收起', () => {
+test('执行层：手动未读单独存在时画蓝点；右键 → 标记已读 → 清掉 dsm 存储里的未读、蓝点消失、菜单收起', () => {
   const { document, window } = createDom();
   const { tree } = seedSessionTree(document);
-  window.localStorage.setItem('dsm-manual-unread-v1', JSON.stringify(['b']));
+  // p 是置顶的空闲行：它留在关注里只因为置顶，手动未读是它行首唯一可画的指示。
+  window.localStorage.setItem('dsm-manual-unread-v1', JSON.stringify(['p']));
   const client = loadExports(document, window);
   const statuses = new Map([['b', { running: true, completionUnread: false }]]);
   const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
   client.apply(ctx);
-  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
+  assert.ok(row.querySelector('[data-state="unread"]'), '没有更高状态 / 草稿时，手动未读单独画蓝点');
+  assert.equal(row.querySelector('.adg-ps-spin-svg'), null);
+  const ariaBefore = String(row.getAttribute('aria-label'));
+  assert.equal((ariaBefore.match(/T:unread/g) || []).length, 1, '蓝点就是显示状态，读屏只念一次 unread');
   row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
   const menu = document.querySelector('[data-adg-follow-menu]');
   assert.ok(menu, '右键应弹出菜单');
   const items = menu.querySelectorAll('[role="menuitem"]');
   assert.equal(items.length, 6, '六项：标记 / 上移 / 下移 / 定位 / 重命名 / 复制');
-  assert.equal(items[0].textContent, 'T:markRead', 'b 处于未读 → 第一项是「标记已读」（文案来自自己词表）');
+  assert.equal(items[0].textContent, 'T:markRead', 'p 处于未读 → 第一项是「标记已读」（文案来自自己词表）');
   items[0].click();
   assert.equal(document.querySelector('[data-adg-follow-menu]'), null, '点完菜单要收起');
   assert.equal(window.localStorage.getItem('dsm-manual-unread-v1'), '[]', 'dsm 存储里的未读标记被清掉');
-  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
+  assert.ok(after, 'p 仍因置顶留在关注里');
   assert.equal(after.querySelector('[data-state="unread"]'), null, '蓝点消失');
+  assert.equal(String(after.getAttribute('aria-label')).includes('T:unread'), false, '读屏也不再念未读');
   disposeAll();
 });
 
-test('执行层：右键 → 标记未读 → 写进面板自己那份集合、蓝点出现', () => {
+test('执行层：右键 → 标记未读 → 写进面板自己那份集合、空格行首出现蓝点、菜单变成标记已读', () => {
   const { document, window } = createDom();
   const { tree } = seedSessionTree(document);
   const client = loadExports(document, window);
   const statuses = new Map([['b', { running: true }]]);
   const { ctx, disposeAll } = makeContext({ snapshot: BASE_SNAPSHOT, list: BASE_LIST, statuses, pinSession: () => Promise.resolve(), unpinSession: () => Promise.resolve() });
   client.apply(ctx);
-  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  const row = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
+  assert.equal(row.querySelector('.adg-ps-slot').children.length, 0, '置顶空闲行原本行首为空');
   row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
   const items = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]');
-  assert.equal(items[0].textContent, 'T:markUnread', 'b 未标记 → 第一项是「标记未读」');
+  assert.equal(items[0].textContent, 'T:markUnread', 'p 未标记 → 第一项是「标记未读」');
   items[0].click();
-  assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.unread')), ['b'], '写进面板自己的未读集合');
-  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:b"]');
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('adg.following.unread')), ['p'], '写进面板自己的未读集合');
+  const after = tree.querySelector('[data-adg-follow-row][data-adg-key="session:p"]');
   assert.ok(after.querySelector('[data-state="unread"]'), '蓝点出现');
+  assert.equal(after.querySelector('.adg-ps-slot').children.length, 1, '仍然只有一个行首图标');
+  assert.equal((String(after.getAttribute('aria-label')).match(/T:unread/g) || []).length, 1);
+  after.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const nextFirst = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[0];
+  assert.equal(nextFirst.textContent, 'T:markRead', '菜单按 unread 变成标记已读');
   disposeAll();
 });
 
@@ -863,5 +910,485 @@ test('执行层：右键 → 定位 → 工作区树里逐层展开折叠的祖�
   }
   assert.equal(headerA.getAttribute('aria-expanded'), 'true', '展开了外层祖先 A');
   assert.equal(nativeRow.getAttribute('data-adg-reveal'), '', '逐层展开后露出会话并高亮');
+  disposeAll();
+});
+
+// ── 草稿 / 空白标题 / 行首优先级（假 DOM 执行层，用时只证明行为，不是真机读数） ──
+const rowOfKey = (tree, id) => tree.querySelector('[data-adg-follow-row][data-adg-key="session:' + id + '"]');
+const titleOfRow = row => row.querySelector('.adg-ps-title').textContent;
+const keyIds = tree => tree.querySelectorAll('[data-adg-follow-row]').map(row => row.getAttribute('data-adg-key').slice('session:'.length));
+
+test('执行层：草稿只读解析 JSON.draft —— 对象 text / 旧字符串 / 仅引用算，空白 / 仅附件 / 坏 JSON 不算', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  const cases = {
+    objText: JSON.stringify({ draft: { text: '  hello\n\t world  ', quotes: [] } }),
+    legacy: JSON.stringify({ draft: 'legacy\n draft' }),
+    quotedOnly: JSON.stringify({ draft: { text: '  \n\t ', quotes: [{ id: 'q1', text: 'quoted' }] } }),
+    quotedNoText: JSON.stringify({ draft: { quotes: ['q'] } }),
+    objTextOnly: JSON.stringify({ draft: { text: 'plain' } }),
+    whitespace: JSON.stringify({ draft: { text: ' \n\t  ', quotes: [] } }),
+    attachmentOnly: JSON.stringify({ draft: { attachments: [{ id: 'a' }], references: [{ id: 'r' }] } }),
+    attachmentEmptyText: JSON.stringify({ draft: { text: '', attachments: [{ id: 'a' }], quotes: [] } }),
+    malformed: '{not json',
+    nullDraft: JSON.stringify({ draft: null }),
+    badQuotes: JSON.stringify({ draft: { text: '  ', quotes: 'not-an-array' } }),
+    primitiveDraft: JSON.stringify({ draft: 42 }),
+    nonObjectRecord: JSON.stringify('just a string'),
+  };
+  const ids = Object.keys(cases).concat('missing');
+  for (const [id, raw] of Object.entries(cases)) store.setItem('dsh.conversation.' + id, raw);
+  const list = {
+    ids,
+    byId: Object.fromEntries(ids.map(id => [id, { id, title: '', blank: true, updatedAt: 1000, running: false, retainedBy: { mainView: 0 } }])),
+  };
+  const client = loadExports(document, window);
+  const { ctx, disposeAll } = makeContext({
+    snapshot: { items: [], pinnedSessionIds: [], archivedSessionIds: [] },
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.deepEqual(
+    keyIds(tree).sort(),
+    ['legacy', 'objText', 'objTextOnly', 'quotedNoText', 'quotedOnly'],
+    '只有对象非空文本、旧字符串、非空 quotes 算有草稿；空白、仅附件/引用、坏 JSON、缺键都不算',
+  );
+  assert.equal(titleOfRow(rowOfKey(tree, 'objText')), 'hello world', '对象 text 折叠空白并 trim');
+  assert.equal(titleOfRow(rowOfKey(tree, 'legacy')), 'legacy draft', '旧字符串同样折叠空白');
+  assert.equal(titleOfRow(rowOfKey(tree, 'objTextOnly')), 'plain');
+  assert.ok(rowOfKey(tree, 'quotedOnly').querySelector('.adg-ps-draft-svg'), '只有 quotes 也画草稿铅笔');
+  for (const id of ['whitespace', 'attachmentOnly', 'attachmentEmptyText', 'malformed', 'nullDraft', 'badQuotes', 'primitiveDraft', 'nonObjectRecord', 'missing']) {
+    assert.equal(rowOfKey(tree, id), null, id + ' 不该被当成有草稿');
+  }
+  disposeAll();
+});
+
+test('执行层：草稿只读 —— 插件绝不写 / 清宿主 conversation 键', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  const key = 'dsh.conversation.b';
+  const raw = JSON.stringify({ draft: { text: 'unsent note' } });
+  store.setItem(key, raw);
+  const writes = [];
+  const originalSet = store.setItem.bind(store);
+  const originalRemove = store.removeItem.bind(store);
+  store.setItem = (name, value) => { writes.push('set:' + String(name)); return originalSet(name, value); };
+  store.removeItem = name => { writes.push('remove:' + String(name)); return originalRemove(name); };
+  const list = {
+    ids: ['b'],
+    byId: { b: { id: 'b', title: '', blank: true, updatedAt: 1000, running: false, retainedBy: { mainView: 0 } } },
+  };
+  const client = loadExports(document, window);
+  const { ctx, services, disposeAll } = makeContext({
+    snapshot: { items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ['b'] }], pinnedSessionIds: [], archivedSessionIds: [] },
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  const row = rowOfKey(tree, 'b');
+  assert.ok(row && row.querySelector('.adg-ps-draft-svg'), '先确认草稿真的被读入并画出');
+  services.sessions.list.push({ ...list });
+  window.dispatch('storage', { key });
+  assert.deepEqual(writes, [], '读取、刷新、存储通知全程没有任何 localStorage 写 / 删');
+  assert.equal(store.getItem(key), raw, '宿主 conversation 键原值原封不动');
+  disposeAll();
+});
+
+test('执行层：草稿每次刷新重读；清掉草稿空白行离场、发首条后按真实状态留下、跑完离场', () => {
+  const { document, window, flush } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  const key = 'dsh.conversation.b';
+  store.setItem(key, JSON.stringify({ draft: { text: 'unsent note' } }));
+  const snapshot = { items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ['b'] }], pinnedSessionIds: [], archivedSessionIds: [] };
+  const firstList = {
+    ids: ['b'],
+    byId: { b: { id: 'b', title: '', blank: true, updatedAt: 1000, running: false, retainedBy: { mainView: 0 } } },
+  };
+  const client = loadExports(document, window);
+  const { ctx, services, disposeAll } = makeContext({
+    snapshot,
+    list: firstList,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  let row = rowOfKey(tree, 'b');
+  assert.ok(row, '空白会话带未发送草稿 → 进关注');
+  assert.equal(titleOfRow(row), 'unsent note');
+  assert.ok(row.querySelector('.adg-ps-draft-svg'), '只有草稿 → 铅笔');
+  assert.equal(row.getAttribute('data-adg-pinned'), null);
+
+  // 换草稿文本：只有带 dsh.conversation. 前缀的 storage 事件才触发重读。
+  store.setItem(key, JSON.stringify({ draft: { text: 'renamed\n note' } }));
+  window.dispatch('storage', { key: 'unrelated.key' });
+  assert.equal(titleOfRow(rowOfKey(tree, 'b')), 'unsent note', '无关键不刷新');
+  window.dispatch('storage', { key });
+  assert.equal(titleOfRow(rowOfKey(tree, 'b')), 'renamed note', '草稿键前缀通知触发重读与折叠');
+
+  // 清成纯空白 = 没有草稿；blank 无草稿立即从关注离场。
+  store.setItem(key, JSON.stringify({ draft: { text: '   \n\t ' } }));
+  window.dispatch('storage', { key });
+  assert.equal(rowOfKey(tree, 'b'), null, '清掉草稿的空白行下一拍离场');
+  assert.equal(tree.querySelector('[data-adg-follow-group]'), null, '一个成员都没有时整组收起');
+
+  // 重新写一条草稿又回来。
+  store.setItem(key, JSON.stringify({ draft: 'back again' }));
+  window.dispatch('storage', { key });
+  row = rowOfKey(tree, 'b');
+  assert.ok(row, '重新有草稿又进关注');
+  assert.equal(titleOfRow(row), 'back again');
+
+  // 发第一条消息：宿主摘要变非空、起真实运行中状态（此刻草稿键还在，验证标题/图标/去留都不再由草稿主导）。
+  services.sessions.list.push({
+    ids: ['b'],
+    byId: { b: { id: 'b', title: 'First real message', blank: false, updatedAt: 2000, running: true, retainedBy: { mainView: 0 } } },
+  });
+  flush();
+  row = rowOfKey(tree, 'b');
+  assert.ok(row, '非空白 + 运行中留下');
+  assert.equal(titleOfRow(row), 'First real message', '非空白会话保留宿主标题，哪怕输入框草稿还在');
+  assert.ok(row.querySelector('.adg-ps-spin-svg'), '真实运行中转环压过草稿铅笔');
+  assert.equal(row.querySelector('.adg-ps-draft-svg'), null);
+  // 宿主随后清掉草稿存储：行仍由真实状态撑着。
+  store.removeItem(key);
+  window.dispatch('storage', { key });
+  row = rowOfKey(tree, 'b');
+  assert.ok(row && row.querySelector('.adg-ps-spin-svg'), '非空白会话不靠草稿留场');
+  // 跑完且没草稿没状态：离场。
+  services.sessions.list.push({
+    ids: ['b'],
+    byId: { b: { id: 'b', title: 'First real message', blank: false, updatedAt: 2000, running: false, retainedBy: { mainView: 0 } } },
+  });
+  flush();
+  assert.equal(rowOfKey(tree, 'b'), null, '跑完且无草稿 / 无暂留的非空白行也离开');
+  disposeAll();
+});
+
+test('执行层：行首只有一个图标 —— 黄点 > 运行 > 子代理 > 完成绿点 > 草稿铅笔 > 手未读蓝点 > 空（含置顶行）', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const client = loadExports(document, window);
+  const store = window.localStorage;
+  const ids = ['pend', 'plain', 'unreadPinned', 'donePinned', 'run', 'sub', 'draftOnly', 'hiddenUnread'];
+  const byId = {};
+  for (const id of ids) byId[id] = { id, title: 'title ' + id, updatedAt: 1000, running: false, retainedBy: { mainView: 0 } };
+  byId.kid = { id: 'kid', title: 'subagent', origin: 'subagent', updatedAt: 900, running: true };
+  const list = {
+    ids,
+    byId,
+    projectionsBySession: { sub: { values: { subagentCatalog: [{ id: 'kid' }] } } },
+  };
+  const snapshot = {
+    items: [{ workspaceId: 'w1', path: '/srv/one', title: 'one', sessionIds: ids }],
+    pinnedSessionIds: ['pend', 'plain', 'unreadPinned', 'donePinned'],
+    archivedSessionIds: [],
+  };
+  const statuses = new Map([
+    ['pend', { running: true, completionUnread: true, pendingInteraction: { kind: 'approval' } }],
+    ['run', { running: true, completionUnread: true }],
+    ['sub', { running: false, completionUnread: true }],
+    ['donePinned', { running: false, completionUnread: true }],
+    ['draftOnly', { running: false, completionUnread: false }],
+    ['unreadPinned', { running: false, completionUnread: false }],
+    ['plain', { running: false, completionUnread: false }],
+    ['hiddenUnread', { running: false, completionUnread: false }],
+  ]);
+  // 手动未读覆盖除 plain 外的所有行（含几个更高状态 + 草稿行），另有不在关注里的 hiddenUnread。
+  store.setItem('adg.following.unread', JSON.stringify(['pend', 'unreadPinned', 'donePinned', 'run', 'sub', 'draftOnly', 'hiddenUnread']));
+  for (const id of ['pend', 'run', 'sub', 'donePinned', 'draftOnly']) {
+    store.setItem('dsh.conversation.' + id, JSON.stringify({ draft: { text: 'draft ' + id } }));
+  }
+  const { ctx, disposeAll } = makeContext({
+    snapshot,
+    list,
+    statuses,
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  client.apply(ctx);
+  assert.deepEqual(keyIds(tree), ['pend', 'plain', 'unreadPinned', 'donePinned', 'run', 'sub', 'draftOnly'], '置顶段顺序不变；活跃段运行 > 子代理 > 草稿；手动未读不带来成员');
+  assert.equal(rowOfKey(tree, 'hiddenUnread'), null, '手动未读从不单独让一行进关注');
+
+  const slotOf = id => rowOfKey(tree, id).querySelector('.adg-ps-slot');
+  const ariaOf = id => String(rowOfKey(tree, id).getAttribute('aria-label'));
+  for (const id of ['pend', 'plain', 'unreadPinned', 'donePinned', 'run', 'sub', 'draftOnly']) {
+    const slot = slotOf(id);
+    if (id === 'plain') assert.equal(slot.children.length, 0, '空的置顶行行首留空');
+    else assert.equal(slot.children.length, 1, id + ' 行首必须恰好一个图标');
+  }
+  // 待处理黄点压过 running / completionUnread / draft / unread。
+  let icon = slotOf('pend').children[0];
+  assert.equal(icon.className, 'adg-ps-dot');
+  assert.equal(icon.getAttribute('data-state'), 'warning');
+  assert.ok(ariaOf('pend').includes('T:status.waitingApproval'));
+  assert.equal((ariaOf('pend').match(/T:unread/g) || []).length, 1, '被藏起的手动未读仍读一次');
+  // 运行转环压过 subagent / done / draft / unread。
+  icon = slotOf('run').children[0];
+  assert.equal(icon.tagName, 'svg');
+  assert.equal(icon.getAttribute('class'), 'adg-ps-spin-svg');
+  assert.ok(ariaOf('run').includes('T:status.running'));
+  assert.equal((ariaOf('run').match(/T:unread/g) || []).length, 1);
+  // 子代理转环压过完成绿点 / draft / unread。
+  icon = slotOf('sub').children[0];
+  assert.equal(icon.tagName, 'svg');
+  assert.equal(icon.getAttribute('class'), 'adg-ps-spin-svg');
+  assert.ok(ariaOf('sub').includes('subagentsRunning'));
+  assert.equal((ariaOf('sub').match(/T:unread/g) || []).length, 1);
+  // 完成绿点压过 draft / unread（而且这行是置顶的空闲过 / 有草稿行）。
+  icon = slotOf('donePinned').children[0];
+  assert.equal(icon.className, 'adg-ps-dot');
+  assert.equal(icon.getAttribute('data-state'), 'done');
+  assert.ok(rowOfKey(tree, 'donePinned').hasAttribute('data-adg-follow-row'));
+  assert.ok(ariaOf('donePinned').includes('T:status.completed'));
+  assert.equal((ariaOf('donePinned').match(/T:unread/g) || []).length, 1);
+  // 草稿铅笔压过手动未读。
+  icon = slotOf('draftOnly').children[0];
+  assert.equal(icon.tagName, 'svg');
+  assert.equal(icon.getAttribute('class'), 'adg-ps-draft-svg');
+  assert.equal(icon.getAttribute('width'), '14');
+  assert.equal(icon.getAttribute('height'), '14');
+  assert.equal(icon.getAttribute('viewBox'), '0 0 24 24');
+  assert.equal(icon.getAttribute('aria-hidden'), 'true');
+  assert.equal(icon.getAttribute('fill'), 'none');
+  assert.equal(icon.getAttribute('stroke'), 'currentColor');
+  assert.equal(icon.getAttribute('stroke-width'), '2');
+  assert.equal(icon.getAttribute('stroke-linecap'), 'round');
+  assert.equal(icon.getAttribute('stroke-linejoin'), 'round');
+  assert.deepEqual(icon.querySelectorAll('path').map(path => path.getAttribute('d')), [
+    'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z',
+    'm15 5 4 4',
+  ]);
+  assert.equal(icon.querySelector('use'), null, '自绘内联 SVG，不走 sprite');
+  assert.equal(icon.children.length, 2, '只有铅笔的两条 path，没有第二颗图标');
+  assert.ok(ariaOf('draftOnly').includes('T:draft'));
+  assert.equal((ariaOf('draftOnly').match(/T:unread/g) || []).length, 1);
+  assert.ok(document.querySelector('style[data-plugin="adg-pinned-sessions"]').textContent
+    .includes('.adg-ps-draft-svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}'), '铅笔色只走 tertiary 主题变量');
+  // 草稿行的手动未读只是被藏起：右键第一项仍是标记已读。
+  rowOfKey(tree, 'draftOnly').dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const first = document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[0];
+  assert.equal(first.textContent, 'T:markRead', '蓝点被铅笔盖住也不丢未读语义：菜单仍可标记已读');
+  // 手动未读是倒数第二档：只有它（且行因置顶留下）时才是蓝点。
+  icon = slotOf('unreadPinned').children[0];
+  assert.equal(icon.className, 'adg-ps-dot');
+  assert.equal(icon.getAttribute('data-state'), 'unread');
+  assert.equal(ariaOf('unreadPinned').includes('T:draft'), false);
+  assert.equal((ariaOf('unreadPinned').match(/T:unread/g) || []).length, 1, '蓝点已是显示状态，不再重复念');
+  // 空槽只留空；右侧 badge/time 仍只在原来那一格。
+  assert.equal(slotOf('plain').children.length, 0);
+  assert.equal(ariaOf('plain').includes('T:unread'), false);
+  assert.equal(rowOfKey(tree, 'pend').querySelector('.adg-ps-badge').textContent, 'T:status.compact.approval');
+  disposeAll();
+});
+
+test('执行层：空白草稿标题显示完整折叠文本（单行 CSS 省略），tooltip 与读屏标题取前 80 码点 + …，不动 rawTitle', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  const middle = '字'.repeat(70);
+  const emoji = '😀'.repeat(20);
+  const fullLong = middle.slice(0, 35) + ' ' + middle.slice(35) + emoji; // 91 个 Unicode 码点
+  const first80 = middle.slice(0, 35) + ' ' + middle.slice(35) + '😀'.repeat(9); // 80 个码点
+  const rawLong = '  ' + middle.slice(0, 35) + '\n\n\t  ' + middle.slice(35) + emoji + '  ';
+  assert.equal(Array.from(fullLong).length, 91);
+  assert.equal(Array.from(first80).length, 80);
+  store.setItem('dsh.conversation.blankLong', JSON.stringify({ draft: { text: rawLong } }));
+  store.setItem('dsh.conversation.blankExact80', JSON.stringify({ draft: { text: 'a'.repeat(80) } }));
+  store.setItem('dsh.conversation.blankShort', JSON.stringify({ draft: { text: '  first\n\nsecond\t third  ' } }));
+  store.setItem('dsh.conversation.hostTitled', JSON.stringify({ draft: { text: 'unsent replacement' } }));
+  store.setItem('dsh.conversation.hostEmpty', JSON.stringify({ draft: 'draft text that should not replace host title' }));
+  const ids = ['blankLong', 'blankExact80', 'blankShort', 'hostTitled', 'hostEmpty'];
+  const list = {
+    ids,
+    byId: {
+      blankLong: { id: 'blankLong', title: '', blank: true, updatedAt: 5000, running: false, retainedBy: { mainView: 0 } },
+      blankExact80: { id: 'blankExact80', title: '', blank: true, updatedAt: 4000, running: false, retainedBy: { mainView: 0 } },
+      blankShort: { id: 'blankShort', title: '', blank: true, updatedAt: 3000, running: false, retainedBy: { mainView: 0 } },
+      hostTitled: { id: 'hostTitled', title: '  Host Title  ', blank: false, updatedAt: 2000, running: false, retainedBy: { mainView: 0 } },
+      hostEmpty: { id: 'hostEmpty', title: '   ', blank: false, updatedAt: 1000, running: false, retainedBy: { mainView: 0 } },
+    },
+  };
+  const snapshot = { items: [{ workspaceId: 'w1', path: '/srv/one', title: '项目', sessionIds: ids }], pinnedSessionIds: [], archivedSessionIds: [] };
+  const client = loadExports(document, window);
+  const { ctx, disposeAll } = makeContext({
+    snapshot,
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+    localeLang: 'zh',
+    workspaceLabels: { 'group.ungrouped': '未分组', 'session.untitled': '未命名' },
+  });
+  client.apply(ctx);
+
+  let row = rowOfKey(tree, 'blankLong');
+  assert.ok(row, '带草稿的空白会话在关注里');
+  assert.equal(titleOfRow(row), fullLong, '可见标题是完整折叠文本，不截断');
+  assert.equal(Array.from(titleOfRow(row)).length, 91, '可见文本保持全部 91 个码点（含 emoji 代理对）');
+  const titleNode = row.querySelector('.adg-ps-title');
+  assert.equal(titleNode.className, 'adg-ps-title', '可见标题用既有的单行省略类');
+  assert.match(document.querySelector('style[data-plugin="adg-pinned-sessions"]').textContent, /\.adg-ps-label,\.adg-ps-title\{[^}]*white-space:nowrap;text-overflow:ellipsis/);
+  const expectedShort = first80 + '…';
+  assert.equal(Array.from(expectedShort).length, 81, '80 个码点 + 省略号');
+  assert.equal(row.getAttribute('data-adg-title'), expectedShort, '浮窗标题取前 80 个码点 + …');
+  const aria = String(row.getAttribute('aria-label'));
+  assert.equal(aria.split(' · ')[0], expectedShort, '读屏标题同样用 80 码点短版');
+  assert.ok(aria.includes('草稿'), '草稿行读屏念本地化的「草稿」');
+  assert.notEqual(titleOfRow(row), row.getAttribute('data-adg-title'), '可见标题与 tooltip 是分开的字段');
+
+  row = rowOfKey(tree, 'blankExact80');
+  assert.equal(titleOfRow(row), 'a'.repeat(80));
+  assert.equal(row.getAttribute('data-adg-title'), 'a'.repeat(80), '恰好 80 码点不加省略号');
+  assert.equal(String(row.getAttribute('aria-label')).split(' · ')[0], 'a'.repeat(80));
+
+  row = rowOfKey(tree, 'blankShort');
+  assert.equal(titleOfRow(row), 'first second third', '换行 / 制表 / 多空格折叠成单个空格并 trim');
+  assert.equal(row.getAttribute('data-adg-title'), 'first second third');
+  assert.equal(String(row.getAttribute('aria-label')).split(' · ')[0], 'first second third');
+
+  row = rowOfKey(tree, 'hostTitled');
+  assert.ok(row, '非空白会话有草稿也能只靠草稿进活跃段');
+  assert.equal(titleOfRow(row), 'Host Title', '非空白会话保留宿主持久标题（trim），不被草稿替换');
+  assert.equal(row.getAttribute('data-adg-title'), 'Host Title');
+  assert.equal(String(row.getAttribute('aria-label')).split(' · ')[0], 'Host Title');
+  assert.ok(row.querySelector('.adg-ps-draft-svg'), '草稿铅笔仍然显示');
+
+  row = rowOfKey(tree, 'hostEmpty');
+  assert.ok(row);
+  assert.equal(titleOfRow(row), '未命名', '非空白但宿主标题为空时仍走本地化未命名，不用草稿标题');
+  assert.equal(row.getAttribute('data-adg-title'), '未命名');
+  assert.equal(String(row.getAttribute('aria-label')).split(' · ')[0], '未命名');
+
+  // 空白行重命名预填仍是宿主原始标题（空），不是草稿文本；占位提示才是呈现的合成标题。
+  row = rowOfKey(tree, 'blankLong');
+  row.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  document.querySelector('[data-adg-follow-menu]').querySelectorAll('[role="menuitem"]')[4].click();
+  const input = document.querySelector('.adg-ps-modal-input');
+  assert.ok(input, '重命名弹窗已打开');
+  assert.equal(input.value, '', 'rawTitle 保持宿主原值（blank 为空），不被草稿污染');
+  assert.equal(input.getAttribute('placeholder'), fullLong, '占位提示用可见的完整草稿标题');
+  disposeAll();
+});
+
+test('执行层：仅引用草稿的空白会话标题是 新-<工作区名>，无工作区或工作区名为空回落 新-未分组；读屏念草稿', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  for (const id of ['quotedWs', 'quotedEmptyWs', 'quotedNoWs']) {
+    store.setItem('dsh.conversation.' + id, JSON.stringify({ draft: { text: ' \n\t ', quotes: [{ id: id, text: 'quoted' }] } }));
+  }
+  const ids = ['quotedWs', 'quotedEmptyWs', 'quotedNoWs'];
+  const list = {
+    ids,
+    byId: Object.fromEntries(ids.map((id, i) => [id, { id, title: '', blank: true, updatedAt: 1000 + i, running: false, retainedBy: { mainView: 0 } }])),
+  };
+  const snapshot = {
+    items: [
+      { workspaceId: 'w1', path: '/srv/one', title: '项目', sessionIds: ['quotedWs'] },
+      { workspaceId: 'w2', path: '/srv/two', title: '', sessionIds: ['quotedEmptyWs'] },
+    ],
+    pinnedSessionIds: [],
+    archivedSessionIds: [],
+  };
+  const client = loadExports(document, window);
+  const { ctx, disposeAll } = makeContext({
+    snapshot,
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+    localeLang: 'zh',
+    workspaceLabels: { 'group.ungrouped': '未分组', 'session.untitled': '未命名' },
+  });
+  client.apply(ctx);
+  assert.equal(titleOfRow(rowOfKey(tree, 'quotedWs')), '新-项目');
+  assert.equal(titleOfRow(rowOfKey(tree, 'quotedEmptyWs')), '新-未分组', '工作区对象存在但标题为空也回落未分组');
+  assert.equal(titleOfRow(rowOfKey(tree, 'quotedNoWs')), '新-未分组');
+  for (const [id, expected] of [['quotedWs', '新-项目'], ['quotedEmptyWs', '新-未分组'], ['quotedNoWs', '新-未分组']]) {
+    const row = rowOfKey(tree, id);
+    assert.ok(row.querySelector('.adg-ps-draft-svg'), '仅引用也算草稿，有铅笔');
+    assert.equal(row.getAttribute('data-adg-title'), expected, '短标题字段与回落的合成标题相同');
+    const aria = String(row.getAttribute('aria-label'));
+    assert.equal(aria.split(' · ')[0], expected, '读屏标题同样用合成标题');
+    assert.ok(aria.includes('草稿'), '读屏念草稿');
+  }
+  disposeAll();
+});
+
+test('执行层：en 词表显示 New- 与 Draft；注册的八语言都有 draft 与 newPrefix', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  const store = window.localStorage;
+  store.setItem('dsh.conversation.eText', JSON.stringify({ draft: { text: 'hello\n draft' } }));
+  store.setItem('dsh.conversation.eNew', JSON.stringify({ draft: { quotes: ['q'] } }));
+  store.setItem('dsh.conversation.eNoWs', JSON.stringify({ draft: { quotes: ['q'] } }));
+  const ids = ['eText', 'eNew', 'eNoWs'];
+  const list = {
+    ids,
+    byId: Object.fromEntries(ids.map((id, i) => [id, { id, title: '', blank: true, updatedAt: 3000 - i, running: false, retainedBy: { mainView: 0 } }])),
+  };
+  const snapshot = {
+    items: [{ workspaceId: 'w1', path: '/srv/docs', title: 'Docs', sessionIds: ['eText', 'eNew'] }],
+    pinnedSessionIds: [],
+    archivedSessionIds: [],
+  };
+  const client = loadExports(document, window);
+  const { ctx, registered, disposeAll } = makeContext({
+    snapshot,
+    list,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+    localeLang: 'en',
+    workspaceLabels: { 'group.ungrouped': 'Ungrouped', 'session.untitled': 'Untitled' },
+  });
+  client.apply(ctx);
+  const dict = registered();
+  assert.ok(dict, 'locale.register 收到了本模块词表');
+  assert.deepEqual(Object.keys(dict).sort(), ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh']);
+  const expected = {
+    zh: ['草稿', '新-'], en: ['Draft', 'New-'], ja: ['下書き', '新規-'], es: ['Borrador', 'Nuevo-'],
+    fr: ['Brouillon', 'Nouveau-'], de: ['Entwurf', 'Neu-'], ru: ['Черновик', 'Новый-'], pt: ['Rascunho', 'Novo-'],
+  };
+  for (const [lang, [draft, newPrefix]] of Object.entries(expected)) {
+    assert.equal(dict[lang].draft, draft, lang + ' draft');
+    assert.equal(dict[lang].newPrefix, newPrefix, lang + ' newPrefix');
+  }
+  assert.equal(titleOfRow(rowOfKey(tree, 'eText')), 'hello draft');
+  assert.equal(titleOfRow(rowOfKey(tree, 'eNew')), 'New-Docs', 'en 的仅引用空白会话用 New-<工作区名>');
+  assert.equal(titleOfRow(rowOfKey(tree, 'eNoWs')), 'New-Ungrouped', 'en 的未归属回落用本地化未分组');
+  for (const id of ids) {
+    const row = rowOfKey(tree, id);
+    assert.ok(row.querySelector('.adg-ps-draft-svg'));
+    assert.ok(String(row.getAttribute('aria-label')).includes(' · Draft · '), '读屏用本地化 Draft');
+  }
+  disposeAll();
+});
+
+test('执行层：localStorage 不可用时草稿读取安全退化，已置顶行照常显示、不抛', () => {
+  const { document, window } = createDom();
+  const { tree } = seedSessionTree(document);
+  Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('storage unavailable'); } });
+  const client = loadExports(document, window);
+  const { ctx, disposeAll } = makeContext({
+    snapshot: BASE_SNAPSHOT,
+    list: BASE_LIST,
+    statuses: new Map(),
+    pinSession: () => Promise.resolve(),
+    unpinSession: () => Promise.resolve(),
+  });
+  assert.doesNotThrow(() => client.apply(ctx));
+  assert.ok(rowOfKey(tree, 'p'), '只靠置顶的普通行照常出现');
+  assert.equal(rowOfKey(tree, 'b'), null);
+  assert.ok(rowOfKey(tree, 'p').getAttribute('aria-label'));
   disposeAll();
 });

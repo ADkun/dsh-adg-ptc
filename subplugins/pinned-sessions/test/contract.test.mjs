@@ -218,15 +218,22 @@ test('图钉：悬停才露出，置顶行上是取消置顶、只因状态进�
   assert.ok(clientSource.includes('pinAllowed'), '拿不到 whenAccess 时按本机放开；没授权就不建按钮');
 });
 
-test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的会话」，行按置顶与否决定图钉方向', () => {
+test('关注：组名 / 草稿 / 新会话前缀走自己的八语言词表，成员与图钉方向照旧', () => {
   assert.ok(clientSource.includes("const LOCALE_NS = 'adg-pinned-sessions'"));
   // 八种语言都要有（dsh 自己的词表就是八份），否则回退链会落到 en，中文用户切到日文会看到英文。
-  for (const [locale, word] of [
-    ['zh', '关注'], ['en', 'Following'], ['ja', 'フォロー中'], ['es', 'Siguiendo'],
-    ['fr', 'Suivi'], ['de', 'Gefolgt'], ['ru', 'Отслеживаемые'], ['pt', 'Seguindo'],
+  for (const [locale, word, draft, newPrefix] of [
+    ['zh', '关注', '草稿', '新-'], ['en', 'Following', 'Draft', 'New-'], ['ja', 'フォロー中', '下書き', '新規-'], ['es', 'Siguiendo', 'Borrador', 'Nuevo-'],
+    ['fr', 'Suivi', 'Brouillon', 'Nouveau-'], ['de', 'Gefolgt', 'Entwurf', 'Neu-'], ['ru', 'Отслеживаемые', 'Черновик', 'Новый-'], ['pt', 'Seguindo', 'Rascunho', 'Novo-'],
   ]) {
-    assert.ok(clientSource.includes(locale + ": { group: '" + word + "'"), '词表缺 ' + locale);
+    const line = clientSource.split('\n').find(text => text.trim().startsWith(locale + ': {'));
+    assert.ok(line, '词表缺 ' + locale);
+    assert.ok(line.includes("group: '" + word + "'"), locale + ' 的组名');
+    assert.ok(line.includes("draft: '" + draft + "'"), locale + ' 的 draft 必须是 ' + draft);
+    assert.ok(line.includes("newPrefix: '" + newPrefix + "'"), locale + ' 的 newPrefix 必须是 ' + newPrefix);
   }
+  assert.equal((clientSource.match(/\bdraft: '[^']*'/g) || []).length, 8, 'draft 词条恰好八语言');
+  assert.equal((clientSource.match(/\bnewPrefix: '[^']*'/g) || []).length, 8, 'newPrefix 词条恰好八语言');
+  assert.ok(clientSource.includes("own('draft')") && clientSource.includes("own('newPrefix')"), '两个新词条经自己的 locale.bind 取');
   assert.ok(clientSource.includes('locale.register(LOCALE_NS, DICT)'), '组名自己注册，不往 dsh 的词表里塞');
   assert.ok(clientSource.includes('group: ownGroup(),'), '组头文案取自己的词表');
   // 两实例并存时重复注册会抛（locale 对同 ns+locale 抛 already has locale）：那才退回 dsh 的 row.pinned。
@@ -235,7 +242,7 @@ test('关注：组名走自己的词表，成员是「置顶 ∪ 起了状态的
   // 组与行的内部标识、折叠键都跟着改名：旧的「pinned」只留在包名与类前缀里。
   assert.ok(clientSource.includes("const GROUP_ROW_KEY = 'workspace:adg-following'"));
   assert.ok(clientSource.includes("const COLLAPSED_KEY = 'adg.following.collapsed'"));
-  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained), readOrder())'), 'read() 在默认顺序上叠本地显式顺序');
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained, drafts), readOrder())'), 'read() 把同一份草稿 Map 交给 followMembers，再在默认顺序上叠本地显式顺序');
   assert.match(clientSource, /const action = row\.pinned \? ACTION_UNPIN : ACTION_PIN/);
 });
 
@@ -284,7 +291,7 @@ test('样式与回收的细目：hover 底色门控在 hover:hover 里、时间�
   assert.match(clientSource, /\.adg-ps-group\{[^}]*padding:4px/, '外框留 4px 内边距，行不贴边');
 });
 
-test('标记未读：行首蓝点占状态槽、颜色走 business 令牌、来源是本地两份集合（自己 + dsm 只读镜像）', () => {
+test('标记未读：只是最低优先级的手动指示（蓝点令牌不变），来源仍是本地两份集合（自己 + dsm 只读镜像）', () => {
   // 面板自己的一份存储 + dsh-sessions-manager 的一份（只读镜像），两份并起来决定蓝点。
   assert.ok(clientSource.includes("const UNREAD_KEY = 'adg.following.unread'"), '面板自有未读集合的键');
   assert.ok(clientSource.includes("const DSM_UNREAD_KEY = 'dsm-manual-unread-v1'"), 'dsm 未读集合的键（只读镜像）');
@@ -294,8 +301,14 @@ test('标记未读：行首蓝点占状态槽、颜色走 business 令牌、来�
     /\.adg-ps-dot\[data-state="unread"\]\{color:var\(--dsw-alias-state-business-primary\)\}/,
     '蓝点用 business 令牌（与 dsm 同色），不写死色值',
   );
-  assert.ok(clientSource.includes("if (row.unread) slot.appendChild(makeDot(doc, 'unread'));"), '未读时蓝点占行首同一个状态槽（原生 StateDot 让位）');
-  assert.ok(clientSource.includes('if (row.unreadLabel) spoken.push(row.unreadLabel);'), '未读状态同时进读屏 aria-label');
+  // 行首最终档位只在 read() 算一次：真实状态 > 草稿 > 手动未读。蓝点不再压过任何更高指示。
+  assert.ok(clientSource.includes("if (indicator === null && row.draft) indicator = { state: 'draft', label: own('draft') };"), '状态之后是草稿');
+  assert.ok(clientSource.includes("else if (indicator === null && isUnread) indicator = { state: 'unread', label: own('unread') };"), '草稿之后才是手动未读蓝点');
+  assert.equal(/if \(row\.unread\) slot\.appendChild/.test(clientSource), false, '手动未读不再单独抢行首图标');
+  assert.ok(clientSource.includes("else if (row.status === 'warning' || row.status === 'done' || row.status === 'unread') slot.appendChild(makeDot(doc, row.status));"), 'buildRow 只按最终 row.status 画点');
+  assert.ok(clientSource.includes("unreadLabel: isUnread && indicator.state !== 'unread' ? own('unread') : null,"), '未读被更高图标盖住时仍保留 aria 补充，蓝点已显示时不重复');
+  assert.ok(clientSource.includes('if (row.unreadLabel) spoken.push(row.unreadLabel);'), '未读补充进读屏 aria-label');
+  assert.ok(clientSource.includes('row.unread ? labels.markRead() : labels.markUnread()'), 'unread 布尔仍只驱动菜单的已读 / 未读');
 });
 
 test('右键菜单：标记已读/未读 · 重命名 · 复制 Session ID 各走真入口，自建浮层挂 body，卸载回收（上移 / 下移与材质见另两条用例）', () => {
@@ -330,7 +343,7 @@ test('拖动排序：本地顺序键、纯函数 applyOrder 与上移 / 下移�
   assert.ok(clientSource.includes("const ORDER_KEY = 'adg.following.order'"), '本地顺序存 adg.following.order（纯界面偏好）');
   assert.ok(clientSource.includes('function applyOrder(members, order)'), '重排是纯函数 applyOrder');
   assert.ok(clientSource.includes('exports.applyOrder = applyOrder'), 'applyOrder 导出，便于单测');
-  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained), readOrder())'), 'read() 把本地顺序叠在默认顺序上');
+  assert.ok(clientSource.includes('applyOrder(followMembers(list, snapshot, statuses, retained, drafts), readOrder())'), 'read() 把本地顺序叠在默认顺序上');
   // 行可拖动、拖动中带标记、dragover 实时搬动、dragend 落本地。
   assert.ok(clientSource.includes("element.setAttribute('draggable', 'true')"), '行可拖动');
   assert.ok(clientSource.includes("element.setAttribute('data-adg-dragging', '')"), '拖动中的行有标记（淡出反馈）');
@@ -374,4 +387,120 @@ test('右键「定位」：只靠公开 DOM 契约把会话在原工作区滚出
   const body = clientSource.slice(start, end);
   assert.equal(body.includes('openSession'), false, '定位不许打开会话（点行才是打开）');
   assert.equal(body.includes('setAttribute(\'data-row-key\''), false, '不许往宿主行上写 data-row-key');
+});
+
+test('草稿：只读 conversation 键的 JSON.draft 汇成 Map 交给 followMembers，DRAFT_RANK=4 / RETAINED_RANK=5，read() 每轮重读', () => {
+  assert.ok(clientSource.includes("const DRAFT_KEY_PREFIX = 'dsh.conversation.'"), '宿主 conversation 键前缀');
+  assert.ok(clientSource.includes('const DRAFT_RANK = 4;'), '只有草稿的活跃行第 4 档');
+  assert.ok(clientSource.includes('const RETAINED_RANK = 5;'), '点开暂留顺延到第 5 档');
+  assert.ok(clientSource.includes('function followMembers(list, snapshot, statuses, retainedId, drafts = new Map())'), '第五参 defaults 到空 Map，旧调用兼容');
+  assert.ok(clientSource.includes("const DRAFT_RANK = 4;") && clientSource.includes("if (!summary || (summary.blank === true && !draftMap.has(id)) || summary.origin === 'subagent') return null;"), 'blank 只在没有草稿键时剔除；归档和子代理仍先拦');
+  for (const field of ['draft: draftMap.has(id),', "draftText: draftMap.get(id) || '',", 'blank: summary.blank === true,']) {
+    assert.ok(clientSource.includes(field), 'rowOf 缺字段 ' + field);
+  }
+  // statusRank 的导出行为不变（仅真实状态）；草稿档只活在本文件 followMembers 的本地 rank 里。
+  assert.equal(/function statusRank\(status\) \{[^}]*DRAFT_RANK/.test(clientSource), false, 'statusRank 不把草稿伪装成真实状态');
+  assert.ok(clientSource.includes('const rank = statusTier !== null ? statusTier : draftMap.has(id) ? DRAFT_RANK : id === keep ? RETAINED_RANK : null;'), '活跃段档位：状态 > 草稿 > 暂留');
+  assert.ok(clientSource.includes('const rank = statusTier !== null ? statusTier : draftMap.has(keep) ? DRAFT_RANK : RETAINED_RANK;'), '暂留不在 ids 的回退路径也用同一套档位');
+
+  const helperStart = clientSource.indexOf('function readDrafts(ids)');
+  const helperEnd = clientSource.indexOf('function readCollapsed()', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, '必须有唯一的 readDrafts helper');
+  const helper = clientSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('JSON.parse(raw)'), '解析宿主会话记录 JSON');
+  assert.ok(helper.includes("typeof draft === 'string'"), '兼容旧版字符串草稿');
+  assert.ok(helper.includes("typeof draft.text === 'string'"), '快照对象读 text');
+  assert.ok(helper.includes('Array.isArray(draft.quotes) && draft.quotes.length > 0'), '快照对象 quotes 为非空数组才算');
+  assert.ok(helper.includes("if (text.trim() === '' && !quotes) continue;"), '空白文本 / 仅附件 / 仅引用字段不算草稿');
+  assert.ok(helper.includes("drafts.set(id, text.replace(/\\s+/g, ' ').trim());"), '展示文本折叠所有空白再 trim');
+  assert.equal(/setItem\(|removeItem\(/.test(helper), false, 'readDrafts 只读：没有写 / 删 / 清 conversation 键');
+  assert.ok(helper.includes('store.getItem(DRAFT_KEY_PREFIX + id)'), '键严格是 dsh.conversation.<sessionId>');
+  for (const part of [
+    'for (const raw of (snapshot && snapshot.pinnedSessionIds) || []) candidates.add(String(raw));',
+    'const listed = list ? (list.ids || Object.keys(list.byId || {})) : [];',
+    'for (const raw of listed) candidates.add(String(raw));',
+    'if (retained !== null) candidates.add(retained);',
+    'const drafts = readDrafts(candidates);',
+    'applyOrder(followMembers(list, snapshot, statuses, retained, drafts), readOrder())',
+  ]) assert.ok(clientSource.includes(part), 'read() 的候选并集 / 同一份 Map / 调用缺少：' + part);
+  assert.equal((clientSource.match(/readDrafts\(/g) || []).length, 2, 'readDrafts 只有定义与 read() 里一次调用');
+  // 跨标签 storage：保留旧的四个键，另接受 null(clear) 与任何 dsh.conversation. 前缀键。
+  const storageStart = clientSource.indexOf('const onStorage = event => {');
+  const storageEnd = clientSource.indexOf("window.addEventListener('storage', onStorage)", storageStart);
+  const storage = clientSource.slice(storageStart, storageEnd);
+  assert.ok(storage.includes('key === COLLAPSED_KEY || key === UNREAD_KEY || key === DSM_UNREAD_KEY || key === ORDER_KEY'), '原有界面偏好键通知照旧');
+  assert.ok(storage.includes("key === null || (typeof key === 'string' && key.indexOf(DRAFT_KEY_PREFIX) === 0)"), 'storage.clear 与草稿键前缀都会刷新');
+});
+
+test('草稿铅笔与行首单图标：自绘 14px SVG、只走 tertiary 变量，read() 定最终档位，buildRow 只看 row.status', () => {
+  const iconStart = clientSource.indexOf('function makeDraftIcon(doc)');
+  const iconEnd = clientSource.indexOf('function buildRow(row)', iconStart);
+  assert.ok(iconStart >= 0 && iconEnd > iconStart, '必须定义 makeDraftIcon');
+  const icon = clientSource.slice(iconStart, iconEnd);
+  for (const part of [
+    "doc.createElementNS(SVG_NS, 'svg')",
+    "svg.setAttribute('class', 'adg-ps-draft-svg')",
+    "svg.setAttribute('width', '14')",
+    "svg.setAttribute('height', '14')",
+    "svg.setAttribute('viewBox', '0 0 24 24')",
+    "svg.setAttribute('fill', 'none')",
+    "svg.setAttribute('stroke', 'currentColor')",
+    "svg.setAttribute('stroke-width', '2')",
+    "svg.setAttribute('stroke-linecap', 'round')",
+    "svg.setAttribute('stroke-linejoin', 'round')",
+    "svg.setAttribute('aria-hidden', 'true')",
+    "'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z', 'm15 5 4 4'",
+    "doc.createElementNS(SVG_NS, 'path')",
+  ]) assert.ok(icon.includes(part), '铅笔 SVG 缺契约：' + part);
+  assert.equal(/doc\.createElement\(/.test(icon), false, '铅笔全部用 createElementNS 构建');
+  assert.equal(icon.includes('innerHTML'), false, '不拼 HTML 字符串');
+  assert.equal(icon.includes("'use'") || icon.includes('href'), false, '不用 sprite <use>，只有铅笔本体两条 path');
+  assert.match(clientSource, /\.adg-ps-draft-svg\{flex:0 0 auto;color:var\(--dsw-alias-label-tertiary\)\}/, '铅笔颜色只用主题 tertiary 变量，无新色值');
+
+  const buildStart = clientSource.indexOf('function buildRow(row)');
+  const buildEnd = clientSource.indexOf('let menu = null;', buildStart);
+  const build = clientSource.slice(buildStart, buildEnd);
+  const ongoingAt = build.indexOf("if (row.status === 'ongoing') slot.appendChild(makeSpinner(doc));");
+  const dotsAt = build.indexOf("else if (row.status === 'warning' || row.status === 'done' || row.status === 'unread') slot.appendChild(makeDot(doc, row.status));");
+  const draftAt = build.indexOf("else if (row.status === 'draft') slot.appendChild(makeDraftIcon(doc));");
+  assert.ok(ongoingAt >= 0 && dotsAt > ongoingAt && draftAt > dotsAt, 'buildRow 只按最终 row.status 画：转环 → 点 → 铅笔，顺序互斥');
+  const slotStart = build.indexOf("const slot = doc.createElement('span');");
+  const titleStart = build.indexOf("const title = doc.createElement('span');", slotStart);
+  assert.equal(build.slice(slotStart, titleStart).includes('row.unread'), false, '行首槽的绘制不看 row.unread（不再二次覆盖）');
+  // read() 只算一次最终 indicator，row.status/statusLabel 装的就是它；unread 布尔单独留给菜单。
+  for (const part of [
+    'let indicator = statusOf(status, t);',
+    "if (indicator === null && row.draft) indicator = { state: 'draft', label: own('draft') };",
+    "else if (indicator === null && isUnread) indicator = { state: 'unread', label: own('unread') };",
+    'unread: isUnread,',
+    'status: indicator === null ? null : indicator.state,',
+    'statusLabel: indicator === null ? null : indicator.label,',
+    "unreadLabel: isUnread && indicator.state !== 'unread' ? own('unread') : null,",
+  ]) assert.ok(clientSource.includes(part), 'read() 最终档位缺失：' + part);
+});
+
+test('空白草稿标题：仅 blank+draft 合成；可见标题完整走既有 CSS 省略，shortTitle / tooltip / aria 取前 80 码点 + …，rawTitle 不动', () => {
+  for (const part of [
+    'const workspaceName = row.workspace && row.workspace.title ? row.workspace.title : t(\'group.ungrouped\');',
+    'const draftTitle = row.blank && row.draft;',
+    "? (row.draftText !== '' ? row.draftText : own('newPrefix') + workspaceName)",
+    ": (row.title === '' ? t('session.untitled') : row.title);",
+    "const shortTitle = draftTitle && row.draftText !== '' && Array.from(row.draftText).length > 80",
+    "? Array.from(row.draftText).slice(0, 80).join('') + '…'",
+    ': title;',
+    'shortTitle,',
+    'rawTitle: row.title,',
+  ]) assert.ok(clientSource.includes(part), '标题合成 / 短标题契约缺失：' + part);
+  assert.ok(clientSource.includes("own('newPrefix')"), '新会话前缀走自有词表');
+  assert.equal(clientSource.includes('row.title.slice'), false, '可见标题不按字符截断；单行省略交给 CSS');
+  assert.match(clientSource, /\.adg-ps-label,\.adg-ps-title\{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:20px\}/, '既有 .adg-ps-title 单行省略规则还在');
+  // buildRow 把三个字段各归其位：data-adg-title=shortTitle、可见 span=title、读屏首段=shortTitle。
+  const buildStart = clientSource.indexOf('function buildRow(row)');
+  const buildEnd = clientSource.indexOf('let menu = null;', buildStart);
+  const build = clientSource.slice(buildStart, buildEnd);
+  assert.ok(build.includes("const shortTitle = typeof row.shortTitle === 'string' ? row.shortTitle : row.title;"), 'mount 直调旧行数据（无 shortTitle）仍可用 title 作短标题');
+  assert.ok(build.includes("element.setAttribute('data-adg-title', shortTitle);"), '浮窗 data-adg-title 取 shortTitle');
+  assert.ok(build.includes('const spoken = [shortTitle];'), 'aria-label 首段取 shortTitle');
+  assert.ok(build.includes('title.textContent = row.title;'), '可见标题节点用完整 title');
+  assert.ok(clientSource.includes("input.value = typeof row.rawTitle === 'string' ? row.rawTitle : row.title;"), '重命名预填仍取宿主 rawTitle，不取合成标题 / 草稿');
 });

@@ -13,6 +13,7 @@
 | `harness-identity` | 1 | 2026-12-19 | `knowledge/upstream-fingerprint-merge-ask.md` |
 | `install` | 1 | 2026-12-30 | `knowledge/install-skills-copy-per-directory.md` |
 | `maximize` | 1 | 2026-12-28 | `knowledge/maximize-dblclick-blank-design.md` |
+| `pinned-sessions` | 2 | 2026-12-30 | `knowledge/pinned-sessions/` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 6 | 2026-12-25 | `knowledge/sediment/` |
