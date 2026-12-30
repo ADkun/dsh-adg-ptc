@@ -24,6 +24,7 @@ const KNOWN = [
   'workflow',
   'ralph',
   'ask_user_question',
+  'ask_user',
   'send_message',
   ...CTX_TOOLS,
 ];
@@ -48,7 +49,7 @@ test('C1 目录表只有一份；contextToolNames 只回本进程真注册过的
 });
 test('C2 工具计划：调用方点名的在前、自动补的在后，重复只算第一次', () => {
   const plan = planToolFilter(['Read', 'Bash'], new Set(KNOWN));
-  assert.deepEqual(plan.tools, ['Read', 'Bash', ...CTX_TOOLS, 'send_message']);
+  assert.deepEqual(plan.tools, ['Read', 'Bash', ...CTX_TOOLS, 'ask_user', 'send_message']);
   assert.deepEqual(plan.autoAdded, CTX_TOOLS);
   assert.equal(plan.namedCount, 2);
   assert.deepEqual(plan.ignored, []);
@@ -57,7 +58,7 @@ test('C2 工具计划：调用方点名的在前、自动补的在后，重复�
 
   // 调用方自己点名过 fold：位置留在点名处，自动补里不再重复
   const named = planToolFilter(['fold', 'Read'], new Set(KNOWN));
-  assert.deepEqual(named.tools, ['fold', 'Read', 'compress', 'unfold', 'recall', 'budget', 'delay', 'stash', 'send_message']);
+  assert.deepEqual(named.tools, ['fold', 'Read', 'compress', 'unfold', 'recall', 'budget', 'delay', 'stash', 'ask_user', 'send_message']);
   assert.deepEqual(named.autoAdded, ['compress', 'unfold', 'recall', 'budget', 'delay', 'stash']);
   assert.equal(named.namedCount, 2);
 });
@@ -73,7 +74,7 @@ test('C3 特殊情形：省略 tools 不补、空清单照补、瘦 profile 补�
   // 空清单 = 不给任何任务能力：机制件（上下文工具 + 平台续接通道）照留
   const empty = planToolFilter([], new Set(KNOWN));
   assert.equal(empty.namedCount, 0);
-  assert.deepEqual(empty.tools, [...CTX_TOOLS, 'send_message']);
+  assert.deepEqual(empty.tools, [...CTX_TOOLS, 'ask_user', 'send_message']);
   assert.deepEqual(empty.autoAdded, CTX_TOOLS);
 
   // 瘦 profile：一个相关插件都没装、连续接通道也没有 —— 补不出东西，也不报错
@@ -84,13 +85,14 @@ test('C3 特殊情形：省略 tools 不补、空清单照补、瘦 profile 补�
   // 点名了未知名：反馈里只有点名的那个，自动补来的名字不混进「忽略了…」
   const typo = planToolFilter(['nosuch_tool'], new Set(KNOWN));
   assert.deepEqual(typo.ignored, [{ name: 'nosuch_tool', reason: 'unknown' }]);
-  assert.deepEqual(typo.tools, [...CTX_TOOLS, 'send_message']);
+  assert.deepEqual(typo.tools, [...CTX_TOOLS, 'ask_user', 'send_message']);
 });
 test('C4 tools_note：真补入了才加一句，位置在「只保留…」之后、「忽略了…」之前', () => {
   const note = toolsNote(planToolFilter(['Read', 'Bash', 'nosuch_tool'], new Set(KNOWN)));
   // 只列调用方点名的两个：自动补入与续接通道各由下面两句点名（三句并集＝完整工具面）
   assert.match(note, /^只保留你点名的 2 个：Read、Bash；/);
   assert.match(note, /另自动补入上下文工具 7 个：compress、fold、unfold、recall、budget、delay、stash/);
+  assert.match(note, /ask_user 是子代理向用户提问的通道，不是任务能力，本次一并保留/);
   assert.ok(note.indexOf('只保留') < note.indexOf('另自动补入'), '自动补入那句排在「只保留」之后');
   assert.ok(note.indexOf('另自动补入') < note.indexOf('忽略了'), '自动补入那句排在「忽略了」之前');
   assert.match(note, /忽略了 1 个点名的名字：nosuch_tool（这次没有这个工具名）/);
@@ -152,7 +154,7 @@ test('C6 端到端：restrict 收到的 allow、回报的 tools、tools_note 说
   const fx = fixture();
   const out = await delegate({ ...ARGS, tools: ['Read'] }, { agent: fx.parent, signal: undefined }, fx.deps);
 
-  assert.deepEqual(out.tools, ['Read', ...CTX_TOOLS, 'send_message']);
+  assert.deepEqual(out.tools, ['Read', ...CTX_TOOLS, 'ask_user', 'send_message']);
   // 真的这么下发的（不是只在回报里说）：能力面与回报逐项相同
   assert.deepEqual(fx.restrict[0].allow, out.tools);
   assert.deepEqual(fx.restrict[0].deny, [...BUILTIN_DENY]);
@@ -161,7 +163,7 @@ test('C6 端到端：restrict 收到的 allow、回报的 tools、tools_note 说
   // 空清单派一个：一个任务能力都不给，上下文工具与续接通道照留
   const empty = fixture();
   const out2 = await delegate({ ...ARGS, tools: [] }, { agent: empty.parent, signal: undefined }, empty.deps);
-  assert.deepEqual(out2.tools, [...CTX_TOOLS, 'send_message']);
+  assert.deepEqual(out2.tools, [...CTX_TOOLS, 'ask_user', 'send_message']);
   assert.deepEqual(empty.restrict[0].allow, out2.tools);
   assert.match(out2.tools_note, /^空清单：本次不下发任何任务能力/);
 

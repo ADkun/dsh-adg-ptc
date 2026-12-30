@@ -39,8 +39,8 @@ export { ASK_TOOL_NAME, TOOL_NAME };
 const DESCRIPTION = [
   '派遣子代理。',
   '`tools` 省略 = 不过滤（子代理拿到它继承到的全部）；给了 = 只保留这些；空数组 = 一个任务能力都不给。',
-  '你指定的之外，上下文工具（折叠 / 回读 / 预算那类）会自动补入，不必自己写。',
-  '`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 恒不给子代理；`notify_user`（单向提醒）与 `ask_user`（子代理向用户提问的通道）可以给。',
+  '你指定的之外，上下文工具（折叠 / 回读 / 预算那类）与 `ask_user`（子代理向用户提问的通道）会自动补入，不必自己写。',
+  '`agent` / `delegate` / `workflow` / `ralph` / `ask_user_question` 恒不给子代理；`notify_user`（单向提醒）可以点名给。',
   '可用 `provider` / `model` / `reasoning_effort` 指定子模型（需 Adg 设置开启「允许 delegate 选择子模型」；先看 `list_delegate_models`）。',
 ].join(' ');
 
@@ -60,7 +60,7 @@ const OUTPUT_SCHEMA = {
       type: 'array',
       required: true,
       items: { type: 'string' },
-      description: '本次实际下发的工具清单（含自动补入的上下文工具）；`tools` 省略时是空数组（未过滤的意思写在 tools_note 里）',
+      description: '本次实际下发的工具清单（含自动补入的上下文工具与 ask_user）；`tools` 省略时是空数组（未过滤的意思写在 tools_note 里）',
     },
     tools_note: { type: 'string', required: true, description: '一句人话：这次是"未过滤 = 拿到继承的全部"还是"只保留你点名的 N 个"、自动补入了哪些上下文工具，以及被忽略的点名' },
     persona: { type: 'string', required: true, enum: ['set', 'unset'], description: 'set = 这一次给了 persona；unset = 没给，子代理没有 persona 段' },
@@ -101,7 +101,7 @@ export function createDelegateTool(deps = {}) {
         type: 'array',
         items: { type: 'string' },
         description:
-          '这一次给这个子代理的全局工具名清单。省略 = 不过滤（它拿到继承到的全部，再减去内置 deny 名单）；给了 = 只保留这些（外加自动补入的上下文工具）；空数组 = 任务能力一个不给（上下文工具与平台续接通道 send_message 仍在）。',
+          '这一次给这个子代理的全局工具名清单。省略 = 不过滤（它拿到继承到的全部，再减去内置 deny 名单）；给了 = 只保留这些（外加自动补入的上下文工具与 ask_user）；空数组 = 任务能力一个不给（上下文工具、ask_user 与平台续接通道 send_message 仍在）。',
       },
       persona: {
         type: 'string',

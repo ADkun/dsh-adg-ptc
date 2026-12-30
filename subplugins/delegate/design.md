@@ -127,7 +127,8 @@ last_reviewed: 2026-10-23
 
 **I12 子代理必须有一条提问通道，但内置 deny 名单一个名字都不动。**
 本插件注册第二条工具 `ask_user`（`ASK_TOOL_NAME`），它与 `delegate` 一样只给调度者与子代理两面可用；平台的 `ask_user_question` **仍然在 `BUILTIN_DENY` 里**（它是 preset 注册给调度者的那条，只认 live runtime root）。理由：子代理撞上登录墙 / 验证码 / 必须有人拍板的岔路时，唯一的出路要么是"停手 + 等重派"，要么是"单向喊一声"。`ask_user` 把这条路走通，而**不**绕过平台源码 —— 它只是把一个真的 live root（派它的调度者）交给 `userQuestions.ask()`。
-载体：D19；`node tools/check-preset.mjs` 的 `MUST_BE_AVAILABLE_TO_CHILDREN`（`ask_user` 出现在 `BUILTIN_DENY` 里即判 ERROR）。
+`ask_user` 是提问通道、不是任务能力：调用方给了 `tools`（含 `[]`）时，只要本进程注册了它（`knownNames` 含它，或读不出对照表）就**默认**并入 allow，不点名也在；点名过就不再重复追加。`namedTools` / `namedCount` 不含它（与 `send_message` 同口径），`autoAdded` 仍只记上下文工具，`tools_note` 单独一句说明它被保留。省略 `tools` 时它本来就在继承目录里。
+载体：D19 / D43；`planToolFilter` / `toolsNote`；`node tools/check-preset.mjs` 的 `MUST_BE_AVAILABLE_TO_CHILDREN`（`ask_user` 出现在 `BUILTIN_DENY` 里即判 ERROR）。
 
 **I13 owner 是"派它的那个调度者"，取不到活实例就抛错 —— 绝不降级。**
 本插件在建立子代理时把 `(childId → 调度者)` 记进一个闭包 `Map`（`createOwnerIndex()`），`ask_user` 调用时按 `exec.agent.id` 取回 owner 的 **id**，再用 `ctx.get('agents').get(id)` 换成**活着的那个 Agent 实例**（用户提问服务的 `assertLiveRoot` 要求 `agents.get(id) === agent` 的精确同一性，不能用 id 或快照顶替）。dsh 重启、配对丢失、或 agents 服务缺失时，**抛错**并让子代理把未决问题与可选项写进最终结果 —— 不退回"以子代理自己的名义问"（那会拿 `DELEGATED_CALLER`，只会把失败包装成另一种失败）。

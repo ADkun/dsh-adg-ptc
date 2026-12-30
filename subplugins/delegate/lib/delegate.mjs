@@ -151,9 +151,10 @@ export function tryReadRestrictableNames(parent) {
  * **`send_message` 是平台续接通道、不是任务能力**：平台在 `startActivation` 时就按子代理继承到的
  * 工具目录追加了"用它回传结果"的提示（见 `CONTINUATION_TOOL` 常量注释与 design.md 的 I17）。
  * 只要它在本次可用名里，就**无条件**并入最终 allow 清单，不随调用方有没有点名它而变；调用方
- * 已经点名过就不再重复追加。`requested === undefined` 走纯 deny 分支，`send_message` 本来就在
- * 继承目录里，不需要动。`plan.tools` 就是"实际下发给子代理的 allow 清单"：调用方点名的可用名
- * 按点名顺序在前，**上下文工具**与续接通道追加在末尾；省略 `tools` 时是 `[]`（未过滤的意思写在
+ * 已经点名过就不再重复追加。`ask_user` 是子代理向用户提问的通道，同样默认保留（见下文）。
+ * `requested === undefined` 走纯 deny 分支，`send_message` 本来就在继承目录里，不需要动。
+ * `plan.tools` 就是"实际下发给子代理的 allow 清单"：调用方点名的可用名按点名顺序在前，
+ * **上下文工具**、`ask_user` 与续接通道追加在末尾；省略 `tools` 时是 `[]`（未过滤的意思写在
  * tools_note 里）。
  *
  * **上下文工具自动补入**（`./context-tools.mjs` 的目录表）：给了清单就补，调用方不用知道它们。
@@ -229,10 +230,10 @@ export function planToolFilter(requested, knownNames) {
   }
 
   // 调用方点名且通过校验的**任务能力**：`namedCount` 判"空清单"、`namedTools` 就是 tools_note 里要
-  // 逐个列出的那一份。自动补来的与续接通道都不算 —— 它们各自在后面两句里点名，不在这里重复列；
-  // 所以点名了 `send_message` 也要从这里剔掉（只剩它时 `namedCount` 落 0，走"空清单"，语义更准）。
-  // `plan.tools` 不动：它仍留在点名的位置上（D24）。
-  const namedTools = tools.filter((name) => name !== CONTINUATION_TOOL);
+  // 逐个列出的那一份。自动补来的与通道（`ask_user` / `send_message`）都不算 —— 它们各自在后面一句
+  // 里点名，不在这里重复列；所以点名了通道也要从这里剔掉（只剩它时 `namedCount` 落 0，走"空清单"，
+  // 语义更准）。`plan.tools` 不动：它仍留在点名的位置上（D24）。
+  const namedTools = tools.filter((name) => name !== CONTINUATION_TOOL && name !== ASK_TOOL_NAME);
   const namedCount = namedTools.length;
 
   // 上下文工具补在点名清单之后（重复只算第一次）：这批是子代理干活时会用到的机制工具，
@@ -243,6 +244,14 @@ export function planToolFilter(requested, knownNames) {
     seen.add(name);
     autoAdded.push(name);
     tools.push(name);
+  }
+
+  // `ask_user` 是子代理向用户提问的通道、不是任务能力：只要它在本次可用名里就默认留在 allow
+  // 清单里，调用方不用记得点名；点名过就不再重复追加。`knownNames === null` 时无法校验，但
+  // `ask_user` 与 `delegate` 由同一个插件注册，能走到这里就说明它在。
+  if ((knownNames === null || knownNames.has(ASK_TOOL_NAME)) && !seen.has(ASK_TOOL_NAME)) {
+    seen.add(ASK_TOOL_NAME);
+    tools.push(ASK_TOOL_NAME);
   }
 
   // `send_message` 是平台续接通道、不是任务能力（见 `CONTINUATION_TOOL`）：只要它在本次可用名里就
@@ -269,7 +278,7 @@ export function planToolFilter(requested, knownNames) {
  * `tools_note`：一句人话，说明这次是"未过滤 = 拿到继承到的全部"还是"只保留你点名的 N 个"、
  * 自动补入了哪些上下文工具，并列出被忽略的点名（未知名 / 内置禁用）。这是给模型看的反馈，不是日志。
  *
- * 分句次序固定（模型照着对账）：未过滤/只保留/空清单 → 续接通道 → 自动补入 → 忽略了。
+ * 分句次序固定（模型照着对账）：未过滤/只保留/空清单 → 续接通道 → 提问通道 → 自动补入 → 忽略了。
  * **同一批名字只列一次**：句子只列调用方点名的那几个，自动补入与续接通道各有一句自己点名，
  * 三句无重叠、并集就是这次完整的工具面。自动补入那句**只在真补入时**出现（N=0 一字不加）：
  * 它是"我替你补了什么"的事实陈述，没补就不该有。
@@ -298,6 +307,9 @@ export function toolsNote(plan) {
   // 否则模型会以为自己的清单被吞了一部分。
   if (plan.provided && plan.tools.includes(CONTINUATION_TOOL)) {
     parts.push(`${CONTINUATION_TOOL} 是平台续接通道，不是任务能力，本次一并保留以便回传结果`);
+  }
+  if (plan.provided && plan.tools.includes(ASK_TOOL_NAME)) {
+    parts.push(`${ASK_TOOL_NAME} 是子代理向用户提问的通道，不是任务能力，本次一并保留`);
   }
   if (plan.autoAdded.length > 0) {
     parts.push(`另自动补入上下文工具 ${plan.autoAdded.length} 个：${plan.autoAdded.join('、')}`);

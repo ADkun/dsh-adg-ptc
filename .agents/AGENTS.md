@@ -7,6 +7,7 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
+| `delegate` | 1 | 2026-12-30 | `knowledge/delegate-ask-user-default-channel.md` |
 | `deploy` | 1 | 2026-12-16 | `knowledge/deploy-plan-single-source.md` |
 | `dsh-dom` | 1 | 2026-12-28 | `knowledge/conversation-region-contract.md` |
 | `dsh-upgrade` | 3 | 2026-12-30 | `knowledge/dsh-upgrade/` |

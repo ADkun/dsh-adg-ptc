@@ -52,7 +52,8 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | D25 | `planToolFilter` | `knownNames` 不含 `send_message` ⇒ 不注入（`allow` 只留点名的可用名）且不抛错；`tools: []` 在无通道时仍是空清单 + 「空清单」 | I17 / I6 | D25 |
 | D26 | `delegate` + 假子代理 | `tools: []`（有 `send_message`）⇒ 假子代理 `restrict` 收到的 `allow` 恰为 `['send_message']`（平台提示照样会被追加） | I17 | D26 |
 | D27 | `toolsNote` | 保留 `send_message` 时文案含「send_message 是平台续接通道，不是任务能力，本次一并保留以便回传结果」 | I17 | D27 |
-| D42 | `planToolFilter` / `toolsNote` | **只**点名 `send_message` ⇒ `plan.tools` 仍是它（留在点名位置），但 `namedCount === 0`、`namedTools === []`，落进「空清单」分支（不说成「只保留你点名的 1 个」），紧接续接通道那句 | I17 / I19 | D42 |
+| D42 | `planToolFilter` / `toolsNote` | **只**点名 `send_message` ⇒ `plan.tools` 仍是它（留在点名位置，`ask_user` 追加在后），但 `namedCount === 0`、`namedTools === []`，落进「空清单」分支（不说成「只保留你点名的 1 个」），紧接续接通道那句 | I17 / I19 | D42 |
+| D43 | `planToolFilter` / `toolsNote` | 给了 `tools` 不点名 `ask_user` ⇒ 它仍进 allow（排在上下文工具之后、`send_message` 之前），`autoAdded` 不含它；`tools: []` 也留；点名它不重复追加、不计进 `namedCount`；瘦 profile 没有或读不出对照表时按注册事实处理、不抛错 | I12 | D43 |
 | D28 | `delegate` + 假 runtime 的**建立窗口回调** | 能力面在 `startActivation` **返回之前**就贴上（回调里 `restrict` 与 persona 段各一次）；返回后**不再**重复贴（同名段重复注册会抛）；头一轮装配看到的就是这次的 persona | I7b / I16 | D28 |
 | D29 | `delegate` + 关闭建立窗口的假 runtime | 漏过建立窗口（`take` 回 `pending`）⇒ 退回创建后窗口贴**一次**（persona 段照样落到子代理身上，兜底不静默） | I7b / I16 | D29 |
 | D30 | 建立窗口里贴失败 | 子代理 `ctx` 缺 `systemPrompt` ⇒ 监听器**不吞**该结论：`delegate` 取回 `failed` 后先 `dispose()` 再抛原始错误（`systemPrompt\.section 不可用`） | I9 / I7b | D30 |
@@ -68,11 +69,11 @@ cd subplugins/delegate && node --test --test-isolation=none test  # DSH 沙箱�
 | D40 | 同 scope 重复注册（影子幂等） | 假 `register` 照真实现的样子在第二次同名注册时抛 `tool "send_message" is already registered in this scope` ⇒ `shadowSendMessage` 仍返回 `'shadowed'`，注册条目只有一条；同一次 `applyChildFace` 连贴两次都返回 `['toolFilter','persona','shadowSendMessage']`（第二次不降级成失败）；两次都真调了 `register`（幂等是吞重复注册，不是跳过调用） | I17b | D40 |
 | D41 | 注册抛别的错误 | 假 `register` 抛与重复注册无关的错误 ⇒ `shadowSendMessage` **照抛**（不拿幂等当挡箭牌）；`createChildFaces().applyFor` 仍不抛、`status` 记 `failed` 并留原始错误（与 D34 / D39 同一纪律） | I17b / I9 | D41 |
 | C1 | `CONTEXT_TOOL_GROUPS` / `contextToolNames` | 目录表四组、冻结、组键与 `tools/flavors.mjs` 的构建期组一致；`contextToolNames` 只回对照表里有的名字、按目录顺序（不受 `Set` 插入顺序影响）、一个都没装时回空数组 | I19 | `test/context-tools.test.mjs` C1 |
-| C2 | `planToolFilter` | 点名在前、自动补的在后（`['Read','Bash']` ⇒ `Read、Bash、七个上下文工具、send_message`）；`autoAdded` 与 `tools` 里补进来的那几个一致；`filter.allow` 与 `tools` 是同一份；点名过的 `fold` 留在点名处、不重复追加 | I19 / I17 | C2 |
-| C3 | `planToolFilter` 的特殊分支 | 省略 `tools` ⇒ `autoAdded` 为空、滤镜只有 `deny`；`tools: []` ⇒ 只剩上下文工具 + `send_message`、`namedCount === 0`；瘦 profile（`['Read','delegate']`）⇒ 补不出东西也不报错；点名的未知名只进 `ignored`，自动补来的名字不混进去 | I19 / I3 | C3 |
-| C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 7 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `send_message`） | I19 | C4 |
+| C2 | `planToolFilter` | 点名在前、自动补的在后（`['Read','Bash']` ⇒ `Read、Bash、七个上下文工具、ask_user、send_message`）；`autoAdded` 与 `tools` 里补进来的那几个一致；`filter.allow` 与 `tools` 是同一份；点名过的 `fold` 留在点名处、不重复追加 | I19 / I17 | C2 |
+| C3 | `planToolFilter` 的特殊分支 | 省略 `tools` ⇒ `autoAdded` 为空、滤镜只有 `deny`；`tools: []` ⇒ 只剩上下文工具 + `ask_user` + `send_message`、`namedCount === 0`；瘦 profile（`['Read','delegate']`）⇒ 补不出东西也不报错；点名的未知名只进 `ignored`，自动补来的名字不混进去 | I19 / I3 | C3 |
+| C4 | `toolsNote` | 真补入时出现「另自动补入上下文工具 7 个：…」，且排在「只保留…」之后、「忽略了…」之前；「只保留你点名的 N 个：…」只列点名的那几个（不重复列自动补入与 `ask_user` / `send_message`） | I19 | C4 |
 | C5 | `toolsNote` 的 N=0 | 没补入（相关插件都没装 / 调用方已点名全部上下文工具 / 省略了 `tools`）⇒ 一个字都不加；空清单先写「空清单：本次不下发任何任务能力」，再报补入的那几个 | I19 | C5 |
-| C6 | `delegate` 端到端（假 subagents + 假 services） | `restrict` 收到的 `allow`、回报的 `tools`、`tools_note` 里那句说的是**同一份**清单；空清单只留机制件；省略 `tools` 时不下发 `allow`；瘦 profile 与改造前逐字一致 | I19 / I16 | C6 |
+| C6 | `delegate` 端到端（假 subagents + 假 services） | `restrict` 收到的 `allow`、回报的 `tools`、`tools_note` 里那句说的是**同一份**清单；空清单只留机制件与通道（上下文工具、`ask_user`、`send_message`）；省略 `tools` 时不下发 `allow`；瘦 profile 与改造前逐字一致 | I19 / I16 | C6 |
 | MS1–MS8 | 纯函数：路由读取与校验 | 空串当没传；关了却传 ⇒ `MODEL_SELECTION_DISABLED`；成对规则 ⇒ `INVALID_MODEL_REQUEST`；命中白名单叠加、未命中 `MODEL_ROUTE_NOT_ALLOWED`；无白名单只放行父路由 | I20 | MS1–MS8 |
 | MS9 | `parentOptionsForDelegation` | 合并 `parent.options` 与 `parent.model.current()`、去掉创建期路由键；缺模型对象不炸 | I20 | MS9 |
 | MS10–MS15 | `resolveChildAgentOptions` | 关且没传 ⇒ undefined；关却传 ⇒ DISABLED；开+命中 ⇒ agentOptions；开+默认路由 ⇒ 用默认；开+平台未配白名单 ⇒ 选父放行/选别拒绝；白名单空/非法 ⇒ 冒泡 `INVALID_MODEL_SELECTION_SETTINGS` | I20 | MS10–MS15 |
