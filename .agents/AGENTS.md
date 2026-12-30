@@ -17,7 +17,7 @@
 | `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
 | `sediment` | 6 | 2026-12-25 | `knowledge/sediment/` |
 | `skill-reinject` | 1 | 2026-12-25 | `knowledge/skill-tool-replacement-feasibility.md` |
-| `skill-set` | 1 | 2026-12-25 | `knowledge/retro-reflect-merge.md` |
+| `skill-set` | 2 | 2026-12-30 | `knowledge/skill-set/` |
 | `subagent-mgm` | 1 | 2026-12-28 | `knowledge/subagent-mgm-defaults-and-skin-surface.md` |
 | `subagent-model-selection` | 1 | 2026-12-17 | `knowledge/subagent-model-selection-two-layer.md` |
 | `subplugin-boundary` | 1 | 2026-12-16 | `knowledge/subplugin-independence-constraint.md` |
