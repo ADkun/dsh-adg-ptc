@@ -42,5 +42,6 @@
 | `sediment` | 1 | 2026-12-16 | `findings/agent-sediment-ledger-scale-and-drift.md` |
 | `skill-reinject` | 1 | 2026-12-25 | `findings/poteto-subskills-not-reinjected.md` |
 | `subagent-mgm` | 1 | 2026-12-28 | `findings/subagent-mgm-css-unclosed-media.md` |
+| `super-power` | 1 | 2026-12-31 | `findings/super-power-windows-rename-eperm.md` |
 | `test-seam` | 3 | 2026-12-30 | `findings/test-seam/` |
 | `tool-limit` | 1 | 2026-12-16 | `findings/read-tool-elides-long-lines.md` |
