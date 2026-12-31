@@ -12,17 +12,13 @@ const SEED = path.join(
   'adg-super-power.txt',
 );
 
-test('seed：整份围栏 + 定稿尾句，正文含预算 / 思维规范框架', () => {
+test('seed：整份围栏 + 定稿尾句，围栏内有正文', () => {
   const raw = fs.readFileSync(SEED, 'utf8').replace(/\r\n/g, '\n');
   const lines = raw.replace(/\n$/, '').split('\n');
   assert.equal(lines[0], '<SUPER-POWER INSTRUCTION BEGIN>');
   assert.equal(lines[lines.length - 3], '<SUPER-POWER INSTRUCTION END>', '围栏后只留一句尾句');
   assert.equal(lines[lines.length - 2], '');
   assert.equal(lines[lines.length - 1], 'Follow the SUPER-POWER INSTRUCTION from now on until the system says otherwise.');
-  assert.deepEqual(
-    lines.filter((line) => /^## \S/.test(line)).map((line) => line.slice(3).trim()),
-    ['预算', '思维规范框架'],
-  );
-  assert.ok(raw.includes('思考过程'), '整份思维规范框架随种子一起进');
-  assert.ok(raw.includes('验证与质量控制'), '框架末节也在，不许只搬一半');
+  const body = lines.slice(1, lines.length - 3).join('\n').trim();
+  assert.ok(body.length > 0, '围栏内必须有正文，不许只留空壳');
 });

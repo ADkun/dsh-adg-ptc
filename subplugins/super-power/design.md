@@ -2,7 +2,7 @@
 title: super-power 模块设计 —— 超能开关（adg-super-power）
 owner: Adg preset 维护者
 status: current
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-31
 ---
 
 # design.md — super-power（`adg-super-power`）
@@ -17,12 +17,12 @@ last_reviewed: 2026-12-27
 
 | 文件 | 谁写 | 形状 | 缺了会怎样 |
 |---|---|---|---|
-| `adg-super-power.md` | **`install.*` 每次安装都用出厂种子整份覆盖**（种子 = `defaults/adg-super-power.txt`）；要长期定制就改种子 | 整份注入正文，原样包进 `<system-reminder>…</system-reminder>` 发出去。种子含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的 **`## 预算` + 完整思维规范框架 + 定稿尾句** | 本步不发（不报错、不补默认话术） |
+| `adg-super-power.md` | **`install.*` 每次安装都用出厂种子整份覆盖**（种子 = `defaults/adg-super-power.txt`）；要长期定制就改种子 | 整份注入正文，原样包进 `<system-reminder>…</system-reminder>` 发出去。种子含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的**一句超能正文 + 定稿尾句** | 本步不发（不报错、不补默认话术） |
 | `adg-super-power.json` | 本插件（浏览器点光晕 / `POST` 路由） | `{"v":1,"off":{"<sessionId>":<关闭时刻 ms>}}` | 当空表读 ⇒ 全部会话都是开的 |
 
 另有一项**只读**的跨插件契约：**快捷键**存在 `adg-settings.json` 的 `superPowerShortcut`（由 `adg-settings` 设置页写，本插件用 `lib/user-settings.mjs` 现读、坏值回落默认 —— 与 `adg-notify` 读同一份设置文件同一个道理）。
 
-**整份正文只有这一个家**：`adg-super-power.md`（装种子）是注入正文的唯一来源，`lib/text.mjs` 的 `readInstructionText` 整份现读（只归一 CRLF 与首尾空白，按 mtime + size 缓存）。**不再读 `skills/thinking-framework/SKILL.md`** —— 思维框架正文已整份搬进种子，再从技能文件读一遍就是同一段话发两遍。
+**整份正文只有这一个家**：`adg-super-power.md`（装种子）是注入正文的唯一来源，`lib/text.mjs` 的 `readInstructionText` 整份现读（只归一 CRLF 与首尾空白，按 mtime + size 缓存）。**不读 `skills/thinking-framework/SKILL.md`** —— 那是独立的用户手动技能，与超能正文各归各的家，本插件只发 `adg-super-power.md` 这一份。
 
 `homeDir()` 的解析顺序：`DSH_PROFILE_DIR` → `DSH_HOME` → `~/.dsh`（两个文件都落在这）。
 
@@ -129,7 +129,7 @@ last_reviewed: 2026-12-27
 | 注入载体（2026-12-17 修订） | `agent/pre-step` 追加一条 user 提醒 | `systemPrompt` 两段 section：固定前缀，表达不了开/关/正文改的"一句话过渡"，压缩后也补不回来 |
 | 开关切换表达 | `full` / `follow` / `stop` 三种 form | 每轮重贴全文（贵、刷屏），或只在系统提示词里增减一段（用户看不见、不进历史） |
 | 全局总开关 | **不做** | 多一条轴就多一层优先级（全局关 + 会话开？），用户定稿不做 |
-| 思维框架正文 | 放进超能种子（整份 md 唯一来源） | 从 `skills/thinking-framework/SKILL.md` 另读：两份同文必然漂移，改一次要动两处 |
+| 超能正文来源 | 只读整份 `adg-super-power.md`（种子覆盖过去） | 再从 `skills/thinking-framework/SKILL.md` 另读：那是独立的手动技能，两份正文各归各的家，混发会串味、改一次要动两处 |
 | 装配位置 | `cordis.patch.yml` 全局层 | 写进 preset 会随 `composeFrom` 落到每个子代理 scope，重复挂载 |
 | 光晕的范围（2026-12-13 修订） | 只裹**输入框卡片** | 第一版按"整个对话区"实现，实物是一圈贴死窗口四边的大框，看着像给整页描边；用户看过实物后判定"范围应该是对话框本体，而不是整个页面"。收窄到输入框既贴合它自己的圆角卡面，也把"超能"这个开关放在真正和你对话的那个框上 |
 
@@ -143,6 +143,7 @@ last_reviewed: 2026-12-27
 5. **2026-12-17 重构（撤两段 section → 整份 md + pre-step 提醒）**：① 注入源改为**整份** `$DSH_HOME/adg-super-power.md`；种子 `defaults/adg-super-power.txt` 现含 `<SUPER-POWER INSTRUCTION BEGIN>/END>` 围栏内的 `## 预算` + 完整思维规范框架 + 定稿尾句（`test/seed.test.mjs` 钉围栏、尾句与一级标题）。② 撤掉 `systemPrompt` 的 order 99 预算 / 101 框架两段 section，改由 `agent/pre-step` waterfall 往 `decision.messages` 追加一条 user 角色提醒（`source.kind='super-power'`，form `full`/`follow`/`stop`），状态机与内存投影在 `lib/projection.mjs`。③ **不再读 `skills/thinking-framework/SKILL.md`**（框架正文已在种子里）。④「执行框架（含验证子代理）+ 用户暗号」从超能正文拆成独立用户技能 `skills/execute-framework/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单）。⑤ `install.*` 改为**每次安装都用种子整份覆盖** `$DSH_HOME/adg-super-power.md`（不再"只种一次、之后归用户改"，定稿以本条为准）。上面第 2、4 条里「thinking-framework 由本插件现读」「种子只承载 order 99 正文」「种子只种一次」的表述自此**废止**，由本条取代。
 PLACEHOLDER_ANCHOR_6：原独立用户技能 `skills/execute-framework/SKILL.md` 更名为 `skills/verif/SKILL.md`（frontmatter `name: verif`，description「主代理的任务验证准则」，收束句《验证准则》，用户手动 `/verif` 调用），只承载验证方式与「验证子代理」。原「执行框架」的四问（目标 / 为谁服务 / 范围 / 验证、验收标准）写在 `skills/agsi-elegance/SKILL.md` 的 `## 任务原则`，随 `agsi-elegance` 由 `adg-skill-inject` 出厂注入调度者。超能正文、种子与本插件不读取这两份技能；第 5 条④的旧名与旧路径自此废止。
 7. **2026-12-27 光晕改版（纯净光晕 C）**：用户从 3 案原型（A 离缝细框 / B 四角准星 / C 纯净光晕）中选定 C，并已在真实 rhine-lab 页面注入实测。光晕改为外扩离开卡片自带边框的主题色柔光（`--dsw-alias-state-success-primary`）与同位置关闭态珍珠白微光（`--dsw-alias-label-primary`），0px 直角原样保留（外扩 3px、圆角 0），圆角卡外扩 4px（圆角 r+4），命中带默认 12px 且 hover 不铺底色。本条取代旧「关闭态 1.5px 灰边 + 18px 灰雾」「圆角照搬卡片」「6px 命中带」「光晕与卡片同矩形」表述。曾否决的 A / B：A 关态细线在皮肤自带 1px 亮框旁辨识度弱；B 角标更像取景框装饰，不是用户想要的四周发光。
+8. **2026-12-31 词语调整**：用户把种子 `defaults/adg-super-power.txt` 围栏内的正文换成一句「极限测试 / Token 预算无限 / 发挥极限水平」提示（原 `## 预算` + 完整思维规范框架整段移出种子），`skills/thinking-framework/SKILL.md` 末句改为「你必须在所有语言中遵循思考框架」—— 两者自此各归各的家：种子只发那句超能提醒，thinking-framework 仅供用户手动 `/thinking-framework` 调用、不在任何出厂注入清单。`test/seed.test.mjs` 随之改为只钉围栏、尾句与「围栏内正文非空」，不再钉一级标题。上面第 5 条里「种子含完整思维规范框架」「不再读 thinking-framework 因为框架已在种子」的表述自此废止。
 
 ## 已知边界
 

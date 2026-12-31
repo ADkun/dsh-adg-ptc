@@ -16,7 +16,7 @@
 | `maximize` | 1 | 2026-12-28 | `knowledge/maximize-dblclick-blank-design.md` |
 | `pinned-sessions` | 2 | 2026-12-30 | `knowledge/pinned-sessions/` |
 | `preset-coverage` | 4 | 2026-12-20 | `knowledge/preset-coverage/` |
-| `prompt-order` | 3 | 2026-12-17 | `knowledge/prompt-order/` |
+| `prompt-order` | 3 | 2026-12-31 | `knowledge/prompt-order/` |
 | `sediment` | 6 | 2026-12-25 | `knowledge/sediment/` |
 | `skill-reinject` | 1 | 2026-12-25 | `knowledge/skill-tool-replacement-feasibility.md` |
 | `skill-set` | 2 | 2026-12-30 | `knowledge/skill-set/` |

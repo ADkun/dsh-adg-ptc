@@ -26,7 +26,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | # | 红线 | 理由 | 载体 |
 |---|---|---|---|
 | R1 | 注入走 **`agent/pre-step` waterfall 追加一条 user 提醒**（`source.kind='super-power'`，`form` ∈ `full`/`follow`/`stop`），**禁止改回挂 `systemPrompt` 的两段 section**（旧 order 99 / 101 已撤）。 | 提醒要能表达"整份 / 重新激活 / 停用"三种过渡、进对话历史、被压缩后按投影重判；固定 section 只是"这轮渲不渲染"，既表达不了过渡、压缩后也补不回来。 | `index.mjs` 的 pre-step 接线 + `lib/projection.mjs`；`test/index.test.mjs`、`test/projection.test.mjs` |
-| R2 | **注入源只有整份 `$DSH_HOME/adg-super-power.md` 一份**：种子 `defaults/adg-super-power.txt` 就是完整正文（`BEGIN/END` 围栏内的 预算 + 完整思维规范框架 + 尾句），`install.*` 每次安装整份覆盖过去。**禁止再单独读 `skills/thinking-framework/SKILL.md`**（框架已在种子里，再读就是同一段话发两遍），也禁止把正文另存一份进包。 | 同一段话只能有一个家：从技能文件另读一次 = 两份同文必然漂移、改一次要动两处。 | `lib/text.mjs` 的 `readInstructionText`；`test/seed.test.mjs`（围栏 / 尾句 / 一级标题）、`test/text.test.mjs` |
+| R2 | **注入源只有整份 `$DSH_HOME/adg-super-power.md` 一份**：种子 `defaults/adg-super-power.txt` 就是完整正文（`BEGIN/END` 围栏内的一句超能正文 + 尾句），`install.*` 每次安装整份覆盖过去。**禁止再单独读 `skills/thinking-framework/SKILL.md`**（那是另一份独立的手动技能，不归本插件注入），也禁止把正文另存一份进包。 | 同一段话只能有一个家：注入源只认这一份；从别处另读或另存一份 = 两份必然漂移、改一次要动两处。 | `lib/text.mjs` 的 `readInstructionText`；`test/seed.test.mjs`（围栏 / 尾句 / 正文非空）、`test/text.test.mjs` |
 | R3 | **禁止把本插件行写进 `preset/agent.cordis.yml`**。 | preset 里的 scoped 注册会随 `composeFrom` 落到每个子代理 scope，等于每个 agent 重复挂一遍；而"给谁开"必须按会话逐个判。 | `cordis.patch.yml` 顶注；`node tools/check-preset.mjs`（preset 里没有它就是对的） |
 | R4 | 状态文件**只记「关」**（`{"v":1,"off":{"<sessionId>":<ms>}}`），上限 500 条按时刻淘汰；禁止改成"记开"。 | 记「开」会让表随使用无界增长（每个新会话一行），而「关」是明确动作、量级天然有限；默认开也是用户定稿的口径（历史会话一起生效，不搞装机扫目录）。 | `lib/state.mjs` 的 `toggleOff` / `trimOff`；`test/state.test.mjs` |
 | R5 | 子代理判据**只走一层且实时求值**：`origin === 'subagent'` 且 `parentSession` 存在 → 取父会话**此刻**的开关。禁止缓存成"出生快照"。 | 父会话中途关掉超能，正在跑的子代理应当立刻跟着停发这条提醒；缓存会让它继续背着。 | `lib/state.mjs` 的 `effectiveFor`；`test/state.test.mjs` 的「父会话开回来，下一次求值就跟着开」用例 |
@@ -51,7 +51,7 @@ node tools/check-subplugin-deploy.mjs                               # 改过 ins
 | 改快捷键（默认值 / 匹配规则 / 规范串 Grammar） | [design.md](design.md) 的「快捷键」 | `lib/hotkey.mjs` + `lib/user-settings.mjs` + `index.mjs` 的 `shortcutPayload` + `client.js` 的 `matchesChord` |
 | 改快捷键在设置页的绑定项 | `subplugins/settings/lib/schema.mjs` 的 `superPowerShortcut` 登记 | `subplugins/settings/client.js` 的 `KeybindingControl` / DICT |
 | 改装载形状 | `install.*` 的 2b / 4c 段 | `subplugins/notify/design.md` 的装载不变量（同一种装法） |
-| 改正文本体（预算 / 思维规范框架 / 尾句） | `$DSH_HOME/adg-super-power.md`（安装每次用种子覆盖；长期定制改种子） | 出厂种子 `defaults/adg-super-power.txt`（每次安装覆盖过去） |
+| 改超能正文（种子围栏内的正文 / 尾句） | `$DSH_HOME/adg-super-power.md`（安装每次用种子覆盖；长期定制改种子） | 出厂种子 `defaults/adg-super-power.txt`（每次安装覆盖过去） |
 | 改验证准则（现为独立用户技能） | `skills/verif/SKILL.md`（`disable-model-invocation: true`，不进任何注入清单，用户 `/verif` 调用）；任务四问在 `skills/agsi-elegance/SKILL.md` 的「任务原则」 | 本模块不参与 |
 
 **`lib/settings-file.mjs` 是 vendored 副本**（作者版 `tools/vendored/settings-file.mjs`，六个包逐字相同，`node tools/vendored.mjs --check` 判等）：改它要改作者版再 `node tools/vendored.mjs --write`。本模块自己的业务读取（开关与快捷键）在 `lib/user-settings.mjs`。

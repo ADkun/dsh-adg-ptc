@@ -43,7 +43,7 @@ last_reviewed: 2026-12-27
 | S30 | `client.test.mjs`「CSS：开启/关闭态用主题变量三层柔光…」+「CSS：光晕与命中带的 z-index 高于输入框底座…」 | 开用 `--dsw-alias-state-success-primary` 三层 box-shadow 无硬描边，关用 `--dsw-alias-label-primary` 有可见外发光；无旧灰边 / 18px 灰雾 / band hover 底色，悬停 ring 光效变化转主题色且 `cursor:pointer` 在；z-index > 9 且 < 100 |
 | S31 | `client.test.mjs`「covered」+「被侧边栏抽屉等整块盖住时撤掉、露出后重画」+「抽屉两属性进了 MutationObserver 白名单，回调即撤」 | 卡片正中命中卡片/子孙＝露着；命中别层＝被盖住；判不了当没盖住；抽屉属性变更即撤 |
 | S32 | `client.test.mjs`「按快捷键即切换当前会话」「只读会话按快捷键不发写」「`adg:settings:saved` 触发重取」 | 快捷键等同点光晕；只读不发；保存事件重取 |
-| S33 | `seed.test.mjs`「整份围栏 + 定稿尾句，正文含预算 / 思维框架」 | 首行 `BEGIN`、倒数第三行 `END`、尾句定稿；一级标题恰为 `预算` / `思维规范框架`；框架末节在 |
+| S33 | `seed.test.mjs`「整份围栏 + 定稿尾句，围栏内有正文」 | 首行 `BEGIN`、倒数第三行 `END`、尾句定稿；围栏内正文非空 |
 
 另有 `node tools/check-subplugin-deploy.mjs`（部署清单：含 `lib/projection.mjs`）与 `node tools/check-preset.mjs`（preset 静态）两道门，判据是退出码。
 
